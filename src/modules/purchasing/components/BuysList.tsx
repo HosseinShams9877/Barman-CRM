@@ -11,7 +11,7 @@
 "use client";
 
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useRouteDraft } from "@core/utils/useRouteDraft";
 import { useUrlHash } from "@core/utils/useUrlHash";
 import { PageHeader } from "@components/shared/PageHeader";
@@ -20,11 +20,11 @@ import { Button, Card, DataTable } from "@components/ui";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, parseJalali } from "@core/calendar";
 import { useSummaryQuery } from "@modules/home/hooks/useSummary";
-import { BUY_STATUS_LABELS, BUY_STATUSES } from "../constants";
-import type { BuyStatus } from "../constants";
+import { BUY_KIND_LABELS, BUY_STATUS_LABELS, BUY_STATUSES, visibleBuyKinds } from "../constants";
+import type { BuyKind, BuyStatus } from "../constants";
 import type { BuyListItem, BuyListItemNoMoney } from "../types/buy.types";
 import { useBuysQuery } from "../hooks/useBuys";
 import { BuyFormDialog } from "./BuyFormDialog";
@@ -44,11 +44,15 @@ export function BuysList() {
   const canCreate = permissions.has("purchasing.edit");
   const summary = useSummaryQuery(Boolean(me.data));
   const role = me.data?.roles[0];
+  const router = useRouter();
+  const search = useSearchParams();
+  const hash = useUrlHash();
+  const allowedKinds = visibleBuyKinds(role);
+  const kind = (search.get("kind") as BuyKind | null) ?? null;
+  const effectiveKind = allowedKinds ? allowedKinds[0] : kind;
   const actionStatus = role === "management" || role === "admin" ? "req" : role === "finance" ? "ok" : "fin";
   const canSeeMoney = permissions.has("money.view");
 
-  const search = useSearchParams();
-  const hash = useUrlHash();
   const [q, setQ] = useRouteDraft(search.get("q") ?? "");
   const [statusDraft, setStatus] = useRouteDraft(search.get("status") ?? "");
   const status = hash === "#in" ? "fin" : statusDraft;
@@ -61,6 +65,7 @@ export function BuysList() {
     pageSize: PAGE_SIZE,
     status: status.length > 0 ? (status as BuyStatus) : null,
     supplierId: null,
+    kind: effectiveKind,
   });
 
   const onSearch = (e: React.FormEvent): void => {
@@ -79,13 +84,13 @@ export function BuysList() {
           key: "total" as const,
           header: "مبلغ",
           render: (row: Row) =>
-            "calc" in row ? <span dir="ltr">{formatMoney(row.calc.total)} ریال</span> : null,
+            "calc" in row ? <span dir="ltr">{formatToman(row.calc.total)} تومان</span> : null,
         },
         {
           key: "due" as const,
           header: "مانده بدهی",
           render: (row: Row) =>
-            "calc" in row ? <span dir="ltr">{formatMoney(row.calc.due)} ریال</span> : null,
+            "calc" in row ? <span dir="ltr">{formatToman(row.calc.due)} تومان</span> : null,
         },
       ]
     : [];
@@ -137,6 +142,27 @@ export function BuysList() {
               ))}
             </select>
           </div>
+          {!allowedKinds ? (
+            <div className="field toolbar-field">
+              <label className="field-label" htmlFor="buys-kind">
+                نوع خرید
+              </label>
+              <select
+                id="buys-kind"
+                className="select"
+                value={effectiveKind ?? ""}
+                onChange={(e) => {
+                  const v = e.target.value as BuyKind | "";
+                  router.push(v ? `/buys?kind=${v}` : "/buys");
+                }}
+              >
+                <option value="">همه انواع</option>
+                {(Object.keys(BUY_KIND_LABELS) as BuyKind[]).map((k) => (
+                  <option key={k} value={k}>{BUY_KIND_LABELS[k]}</option>
+                ))}
+              </select>
+            </div>
+          ) : null}
           <Button type="submit" variant="ghost" isLoading={query.isFetching}>
             جستجو
           </Button>
@@ -168,7 +194,7 @@ export function BuysList() {
             rows={query.data?.items ?? []}
             columns={[
               {key:"id",header:"سند",render:(row:Row)=><Link href={`/buys/${row.id}`} className="link"><b className="ltr">{row.id}</b><small className="ltr">{isoToFa(row.createdAt)}</small></Link>},
-              {key:"kind",header:"نوع",render:()=>"مواد اولیه"},
+              {key:"kind",header:"نوع",render:(row:Row)=>BUY_KIND_LABELS[row.kind] ?? "مواد اولیه"},
               {key:"supplier",header:"فروشنده",render:(row:Row)=>row.supplierName ?? "—"},
               {key:"items",header:"اقلام",render:(row:Row)=>toFaDigits(row.itemCount)},
               ...moneyColumns,

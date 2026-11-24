@@ -38,6 +38,7 @@ const mockedUseMeQuery = vi.mocked(useMeQuery);
 const BUY = {
   id: "BY-1001",
   status: "req",
+  kind: "raw",
   supplierName: "تأمین‌کننده آریا",
   itemCount: 2,
   createdByName: "علی",
@@ -106,8 +107,8 @@ describe("BuysList", () => {
     // «درخواست خرید» هم در منوی وضعیت و هم در ردیف
     expect(screen.getAllByText("درخواست خرید")).toHaveLength(2);
     expect(screen.getByText("۲")).toBeInTheDocument(); // itemCount
-    // مبلغ کل و بدهی باقی‌مانده هر دو ۹۰۰٬۰۰۰ هستند
-    expect(screen.getAllByText(/۹۰۰٬۰۰۰/)).toHaveLength(2);
+    // ۹۰۰٬۰۰۰ ریال → ۹۰٬۰۰۰ تومان — مبلغ کل و بدهی باقی‌مانده
+    expect(screen.getAllByText(/90,000/)).toHaveLength(2);
     expect(screen.getByText(/۱۴۰۵\/۰۹\/۰۱/)).toBeInTheDocument();
   });
 
@@ -117,6 +118,7 @@ describe("BuysList", () => {
         {
           id: "BY-1001",
           status: "req",
+          kind: "raw",
           supplierName: "تأمین‌کننده آریا",
           itemCount: 2,
           createdByName: "علی",

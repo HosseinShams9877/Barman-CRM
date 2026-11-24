@@ -7,7 +7,7 @@ import { PageHeader } from "@components/shared/PageHeader";
 import { Icon } from "@components/ui/Icon";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { ErrorState, LoadingState } from "@components/feedback";
-import { toFaDigits, formatMoney } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import {
   REPORT_DAYS,
   REPORT_KINDS,
@@ -149,7 +149,7 @@ function LeadsView({ report }: { report: LeadsReport }) {
                 <th scope="col">خرید قطعی</th>
                 <th scope="col">نرخ تبدیل</th>
                 <th scope="col">از دست رفته</th>
-                {report.bySource[0]?.rev !== undefined ? <th scope="col">فروش (ریال)</th> : null}
+                {report.bySource[0]?.rev !== undefined ? <th scope="col">فروش (تومان)</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -177,7 +177,7 @@ function LeadsView({ report }: { report: LeadsReport }) {
                   </td>
                   <td>{row.n > 0 ? toFaDigits(Math.round((row.won / row.n) * 100)) : "—"}%</td>
                   <td>{toFaDigits(row.lost)}</td>
-                  {row.rev !== undefined ? <td>{formatMoney(row.rev)}</td> : null}
+                  {row.rev !== undefined ? <td>{formatToman(row.rev)}</td> : null}
                 </tr>
               ))}
             </tbody>
@@ -213,7 +213,7 @@ function LeadsView({ report }: { report: LeadsReport }) {
                     <td>{toFaDigits(row.n)}</td>
                     <td>{toFaDigits(row.opp)}</td>
                     <td>{toFaDigits(row.won)}</td>
-                    {row.rev !== undefined ? <td>{formatMoney(row.rev)}</td> : null}
+                    {row.rev !== undefined ? <td>{formatToman(row.rev)}</td> : null}
                     <td>
                       {row.due > 0 ? (
                         <span className="tag-chip" data-tone="warning">
@@ -281,8 +281,8 @@ function SalesView({ report }: { report: SalesReport }) {
         </div>
         {report.tiles.total !== undefined ? (
           <div className="card dash-tile">
-            <b>{formatMoney(report.tiles.total)}</b>
-            <span>جمع فروش (ریال)</span>
+            <b>{formatToman(report.tiles.total)}</b>
+            <span>جمع فروش (تومان)</span>
           </div>
         ) : null}
         <div className="card dash-tile">
@@ -318,7 +318,7 @@ function SalesView({ report }: { report: SalesReport }) {
                     </td>
                     {row.amount !== undefined ? (
                       <td>
-                        <b>{formatMoney(row.amount)}</b>
+                        <b>{formatToman(row.amount)}</b>
                       </td>
                     ) : null}
                   </tr>
@@ -344,7 +344,7 @@ function SalesView({ report }: { report: SalesReport }) {
               <thead>
                 <tr>
                   <th scope="col">ماه</th>
-                  <th scope="col">فروش (ریال)</th>
+                  <th scope="col">فروش (تومان)</th>
                 </tr>
               </thead>
               <tbody>
@@ -352,7 +352,7 @@ function SalesView({ report }: { report: SalesReport }) {
                   <tr key={row.month}>
                     <td>{toFaDigits(row.month)}</td>
                     <td>
-                      <b>{formatMoney(row.total)}</b>
+                      <b>{formatToman(row.total)}</b>
                     </td>
                   </tr>
                 ))}
@@ -380,13 +380,13 @@ function ProdView({ report }: { report: ProdReport }) {
         </div>
         {report.tiles.rawValue !== undefined ? (
           <div className="card dash-tile">
-            <b>{formatMoney(report.tiles.rawValue)}</b>
+            <b>{formatToman(report.tiles.rawValue)}</b>
             <span>ارزش مواد اولیه</span>
           </div>
         ) : null}
         {report.tiles.depotValue !== undefined ? (
           <div className="card dash-tile">
-            <b>{formatMoney(report.tiles.depotValue)}</b>
+            <b>{formatToman(report.tiles.depotValue)}</b>
             <span>ارزش موجودی دپو</span>
           </div>
         ) : null}
@@ -412,19 +412,19 @@ function FinView({ report }: { report: FinReport }) {
     <div className="flex flex-col gap-6">
       <div className="dash-grid">
         <div className="card dash-tile">
-          <b>{formatMoney(t.receivable ?? 0)}</b>
+          <b>{formatToman(t.receivable ?? 0)}</b>
           <span>دریافتنی باز</span>
         </div>
         <div className="card dash-tile">
-          <b>{formatMoney(t.payable ?? 0)}</b>
+          <b>{formatToman(t.payable ?? 0)}</b>
           <span>پرداختنی باز</span>
         </div>
         <div className="card dash-tile">
-          <b>{formatMoney(t.income ?? 0)}</b>
+          <b>{formatToman(t.income ?? 0)}</b>
           <span>ورودی پول در بازه</span>
         </div>
         <div className="card dash-tile">
-          <b>{formatMoney(t.expense ?? 0)}</b>
+          <b>{formatToman(t.expense ?? 0)}</b>
           <span>خروجی پول در بازه</span>
         </div>
       </div>
@@ -443,7 +443,7 @@ function FinView({ report }: { report: FinReport }) {
                   <tr key={row.kind}>
                     <td>{row.kind}</td>
                     <td>
-                      <b>{formatMoney(row.amount)}</b>
+                      <b>{formatToman(row.amount)}</b>
                     </td>
                   </tr>
                 ))

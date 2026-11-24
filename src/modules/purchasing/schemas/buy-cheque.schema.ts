@@ -35,6 +35,12 @@ export const createBuyChequeSchema = z.object({
     .max(Number.MAX_SAFE_INTEGER, { message: "مبلغ چک بسیار بزرگ است." }),
   due: jalaliDateSchema,
   sayad: sayadInput,
+  /** بانک صادرکننده چک (Demo: app/buy.js:231 — فیلد bank در pays.chq) */
+  bank: z
+    .string({ message: "بانک نامعتبر است." })
+    .trim()
+    .max(64, { message: "نام بانک نمی‌تواند بیشتر از ۶۴ نویسه باشد." })
+    .default(""),
 });
 
 export type CreateBuyChequeInput = z.infer<typeof createBuyChequeSchema>;

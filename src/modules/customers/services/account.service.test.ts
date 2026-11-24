@@ -19,13 +19,14 @@ vi.mock("@core/database/client", () => {
   return {
     prisma: {
       account: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
+      accountType: { findUnique: vi.fn(), findMany: vi.fn() },
       accountPhone: { findFirst: vi.fn(), findMany: vi.fn() },
       lead: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), count: vi.fn() },
       leadFollowup: { findMany: vi.fn(), create: vi.fn() },
       // مورد نیاز برای side-effect.seed که از طریق @core/database اجرا می‌شود
       role: { upsert: vi.fn() },
       user: { findMany: vi.fn(), upsert: vi.fn(), count: vi.fn() },
-      setting: { upsert: vi.fn() },
+      setting: { upsert: vi.fn(), findUnique: vi.fn(async () => null) },
       rev: { upsert: vi.fn() },
       list: { upsert: vi.fn() },
       product: { count: vi.fn() },
@@ -54,6 +55,10 @@ const mocked = vi.mocked(prisma) as unknown as {
     count: ReturnType<typeof vi.fn>;
   };
   accountPhone: { findFirst: ReturnType<typeof vi.fn> };
+  accountType: {
+    findUnique: ReturnType<typeof vi.fn>;
+    findMany: ReturnType<typeof vi.fn>;
+  };
   $transaction: ReturnType<typeof vi.fn>;
   __tx: {
     account: { update: ReturnType<typeof vi.fn> };
@@ -81,12 +86,25 @@ function accountRow(overrides: Record<string, unknown> = {}) {
     phones: [{ id: "p1", kind: "همراه", number: "09121234567" }],
     contacts: [{ id: "c1", name: "رضا", role: "مدیر خرید", phone: "09131112233" }],
     leads: [{ id: "LD-1001" }],
+    orders: [],
     ...overrides,
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // انواع حساب داینامیک (فاز ۱۰) — unknown بدون نام، بقیه با نام.
+  mocked.accountType.findUnique.mockImplementation(async ({ where }: { where: { key: string } }) => ({
+    key: where.key,
+    label: where.key,
+    sort: 1,
+    requiresName: where.key !== "unknown",
+    system: where.key === "unknown",
+  }));
+  mocked.accountType.findMany.mockResolvedValue([
+    { key: "customer", label: "مشتری" },
+    { key: "unknown", label: "ناشناخته" },
+  ]);
 });
 
 describe("listAccounts — فیلترها", () => {
@@ -112,7 +130,7 @@ describe("listAccounts — فیلترها", () => {
     await listAccounts({ ...LIST_QUERY, q: "0912" });
     const args = mocked.account.findMany.mock.calls[0]?.[0] as { where: { OR: unknown[] } };
     expect(Array.isArray(args.where.OR)).toBe(true);
-    expect(args.where.OR.length).toBe(3);
+    expect(args.where.OR.length).toBe(4); // name/phones/address/city
   });
 
   it("آیتم لیست ساخته می‌شود: شمارش مخاطب/سرنخ + صفحه‌بندی", async () => {
@@ -161,6 +179,9 @@ describe("createAccount — مسیر خوش", () => {
       kind: "customer",
       active: true,
       address: "تهران",
+      city: "تهران",
+      email: "info@example.com",
+      nid: "1234567890",
       note: "",
       phones: [{ kind: "همراه", number: "09121234567" }],
       contacts: [],
@@ -186,6 +207,9 @@ describe("createAccount — نقض قانون کسب‌وکار", () => {
         kind: "customer",
         active: true,
         address: "",
+        city: "",
+        email: "",
+        nid: "",
         note: "",
         phones: [{ kind: "", number: "09121234567" }],
         contacts: [],
@@ -205,6 +229,9 @@ describe("createAccount — نقض قانون کسب‌وکار", () => {
       kind: "unknown",
       active: true,
       address: "",
+      city: "",
+      email: "",
+      nid: "",
       note: "",
       phones: [],
       contacts: [],

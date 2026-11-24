@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Dialog } from "@components/ui";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, formatPhoneFa, toFaDigits } from "@core/formatting";
+import { formatPhoneFa, toFaDigits, formatToman } from "@core/formatting";
 import {
   TEHRAN_UTC_OFFSET_MS,
   instantToJalaliIso,
@@ -155,7 +155,7 @@ export function LeadQuickView({ leadId, onClose }: LeadQuickViewProps) {
 
           {canSeeMoney && lead.amount !== null ? (
             <p>
-              مبلغ تخمینی: <strong>{formatMoney(lead.amount)} ریال</strong>
+              مبلغ تخمینی: <strong>{formatToman(lead.amount)} تومان</strong>
             </p>
           ) : null}
 

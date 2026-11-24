@@ -1,6 +1,6 @@
 "use client";
 
-import { formatMoney, formatPhoneFa, toFaDigits } from "@core/formatting";
+import { formatPhoneFa, toFaDigits, formatToman } from "@core/formatting";
 import { parseJalali, formatJalaliFa } from "@core/calendar";
 import { BOARD_STAGES, stageLabel, stageGroupOf } from "../constants/STAGE";
 import type { LeadStageKey } from "../constants/STAGE";
@@ -82,7 +82,7 @@ export function LeadCard({
       ) : null}
       <div className="lead-card-foot">
         {canSeeMoney && lead.amount !== null ? (
-          <span className="text-muted">{formatMoney(lead.amount)} ریال</span>
+          <span className="text-muted">{formatToman(lead.amount)} تومان</span>
         ) : null}
         {nextAt ? (
           <span className="text-muted">پیگیری بعدی: {toFaDigits(nextAt)}</span>

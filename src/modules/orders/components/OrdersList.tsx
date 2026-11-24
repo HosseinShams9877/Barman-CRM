@@ -19,9 +19,8 @@ import { Button, Card, DataTable } from "@components/ui";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney } from "@core/formatting";
 import { formatJalaliFa, parseJalali, instantToJalaliIso } from "@core/calendar";
-import { toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { ORDER_STAGES, ORDER_STATUS_LABELS } from "../constants";
 import { ORDER_BUCKETS } from "../constants/buckets";
 import { useSummaryQuery } from "@modules/home/hooks/useSummary";
@@ -59,6 +58,7 @@ export function OrdersList() {
   const [page, setPage] = useState(1);
   const [dialogOpen, setDialogOpen] = useRouteDraft(search.get("new") === "1");
 
+  const task = search.get("task") ?? "";
   const query = useOrdersQuery({
     q,
     page,
@@ -69,6 +69,7 @@ export function OrdersList() {
     overdue: search.get("overdue") === "1",
     incomplete: search.get("incomplete") === "1",
     bucket: search.get("bucket") as import("../constants/buckets").OrderBucket | undefined || undefined,
+    ...(task.length > 0 ? { task } : {}),
   });
 
   const onSearch = (e: React.FormEvent): void => {
@@ -92,14 +93,14 @@ export function OrdersList() {
           key: "total" as const,
           header: "مبلغ",
           render: (row: Row) =>
-            "calc" in row ? <span dir="ltr">{formatMoney(row.calc.total)} ریال</span> : null,
+            "calc" in row ? <span dir="ltr">{formatToman(row.calc.total)} تومان</span> : null,
         },
       ]
     : [];
 
   return (
     <>
-      <PageHeader icon="layers" title={me.data?.roles[0] === "sales" ? "سفارش‌های من" : "مسیر سفارش‌ها"} description="همه سفارش‌ها؛ هر کدام کجاست و دست کیست.">
+      <PageHeader icon="layers" title={ordersTitle(me.data?.roles[0], search.get("bucket"))} description="همه سفارش‌ها؛ هر کدام کجاست و دست کیست.">
         {canCreate ? (
           <Button onClick={() => setDialogOpen(true)} leadingIcon={<span aria-hidden="true">+</span>}>
             پیش‌فاکتور جدید
@@ -108,6 +109,15 @@ export function OrdersList() {
       </PageHeader>
 
       <Card>
+        {task.length > 0 ? (
+          <div className="toolbar" aria-label="فیلتر وظیفه فعال">
+            <span className="tag-chip" data-tone="info">
+              وظیفه: {workspace?.queues.find((q) => q.task.key === task)?.task.name ?? task} —{' '}
+              {toFaDigits(workspace?.queues.find((q) => q.task.key === task)?.items.length ?? 0)} پرونده
+            </span>{' '}
+            <Link className="linkish" href="/orders">حذف فیلتر</Link>
+          </div>
+        ) : null}
         <nav className="fw-q" aria-label="صف سفارش‌ها">
           <Link className="btn btn-ghost" aria-current={search.get("bucket") === "mine" ? "page" : undefined} href="/orders?bucket=mine">کارهای من <b>{toFaDigits(new Set(ownTasks.map((o) => o.id)).size)}</b></Link>
           <Link className="btn btn-ghost" aria-current={!search.has("bucket") && !search.has("overdue") && status === "open" ? "page" : undefined} href="/orders">همه سفارش‌های باز <b>{toFaDigits(workspace?.orders.length ?? 0)}</b></Link>
@@ -249,6 +259,13 @@ export function OrdersList() {
       ) : null}
     </>
   );
+}
+
+/** عنوان صفحه بر اساس نقش و نمای انتخاب‌شده (فاز ۱۰). */
+function ordersTitle(role: string | undefined, bucket: string | null): string {
+  if (bucket === "pf") return role === "sales" ? "پیش‌فاکتورهای من" : "پیش‌فاکتورها";
+  if (bucket === "mine") return "کارهای من";
+  return role === "sales" ? "سفارش‌های من" : "مسیر سفارش‌ها";
 }
 
 /** گروه مرحله برای توکن رنگ stage-chip. */

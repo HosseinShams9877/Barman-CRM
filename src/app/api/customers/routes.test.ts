@@ -101,11 +101,18 @@ describe("GET /api/customers", () => {
     vi.mocked(accountService.listAccounts).mockResolvedValue({ items: [], total: 0, page: 2, pageSize: 10 });
 
     await customersGET(
-      new Request("http://x/api/customers?page=2&pageSize=10&q=0912&includeInactive=true"),
+      new Request("http://x/api/customers?page=2&pageSize=10&q=0912&includeInactive=1&active=0&kind=customer"),
     );
 
     const query = vi.mocked(accountService.listAccounts).mock.calls[0]?.[0];
-    expect(query).toMatchObject({ page: 2, pageSize: 10, q: "0912", includeInactive: true });
+    expect(query).toMatchObject({
+      page: 2,
+      pageSize: 10,
+      q: "0912",
+      includeInactive: true,
+      active: false,
+      kind: "customer",
+    });
   });
 
   it("production → ۴۰۳ (A-3.5 — هر مسیر)", async () => {
@@ -151,12 +158,12 @@ describe("POST /api/customers", () => {
     expect(vi.mocked(accountService.createAccount).mock.calls[0]?.[0].name).toBe("شرکت نمونه");
   });
 
-  it("body نامعتبر (بدون نام) → ۴۰۰", async () => {
+  it("body نامعتبر (بدون kind) → ۴۰۰", async () => {
     seedSession(["sales"]);
     const res = await customersPOST(
       new Request("http://x/api/customers", {
         method: "POST",
-        body: JSON.stringify({ ...VALID_BODY, name: "" }),
+        body: JSON.stringify({ ...VALID_BODY, kind: "" }),
       }),
     );
     expect(res.status).toBe(400);

@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Dialog, Input } from "@components/ui";
+import { Button, Dialog, Input, MoneyInput } from "@components/ui";
 import { useCreateLeadMutation } from "../hooks/useLeadMutations";
 import { createLeadSchema } from "../schemas/lead.schema";
 import { LEAD_SOURCES } from "../constants/lists";
 import { LEAD_LINES } from "../constants/LINE";
+import { parseTomanInputToRial } from "@core/formatting";
 import type { LeadLineKey } from "../constants/LINE";
 
 export type LeadFormDialogProps = {
@@ -54,7 +55,7 @@ export function LeadFormDialog({ open, onClose }: LeadFormDialogProps) {
       source: form.source,
       line: form.line,
       title: form.title.trim(),
-      amount: trimmed.length > 0 ? Number(trimmed) : null,
+      amount: trimmed.length > 0 ? parseTomanInputToRial(trimmed) : null,
       note: form.note.trim(),
     };
   };
@@ -174,19 +175,15 @@ export function LeadFormDialog({ open, onClose }: LeadFormDialogProps) {
           placeholder="اختیاری"
         />
 
-        <Input
+        <MoneyInput
           id="lead-amount"
           name="amount"
-          label="مبلغ تخمینی (ریال)"
-          type="number"
-          min={0}
-          step={100000}
+          label="مبلغ تخمینی (تومان)"
           value={form.amount}
-          onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+          onChange={(amount) => setForm((f) => ({ ...f, amount }))}
           error={fieldErrors.amount}
           disabled={createLead.isPending}
-          placeholder="اختیاری — به ۱۰۰٬۰۰۰ گرد می‌شود"
-          dir="ltr"
+          placeholder="اختیاری"
         />
 
         <div className="field">

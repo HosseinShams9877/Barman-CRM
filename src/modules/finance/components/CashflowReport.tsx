@@ -15,7 +15,7 @@ import { Button, Card, DataTable } from "@components/ui";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, formatJalaliIso, parseJalali } from "@core/calendar";
 import { useCashflowQuery } from "../hooks/useFinanceReports";
 import type {
@@ -135,13 +135,13 @@ export function CashflowReport() {
           {canSeeMoney && totals ? (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <Card title="دریافت‌ها">
-                <p dir="ltr">{formatMoney(totals.income)} ریال</p>
+                <p dir="ltr">{formatToman(totals.income)} تومان</p>
               </Card>
               <Card title="پرداخت‌ها">
-                <p dir="ltr">{formatMoney(totals.expense)} ریال</p>
+                <p dir="ltr">{formatToman(totals.expense)} تومان</p>
               </Card>
               <Card title="خالص جریان نقدی">
-                <p dir="ltr">{formatMoney(totals.net)} ریال</p>
+                <p dir="ltr">{formatToman(totals.net)} تومان</p>
               </Card>
             </div>
           ) : null}
@@ -157,17 +157,17 @@ export function CashflowReport() {
                   {
                     key: "income",
                     header: "دریافت",
-                    render: (m) => <span dir="ltr">{formatMoney(m.income)} ریال</span>,
+                    render: (m) => <span dir="ltr">{formatToman(m.income)} تومان</span>,
                   },
                   {
                     key: "expense",
                     header: "پرداخت",
-                    render: (m) => <span dir="ltr">{formatMoney(m.expense)} ریال</span>,
+                    render: (m) => <span dir="ltr">{formatToman(m.expense)} تومان</span>,
                   },
                   {
                     key: "net",
                     header: "خالص",
-                    render: (m) => <span dir="ltr">{formatMoney(m.net)} ریال</span>,
+                    render: (m) => <span dir="ltr">{formatToman(m.net)} تومان</span>,
                   },
                 ]}
               />
@@ -210,7 +210,7 @@ export function CashflowReport() {
                         header: "مبلغ",
                         render: (row: Row) =>
                           "amount" in row ? (
-                            <span dir="ltr">{formatMoney(row.amount)} ریال</span>
+                            <span dir="ltr">{formatToman(row.amount)} تومان</span>
                           ) : (
                             <span className="text-muted">—</span>
                           ),

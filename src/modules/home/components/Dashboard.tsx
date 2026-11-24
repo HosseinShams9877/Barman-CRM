@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { Icon } from "@components/ui/Icon";
-import { toFaDigits, formatMoney } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { ORDER_STAGES } from "@modules/orders/constants";
 import { ROLE_LABELS } from "@core/permissions";
 import type { TaskOrder, TaskDefinition } from "../constants/tasks";
@@ -56,7 +56,7 @@ export function Dashboard() {
         {next ? <section className="card hm-next">
           <span className="hm-lbl">کار بعدی شما</span><div className="hm-nb"><i><Icon name={next.task.icon} /></i><div>
             <b>{next.task.name} — <span className="ltr">{next.order.id}</span></b>
-            <p>{next.order.customer}{next.order.total !== undefined ? " · " + formatMoney(next.order.total) + " ریال" : ""} · {dueText(next.order.due, w.now)}</p>
+            <p>{next.order.customer}{next.order.total !== undefined ? " · " + formatToman(next.order.total) + " تومان" : ""} · {dueText(next.order.due, w.now)}</p>
             <small>{next.task.desc}</small>
           </div><Link className="btn btn-primary hm-go" href={"/orders/" + next.order.id}>شروع کار ←</Link></div>
           {waiting.length > 1 ? <p className="hm-more">و {toFaDigits(waiting.length - 1)} کار دیگر در صف‌های پایین</p> : null}
@@ -73,9 +73,9 @@ export function Dashboard() {
           {w.followups.length ? <ul>{w.followups.map((l) => <li key={l.id}><Link href={"/leads?q=" + encodeURIComponent(l.customer)}><b>{l.customer}</b><small>{l.note || "تماس"} · {toFaDigits(l.due)}</small></Link></li>)}</ul> : <p className="hm-none"><Icon name="checkCircle" size="icon-sm" />پیگیری امروز ندارید</p>}
         </section> : null}
         {w.finance ? <section className="card hm-w"><div className="pv-h"><h3><Icon name="coins" size="icon-sm" />سررسیدهای ۷ روز آینده</h3></div><ul className="hm-kv">
-          <li><Link href="/finance#rec"><span>دریافتنی</span><b>{formatMoney(w.finance.receivable)}</b></Link></li>
-          <li><Link href="/finance#rec-d"><span>طلب سررسیدگذشته</span><b className={w.finance.overdue ? "text-danger" : ""}>{formatMoney(w.finance.overdue)}</b></Link></li>
-          <li><Link href="/finance#pay"><span>پرداختنی</span><b>{formatMoney(w.finance.payable)}</b></Link></li>
+          <li><Link href="/finance#rec"><span>دریافتنی</span><b>{formatToman(w.finance.receivable)}</b></Link></li>
+          <li><Link href="/finance#rec-d"><span>طلب سررسیدگذشته</span><b className={w.finance.overdue ? "text-danger" : ""}>{formatToman(w.finance.overdue)}</b></Link></li>
+          <li><Link href="/finance#pay"><span>پرداختنی</span><b>{formatToman(w.finance.payable)}</b></Link></li>
         </ul></section> : null}
         {w.buyWaiting ? <Link className="card hm-alert" href={role === "depot" ? "/buys#in" : "/buys?status=" + (role === "management" ? "req" : "ok")}><Icon name="cart" size="icon-sm" /><span><b>{toFaDigits(w.buyWaiting)} خرید</b> منتظر {role === "management" ? "تأیید شماست" : role === "depot" ? "ورود به انبار" : "پرداخت شماست"}</span>←</Link> : null}
         {role === "management" ? <section className="card hm-w"><div className="pv-h"><h3><Icon name="clock" size="icon-sm" />سفارش‌های عقب از مهلت</h3><Link className="link" href="/orders">همه سفارش‌ها</Link></div>

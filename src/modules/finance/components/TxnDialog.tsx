@@ -17,6 +17,8 @@ import { Button, Dialog } from "@components/ui";
 import { JalaliDateInput } from "@components/shared";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { EXPENSE_KIND_LABELS } from "../constants";
+import { MoneyInput } from "@components/ui";
+import { parseTomanInputToRial } from "@core/formatting";
 import { useCreateTxnMutation } from "../hooks/useTxnMutations";
 import type { CreateTxnInput } from "../schemas/txn.schema";
 
@@ -45,7 +47,7 @@ export function TxnDialog({ open, onClose }: TxnDialogProps) {
 
     const input: CreateTxnInput = {
       kind: kind as (typeof EXPENSE_KIND_LABELS)[number],
-      amount: Number(amount),
+      amount: parseTomanInputToRial(amount),
       at,
       who: who.trim().length > 0 ? who.trim() : undefined,
       note: note.trim().length > 0 ? note.trim() : undefined,
@@ -85,23 +87,13 @@ export function TxnDialog({ open, onClose }: TxnDialogProps) {
         </div>
 
         {canSeeMoney ? (
-          <div className="field">
-            <label className="field-label" htmlFor="txn-amount">
-              مبلغ (ریال)
-            </label>
-            <input
-              id="txn-amount"
-              className="input"
-              type="number"
-              min="1"
-              step="1"
-              inputMode="numeric"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required
-              dir="ltr"
-            />
-          </div>
+          <MoneyInput
+            id="txn-amount"
+            label="مبلغ (تومان)"
+            value={amount}
+            onChange={setAmount}
+            required
+          />
         ) : null}
 
         <JalaliDateInput

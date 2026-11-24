@@ -117,8 +117,8 @@ describe("ReceivablesView", () => {
     expect(screen.getByText("حساب جاری علی")).toBeInTheDocument();
     expect(screen.getAllByText("چک دریافتی")).toHaveLength(1);
     expect(screen.getAllByText("نسیه")).toHaveLength(1);
-    expect(screen.getByText(/۵۰۰٬۰۰۰/)).toBeInTheDocument();
-    expect(screen.getByText(/۲۵۰٬۰۰۰/)).toBeInTheDocument();
+    expect(screen.getByText(/50,000/)).toBeInTheDocument();
+    expect(screen.getByText(/25,000/)).toBeInTheDocument();
     expect(screen.getByText(/۱۰۰۲/)).toBeInTheDocument();
   });
 
@@ -126,7 +126,7 @@ describe("ReceivablesView", () => {
     renderView();
     await awaitRow();
     expect(screen.getByText("جمع کل مطالبات")).toBeInTheDocument();
-    expect(screen.getAllByText(/۷۵۰٬۰۰۰/)).toHaveLength(2); // گروه + جمع کل
+    expect(screen.getAllByText(/75,000/)).toHaveLength(2); // گروه + جمع کل
   });
 
   it("نسخه noMoney مبلغ ندارد اما ساختار گروه‌ها حفظ می‌شود (R-32)", async () => {

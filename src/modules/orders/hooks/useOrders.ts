@@ -35,6 +35,7 @@ function toSearchParams(params: OrderListParams): string {
   if (params.overdue) sp.set("overdue", "1");
   if (params.incomplete) sp.set("incomplete", "1");
   if (params.bucket) sp.set("bucket", params.bucket);
+  if (params.task) sp.set("task", params.task);
   return sp.toString();
 }
 
@@ -55,5 +56,46 @@ export function useOrderDetailQuery(id: string | null) {
     queryKey: queryKeys.orders.detail(id ?? ""),
     enabled: id !== null,
     queryFn: () => apiFetch<OrderDetail | OrderDetailNoMoney>(`/api/orders/${id}`),
+  });
+}
+
+/** پارامترهای پیش‌نمایش — همان ورودی ایجاد بدون ذخیره. */
+export type OrderPreviewParams = {
+  line: "prod" | "agency";
+  items: { productId: string; qty: number; price: number; discount: number; color: string }[];
+  discPct: number;
+  discAmt: number;
+  ship: number;
+  install: number;
+  noVat: boolean;
+  validDays: number;
+  preset: string;
+  planBuilder?: {
+    pre: number;
+    preMode: "pct" | "amt";
+    preAmt: number;
+    rest: "cash" | "cheque" | "credit";
+    n: number;
+    gap: "15d" | "1m" | "2m" | "3m";
+    first: "1m" | "2m" | "3m";
+  };
+};
+
+/** خروجی پیش‌نمایش — مبالغ محاسبه‌شده و برنامه پرداخت (سرور). */
+export type OrderPreviewResult = {
+  calc: { sub: number; disc: number; extra: number; net: number; vat: number; total: number };
+  plan: { preset: string; rows: { kind: string; amount: number; due: string | null; note?: string }[]; sum: number };
+};
+
+/**
+ * POST /api/orders/preview — محاسبه مبالغ و برنامه پرداخت بدون ذخیره.
+ * `params === null` یعنی پیش‌نمایش غیرفعال است (تب پرداخت بسته).
+ */
+export function useOrderPreviewQuery(params: OrderPreviewParams | null) {
+  return useQuery<OrderPreviewResult, ApiError>({
+    queryKey: queryKeys.orders.preview(params),
+    enabled: params !== null,
+    queryFn: () =>
+      apiFetch<OrderPreviewResult>("/api/orders/preview", { method: "POST", json: params }),
   });
 }

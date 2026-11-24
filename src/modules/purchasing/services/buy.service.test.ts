@@ -20,13 +20,15 @@ vi.mock("@core/database/client", () => {
     buyStatusLog: { create: vi.fn() },
     buyCheque: { createMany: vi.fn(), update: vi.fn() },
     move: { create: vi.fn() },
+    material: { update: vi.fn() },
   };
   return {
     prisma: {
       buy: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
       buyStatusLog: { create: vi.fn() },
       buyCheque: { findUnique: vi.fn(), createMany: vi.fn(), update: vi.fn() },
-      material: { findMany: vi.fn() },
+      material: { findMany: vi.fn(), update: vi.fn() },
+      buyItem: { findMany: vi.fn() },
       supplier: { findUnique: vi.fn() },
       move: { findFirst: vi.fn() },
       // مورد نیاز برای side-effect.seed اجرای @core/database/index
@@ -35,7 +37,7 @@ vi.mock("@core/database/client", () => {
       setting: { upsert: vi.fn() },
       rev: { upsert: vi.fn() },
       list: { upsert: vi.fn() },
-      product: { count: vi.fn() },
+      product: { findMany: vi.fn(async () => []), count: vi.fn() },
       $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(tx)),
       $disconnect: vi.fn(),
       __tx: tx,
@@ -65,7 +67,9 @@ const mocked = vi.mocked(prisma) as unknown as {
   };
   buyStatusLog: { create: ReturnType<typeof vi.fn> };
   buyCheque: { findUnique: ReturnType<typeof vi.fn> };
-  material: { findMany: ReturnType<typeof vi.fn> };
+  material: { findMany: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  buyItem: { findMany: ReturnType<typeof vi.fn> };
+  product: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
   supplier: { findUnique: ReturnType<typeof vi.fn> };
   move: { findFirst: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
@@ -74,6 +78,7 @@ const mocked = vi.mocked(prisma) as unknown as {
     buyStatusLog: { create: ReturnType<typeof vi.fn> };
     buyCheque: { createMany: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
     move: { create: ReturnType<typeof vi.fn> };
+    material: { update: ReturnType<typeof vi.fn> };
   };
 };
 
@@ -84,6 +89,7 @@ function buyRow(overrides: Record<string, unknown> = {}) {
   return {
     id: "BY-101",
     supplierId: "sup-1",
+    kind: "raw",
     status: "req",
     total: 170000,
     note: null,
@@ -117,6 +123,13 @@ function buyRow(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // قیمت مواد اولیه خودکار (فاز ۱۰): پیش‌فرض کاتالوگ + نبود خرید قبلی.
+  const prices: Record<string, number> = { "mat-1": 12000, "mat-2": 20000, m1: 5000 };
+  mocked.material.findMany.mockImplementation(async (args: { where?: { id?: { in?: string[] } } }) => {
+    const ids = args?.where?.id?.in ?? [];
+    return ids.map((id) => ({ id, name: id, price: prices[id] ?? 1000 }));
+  });
+  mocked.buyItem.findMany.mockResolvedValue([]);
 });
 
 describe("calcBuyTotal / calcDue — fin-core.js:22-24", () => {
@@ -177,13 +190,14 @@ describe("listBuys", () => {
 
 describe("createBuy", () => {
   it("خرید با وضعیت req و شناسه BY- ساخته می‌شود + رکورد تاریخچه", async () => {
-    mocked.material.findMany.mockResolvedValue([{ id: "mat-1" }]);
+    mocked.material.findMany.mockResolvedValue([{ id: "mat-1", name: "ماده ۱", price: 12000 }]);
     mocked.supplier.findUnique.mockResolvedValue({ id: "sup-1" });
     mocked.buy.findMany.mockResolvedValue([{ id: "BY-101" }]);
     mocked.buy.findUnique.mockResolvedValue(buyRow({ id: "BY-102", rev: 0 }));
 
     const detail = await createBuy(
       {
+        kind: "raw",
         supplierId: "sup-1",
         items: [{ materialId: "mat-1", qty: 10, price: 12000 }],
         note: "یادداشت",
@@ -208,16 +222,16 @@ describe("createBuy", () => {
   it("ماده ناموجود → ۴۰۰", async () => {
     mocked.material.findMany.mockResolvedValue([]);
     await expect(
-      createBuy({ items: [{ materialId: "mat-x", qty: 1, price: 10 }] }, ACTOR),
+      createBuy({ kind: "raw", items: [{ materialId: "mat-x", qty: 1, price: 10 }] }, ACTOR),
     ).rejects.toMatchObject({ status: 400 });
   });
 
   it("تأمین‌کننده ناموجود → ۴۰۰", async () => {
-    mocked.material.findMany.mockResolvedValue([{ id: "mat-1" }]);
+    mocked.material.findMany.mockResolvedValue([{ id: "mat-1", name: "ماده ۱", price: 12000 }]);
     mocked.supplier.findUnique.mockResolvedValue(null);
     await expect(
       createBuy(
-        { supplierId: "sup-x", items: [{ materialId: "mat-1", qty: 1, price: 10 }] },
+        { kind: "raw", supplierId: "sup-x", items: [{ materialId: "mat-1", qty: 1, price: 10 }] },
         ACTOR,
       ),
     ).rejects.toMatchObject({ status: 400 });
@@ -302,8 +316,8 @@ describe("financeBuy — ok → fin + چک‌های صادره", () => {
       {
         rev: 0,
         cheques: [
-          { amount: 100000, due: "1405/09/01", sayad: "1234567890" },
-          { amount: 70000, due: "1405/10/01" },
+          { amount: 100000, due: "1405/09/01", sayad: "1234567890", bank: "ملت" },
+          { amount: 70000, due: "1405/10/01", bank: "سامان" },
         ],
       },
       ACTOR,
@@ -326,7 +340,7 @@ describe("financeBuy — ok → fin + چک‌های صادره", () => {
     await expect(
       financeBuy(
         "BY-101",
-        { rev: 0, cheques: [{ amount: 150000, due: "1405/09/01" }] },
+        { rev: 0, cheques: [{ amount: 150000, due: "1405/09/01", bank: "ملت" }] },
         ACTOR,
         false,
       ),
@@ -347,6 +361,53 @@ describe("financeBuy — ok → fin + چک‌های صادره", () => {
     await financeBuy("BY-101", { rev: 0 }, ACTOR, false);
     expect(mocked.__tx.buyCheque.createMany.mock.calls).toHaveLength(0);
     expect(mocked.__tx.buy.update.mock.calls).toHaveLength(1);
+  });
+});
+
+describe("خرید کالای نمایندگی (kind=agency — app/buy.js:13/91)", () => {
+  it("ایجاد خرید آژانسی با productId و ورود به انبار depot", async () => {
+    mocked.product.findMany.mockResolvedValue([{ id: "p-1" }]);
+    mocked.buy.findMany.mockResolvedValue([{ id: "BY-101" }]);
+    mocked.buy.findUnique.mockResolvedValue(buyRow({
+      id: "BY-102",
+      kind: "agency",
+      status: "fin",
+      rev: 0,
+      items: [{ id: "bi1", productId: "p-1", materialId: null, qty: 2, price: 100000 }],
+    }));
+    mocked.move.findFirst.mockResolvedValue(null);
+
+    const detail = await createBuy(
+      { kind: "agency", items: [{ productId: "p-1", qty: 2, price: 100000 }] },
+      ACTOR,
+    );
+    expect(detail.id).toBe("BY-102");
+    const createData = (mocked.__tx.buy.create.mock.calls[0]?.[0] as { data: Record<string, unknown> }).data;
+    expect(createData.kind).toBe("agency");
+    expect((createData.items as { create: Array<Record<string, unknown>> }).create[0]).toMatchObject({
+      productId: "p-1",
+      materialId: null,
+    });
+
+    await receiveBuy("BY-102", { rev: 0 }, ACTOR, false);
+    const moveData = (mocked.__tx.move.create.mock.calls[0]?.[0] as { data: Record<string, unknown> }).data;
+    expect(moveData).toMatchObject({ wh: "depot", item: "p-1", kind: "buy", ref: "BY-102" });
+  });
+
+  it("خرید آژانسی با ماده خام → ۴۰۰", async () => {
+    mocked.product.findMany.mockResolvedValue([{ id: "p-1" }]);
+    mocked.buy.findMany.mockResolvedValue([]);
+    await expect(
+      createBuy({ kind: "agency", items: [{ materialId: "m-1", qty: 1, price: 10 }] }, ACTOR),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("خرید آژانسی با محصول ناشناخته → ۴۰۰", async () => {
+    mocked.product.findMany.mockResolvedValue([]);
+    mocked.buy.findMany.mockResolvedValue([]);
+    await expect(
+      createBuy({ kind: "agency", items: [{ productId: "p-x", qty: 1, price: 10 }] }, ACTOR),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });
 
@@ -576,5 +637,38 @@ describe("updateBuy — جایگزینی اقلام و تأمین‌کننده",
     await expect(updateBuy("BY-101", { rev: 0, supplierId: "sX" }, ACTOR, false)).rejects.toMatchObject({
       status: 400,
     });
+  });
+});
+
+describe("قیمت خودکار مواد اولیه (فاز ۱۰)", () => {
+  it("آخرین قیمت خرید بر قیمت کاتالوگ اولویت دارد و کاتالوگ به‌روز می‌شود", async () => {
+    mocked.material.findMany.mockResolvedValue([{ id: "mat-1", name: "ماده", price: 12000 }]);
+    mocked.buyItem.findMany.mockResolvedValue([{ materialId: "mat-1", price: 15000 }]);
+    mocked.buy.findMany.mockResolvedValue([]);
+    mocked.buy.findUnique.mockResolvedValue(buyRow({ id: "BY-200", rev: 0 }));
+
+    await createBuy({ kind: "raw", items: [{ materialId: "mat-1", qty: 10 }] }, ACTOR);
+
+    const data = (mocked.__tx.buy.create.mock.calls[0]?.[0] as { data: Record<string, unknown> }).data;
+    expect(data.total).toBe(150000);
+    expect(mocked.__tx.material.update).toHaveBeenCalledWith({
+      where: { id: "mat-1" },
+      data: { price: 15000, updatedAt: expect.any(Number) },
+    });
+  });
+
+  it("بدون قیمت ثبت‌شده (صفر) → ۴۰۰", async () => {
+    mocked.material.findMany.mockResolvedValue([{ id: "mat-1", name: "ماده", price: 0 }]);
+    mocked.buyItem.findMany.mockResolvedValue([]);
+    await expect(
+      createBuy({ kind: "raw", items: [{ materialId: "mat-1", qty: 1 }] }, ACTOR),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("کالای نمایندگی قیمت دستی می‌خواهد", async () => {
+    mocked.product.findMany.mockResolvedValue([{ id: "p-1" }]);
+    await expect(
+      createBuy({ kind: "agency", items: [{ productId: "p-1", qty: 1 }] }, ACTOR),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });

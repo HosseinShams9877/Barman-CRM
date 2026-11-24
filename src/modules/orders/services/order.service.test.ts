@@ -25,6 +25,7 @@ import {
   effectiveDiscountCap,
   listOrders,
   getOrder,
+  previewOrder,
   type Actor,
   type OrderListScope,
 } from "./order.service";
@@ -45,18 +46,41 @@ vi.mock("@core/database/client", () => {
   const productFindMany = vi.fn();
   const settingFindUnique = vi.fn();
   const userFindMany = vi.fn();
+  // رزرو / موجودی — Q-04 (فاز ۹)
+  const reservationFindMany = vi.fn(async () => []);
+  const reservationGroupBy = vi.fn(async () => []);
+  const reservationFindUnique = vi.fn();
+  const reservationDeleteMany = vi.fn();
+  const reservationUpsert = vi.fn();
+  const reservationCreate = vi.fn();
+  const moveGroupBy = vi.fn(async () => []);
+  const materialFindMany = vi.fn(async () => []);
+  const bomItemFindMany = vi.fn(async () => []);
   const tx = {
     order: { create: orderCreate, update: orderUpdate },
     orderStageLog: { create: stageLogCreate },
     orderPayment: { create: paymentCreate, update: paymentUpdate },
     orderCheque: { create: chequeCreate, update: chequeUpdate },
     orderHandoff: { create: handoffCreate },
+    reservation: { deleteMany: reservationDeleteMany, upsert: reservationUpsert, create: reservationCreate },
   };
   return {
     prisma: {
       order: { findUnique, findMany, count, update: orderUpdate, create: orderCreate },
       product: { findMany: productFindMany, count: vi.fn() },
       user: { findMany: userFindMany },
+      // رزرو / موجودی — Q-04 (فاز ۹)
+      reservation: {
+        findMany: reservationFindMany,
+        groupBy: reservationGroupBy,
+        findUnique: reservationFindUnique,
+        deleteMany: reservationDeleteMany,
+        upsert: reservationUpsert,
+        create: reservationCreate,
+      },
+      move: { groupBy: moveGroupBy },
+      material: { findMany: materialFindMany },
+      bomItem: { findMany: bomItemFindMany },
       // مورد نیاز برای side-effect.seed که از طریق @core/database اجرا می‌شود
       role: { upsert: vi.fn() },
       setting: { findUnique: settingFindUnique, upsert: vi.fn() },
@@ -370,6 +394,22 @@ describe("listOrders — فیلتر مالک (pxAll / R-10)", () => {
     expect(whereCount.ownerId).toBe("u-sales");
   });
 
+  it("فیلتر task — صف وظیفه نقش قبل از صفحه‌بندی اعمال می‌شود (?task=)", async () => {
+    p.order.findMany.mockResolvedValueOnce([
+      row({ id: "PF-3", stage: 3 }),
+      row({ id: "PF-5", stage: 5 }),
+    ]).mockResolvedValueOnce([]);
+    await listOrders({ ...PARAMS, task: "approve" }, { restrictToOwner: false, userId: "u-mgr", role: "management" }, false);
+    const query = p.order.findMany.mock.calls[1]![0];
+    expect(query.where).toMatchObject({ status: "open", id: { in: ["PF-3"] } });
+  });
+
+  it("task نامعتبر برای نقش → نتیجه خالی", async () => {
+    await listOrders({ ...PARAMS, task: "qc" }, { restrictToOwner: false, userId: "u-mgr", role: "management" }, false);
+    const query = p.order.findMany.mock.calls[0]![0];
+    expect(query.where).toMatchObject({ id: { in: [] } });
+  });
+
   it("با مجوز viewAll فیلتر مالک اعمال نمی‌شود", async () => {
     const scope: OrderListScope = { restrictToOwner: false, userId: "u-sales" };
     await listOrders(PARAMS, scope, false);
@@ -665,6 +705,7 @@ describe("createOrder — اجرای CD-25 هنگام ایجاد", () => {
     validDays: 3,
     note: "",
     preset: "",
+    submit: false,
   };
 
   it("sales با تخفیف ۱۰ و سقف ۳ → ۴۰۰", async () => {
@@ -712,5 +753,69 @@ describe("createOrder — اجرای CD-25 هنگام ایجاد", () => {
     expect(where).toBeUndefined();
     const data = tx.order.create.mock.calls[0]?.[0]?.data as Record<string, unknown>;
     expect(data.id).toBe("PF-1204");
+  });
+});
+
+
+// --- فاز ۱۰: پیش‌نمایش و ارسال فوری ---------------------------------------
+
+describe("previewOrder — محاسبه بدون ذخیره (فاز ۱۰)", () => {
+  const INPUT = {
+    line: "prod" as const,
+    items: [{ productId: "P1", qty: 2, price: 1_000_000, discount: 0, color: "" }],
+    discPct: 0,
+    discAmt: 0,
+    ship: 0,
+    install: 0,
+    noVat: false,
+    validDays: 3,
+    note: "",
+    preset: "half",
+    submit: false,
+  };
+
+  it("calc و برنامه پرداخت پیش‌تنظیم برمی‌گردد", async () => {
+    const out = await previewOrder(INPUT);
+    // vat پیش‌فرض seed = ۱۰٪ → ۲٬۲۰۰٬۰۰۰ ریال
+    expect(out.calc.total).toBe(2_200_000);
+    expect(out.plan.rows.length).toBeGreaterThan(0);
+    expect(out.plan.sum).toBe(2_200_000);
+  });
+
+  it("بدون پیش‌تنظیم و بدون planBuilder → برنامه خالی", async () => {
+    const out = await previewOrder({ ...INPUT, preset: "" });
+    expect(out.plan.rows).toHaveLength(0);
+  });
+});
+
+describe("createOrder — ارسال فوری پس از ایجاد (فاز ۱۰)", () => {
+  const INPUT = {
+    accountId: "acc-1",
+    line: "prod" as const,
+    items: [{ productId: "P1", qty: 1, price: 1_000_000, discount: 0, color: "" }],
+    discPct: 0,
+    discAmt: 0,
+    ship: 0,
+    install: 0,
+    noVat: false,
+    validDays: 3,
+    note: "",
+    preset: "",
+    submit: true,
+  };
+
+  it("sales با submit → مرحله ۲ و دو ورودی تاریخچه", async () => {
+    await createOrder(INPUT, ACTOR("u-sales", ["sales"]));
+    const update = tx.order.update.mock.calls[0]?.[0] as { data: { stage: number } };
+    expect(update.data.stage).toBe(2);
+    expect(tx.orderStageLog.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("بدون مشتری و submit → ۴۰۰", async () => {
+    await expectApiError(
+      () => createOrder({ ...INPUT, accountId: undefined }, ACTOR("u-sales", ["sales"])),
+      400,
+      "مشتری",
+    );
   });
 });

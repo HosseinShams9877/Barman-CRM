@@ -18,11 +18,15 @@ generator client {
 
 datasource db {
   // توسعه/آزمون: sqlite — تولید: postgresql
+  // NOTE: برای اجرای `prisma migrate dev` محلی، provider موقتاً روی
+  // "sqlite" قرار می‌گیرد و سپس به "postgresql" برمی‌گردد (CD-01 —
+  // SQLite توسعه / PostgreSQL تولید). migration_lock.toml روی sqlite است.
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 /// کاربران سامانه — منبع: meta.users / USERS0 در Demo
+/// فاز ۹ — رزرو موجودی (Q-04): مدل Reservation، خرید آژانسی، فیلدهای مشتری و بانک چک خرید.
 model User {
   id String @id @default(cuid())
 
@@ -182,6 +186,8 @@ model Product {
   interest LeadInterest[]
   orderItems OrderItem[]
   jobs      Job[]
+  buyItems  BuyItem[]
+  reservations Reservation[]
 
   @@map("products")
 }
@@ -281,6 +287,35 @@ model List {
 // فاز ۳ — CRM (PHASE_03 §۶)
 // ---------------------------------------------------------------------------
 
+/// انواع حساب مشتری — قابل مدیریت توسط ادمین (فاز ۱۰).
+///
+/// `Account.kind` کلید این جدول است. چهار نوع اولیه از Demo/فاز ۳
+/// مهاجرت شده‌اند (customer/supplier/partner/unknown) و ادمین می‌تواند
+/// نوع جدید اضافه، برچسب را ویرایش یا نوع بدون استفاده را حذف کند.
+/// `unknown` نوع سیستمی است (سرنخ بدون حساب — app/lead-core.js:57) و
+/// قابل حذف نیست.
+model AccountType {
+  /// کلید پایدار نوع — در Account.kind ذخیره می‌شود
+  key String @id
+
+  /// برچسب فارسی قابل ویرایش
+  label String
+
+  /// ترتیب نمایش در فهرست‌ها (صعودی)
+  sort Int @default(0)
+
+  /// آیا این نوع به نام حساب نیاز دارد؟ (unknown = false)
+  requiresName Boolean @default(true) @map("requires_name")
+
+  /// نوع سیستمی — حذف/تغییر کلید مجاز نیست (unknown)
+  system Boolean @default(false)
+
+  createdAt BigInt @default(0) @map("created_at")
+  updatedAt BigInt @default(0) @map("updated_at")
+
+  @@map("account_types")
+}
+
 /// حساب‌های مشتری — منبع: app/order.js (accounts) / lead-core.js:57
 /// شناسه با پیشوند AC- و شمارنده صعودی (Demo: X.nextId("AC") از ۱۰۱).
 model Account {
@@ -300,6 +335,15 @@ model Account {
 
   /// نشانی
   address String @default("")
+
+  /// شهر (Demo: a.city — app/admin.js:82 و order.js:162)
+  city String @default("") @map("city")
+
+  /// ایمیل (Demo: a.email — app/admin.js:92 و order.js:353)
+  email String @default("") @map("email")
+
+  /// کد / شناسه ملی (Demo: a.nid — app/admin.js:92)
+  nid String @default("") @map("nid")
 
   /// یادداشت آزاد
   note String @default("")
@@ -590,6 +634,7 @@ model Order {
   cheques  OrderCheque[]
   stageLog OrderStageLog[]
   handoffs OrderHandoff[]
+  reservations Reservation[]
 
   @@index([accountId])
   @@index([leadId])
@@ -607,8 +652,8 @@ model OrderItem {
   /// محصول سفارش‌داده‌شده
   productId String @map("product_id")
 
-  /// تعداد/مقدار بر اساس واحد محصول
-  qty Int
+  /// تعداد/مقدار بر اساس واحد محصول — اعشاری مجاز (م²/متر: ۱٫۵)
+  qty Float
 
   /// قیمت واحد به ریال در زمان ثبت (عدد صحیح — بدون اعشار)
   price Int
@@ -873,7 +918,8 @@ model Job {
 ///   req  : پیش‌فاکتور خرید — فقط در این وضعیت قابل ویرایش است.
 ///   ok   : تأیید شده (approve) — نیاز مجوز purchasing.approve.
 ///   fin  : تأمین مالی شده — چک‌ها صادر و ثبت می‌شوند.
-///   recv : دریافت شده — حرکت‌های ورود `buy` به انبار raw ایجاد می‌کند.
+///   recv : دریافت شده — حرکت‌های ورود `buy` به انبار ایجاد می‌کند
+///          (انبار `raw` برای kind = "raw"، انبار `depot` برای kind = "agency").
 ///
 /// `total`: مبلغ کل خرید به ریال (مجموع اقلام) — عدد صحیح (CD-13).
 /// `rev`: همزمانی خوش‌بینانه (R-06) — در هر به‌روزرسانی یک واحد افزایش می‌یابد.
@@ -883,6 +929,10 @@ model Buy {
 
   /// تأمین‌کننده (اختیاری — Demo امکان خرید بدون تأمین‌کننده را می‌دهد)
   supplierId String? @map("supplier_id")
+
+  /// نوع خرید: "raw" (مواد اولیه — ورود به انبار raw) یا
+  /// "agency" (کالای نمایندگی — ورود به انبار depot) — app/buy.js:13/91
+  kind String @default("raw") @map("kind")
 
   /// وضعیت: req | ok | fin | recv
   status String @default("req")
@@ -913,15 +963,20 @@ model Buy {
   @@map("buys")
 }
 
-/// قلم خرید — منبع: buy.lines در Demo.
-/// `materialId` به کاتالوگ مواد خام اشاره دارد (خرید همیشه raw است — PHASE_06 §۳).
+/// قلم خرید — منبع: buy.lines در Demo (app/buy.js:91).
+/// `kind = "raw"` → `materialId` (کاتالوگ مواد خام)؛
+/// `kind = "agency"` → `productId` (محصول‌های نمایندگی — X.products("agency")).
+/// دقیقاً یکی از دو فیلد پر می‌شود (اعتبارسنجی در Zod/service).
 model BuyItem {
   id String @id @default(cuid())
 
   buyId String @map("buy_id")
 
-  /// ماده خام خریداری‌شده
-  materialId String @map("material_id")
+  /// ماده خام خریداری‌شده — فقط برای kind = "raw"
+  materialId String? @map("material_id")
+
+  /// محصول نمایندگی خریداری‌شده — فقط برای kind = "agency"
+  productId String? @map("product_id")
 
   /// مقدار خرید — مثبت
   qty Float
@@ -929,8 +984,9 @@ model BuyItem {
   /// قیمت واحد به ریال — عدد صحیح
   price Int
 
-  buy      Buy      @relation(fields: [buyId], references: [id], onDelete: Cascade)
-  material Material @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  buy      Buy       @relation(fields: [buyId], references: [id], onDelete: Cascade)
+  material Material? @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  product  Product?  @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@index([buyId])
   @@index([materialId])
@@ -954,6 +1010,9 @@ model BuyCheque {
 
   /// شماره صیادی (اختیاری)
   sayad String?
+
+  /// بانک صادرکننده چک (Demo: app/buy.js:231 — bank؛ فیلد bank در pays.chq)
+  bank String @default("") @map("bank")
 
   /// issued | paid
   status String @default("issued")
@@ -994,8 +1053,7 @@ model BuyStatusLog {
   @@map("buy_status_log")
 }
 
-/// تراکنش مالی — منبع: txns در Demo (app/fin.js:145).
-///
+/// تراکنش مالی — منبع: txns در Demo (app/fin.js:145).///
 /// `kind`: یکی از ۸ گزینه ثابت Demo (TXN_KINDS):
 ///   ۷ نوع هزینه («هزینه: حقوق پرسنل»، …، «هزینه: سایر») + «دریافت متفرقه».
 /// `direction`: expense | income — از کلید kind استنتاج می‌شود
@@ -1035,4 +1093,44 @@ model Txn {
   @@index([kind])
   @@index([direction])
   @@map("txns")
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۹ — رزرو موجودی (Q-04 — فعال‌سازی توسط مالک)
+// ---------------------------------------------------------------------------
+
+/// رزرو موجودی انبار دپو برای سفارش — معادل `o.resv` در Demo.
+///
+/// منبع: app/core.js:207-213 (reserved/freeQty) و app/order.js:460-466
+/// (finalize: take = min(freeQty, qty) به‌ازای هر قلم).
+///
+/// موجودی آزاد = max(0, onHand("depot", item) − مجموع رزروهای فعال).
+/// رزرو در زمان قطعی‌سازی سفارش (stage 5 → 6/9) ثبت می‌شود، با دریافت
+/// بار از تولید (order.js:752-753) افزایش می‌یابد و در زمان تحویل
+/// (deliverAll — order.js:575) یا لغو سفارش آزاد می‌شود.
+///
+/// ردیف‌های این جدول فقط رزروهای **فعال** را نگه می‌دارند — آزادسازی
+/// یعنی حذف ردیف (دقیقاً مثل o.resv = {} در Demo). موجودی واقعی همچنان
+/// فقط از `moves` محاسبه می‌شود (CD-08) — رزرو جدا از موجودی است.
+model Reservation {
+  id String @id @default(cuid())
+
+  /// سفارشی که این رزرو برای آن ثبت شده
+  orderId String @map("order_id")
+
+  /// محصول رزروشده (اقلام سفارش همگی محصول هستند — انبار دپو)
+  productId String @map("product_id")
+
+  /// مقدار رزروشده — مثبت
+  qty Float
+
+  /// زمان ثبت به UTC ms (CD-07)
+  createdAt BigInt @default(0) @map("created_at")
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, productId])
+  @@index([productId])
+  @@map("reservations")
 }

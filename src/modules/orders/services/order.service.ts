@@ -45,6 +45,7 @@ import type { Role } from "@core/permissions";
 import { getSettings, type DiscountCapMap } from "@modules/settings";
 import { Prisma } from "@prisma/client";
 import { computeOnHand } from "@modules/inventory/services/stock.service";
+import { computeReservedMap, freeQtyOfStock, reservedOf, addReservation, setOrderReservations, releaseReservations, reservationsOfOrder } from "@modules/inventory/services/reservation.service";
 import { signedQty } from "@modules/inventory/lib/kinds";
 import { round3 } from "@modules/production/services/bom.service";
 import {
@@ -70,6 +71,7 @@ import type {
   ChequeRow,
   StageLogRow,
   HandoffRow,
+  PlanResult,
 } from "../types/order.types";
 import type {
   createOrderSchema,
@@ -232,7 +234,7 @@ type ListRow = Prisma.OrderGetPayload<{
     account: { select: { name: true } };
     contact: { select: { name: true } };
     owner: { select: { name: true } };
-    items: { include: { product: { select: { name: true; code: true; unit: true } } } };
+    items: { include: { product: { select: { name: true; code: true; unit: true; line: true } } } };
     payments: { include: { by: { select: { name: true } } } };
     cheques: true;
   };
@@ -249,7 +251,7 @@ type OrderRow = Prisma.OrderGetPayload<{
     account: { select: { name: true } };
     contact: { select: { name: true } };
     owner: { select: { name: true } };
-    items: { include: { product: { select: { name: true; code: true; unit: true } } } };
+    items: { include: { product: { select: { name: true; code: true; unit: true; line: true } } } };
     payments: { include: { by: { select: { name: true } } } };
     cheques: true;
     stageLog: { include: { by: { select: { name: true } } } };
@@ -306,6 +308,32 @@ function isoFromUtc(ms: number): string | null {
   return instantToJalaliIso(ms);
 }
 
+/**
+ * پیش‌نمایش پیش‌فاکتور (فاز ۱۰) — همان calc(o) و برنامه پرداخت، بدون ذخیره.
+ * خروجی برای نمایش زنده در فرم ایجاد/ویرایش استفاده می‌شود.
+ */
+export async function previewOrder(
+  input: CreateInput,
+): Promise<{ calc: OrderCalc; plan: PlanResult }> {
+  const settings = await getSettings();
+  const calc = calcOrder(input.items, {
+    discPct: input.discPct,
+    discAmt: input.discAmt,
+    ship: input.ship,
+    install: input.install,
+    noVat: input.noVat,
+    vat: settings.vat,
+  });
+  const preset = PAYMENT_PRESETS.find((p) => p.key === input.preset);
+  let plan: PlanResult = { preset: "", rows: [], sum: 0 };
+  if (preset) {
+    plan = generatePlan(presetToParams(preset), calc.total);
+  } else if (input.planBuilder) {
+    plan = generatePlan(input.planBuilder, calc.total);
+  }
+  return { calc, plan };
+}
+
 // --- لیست -------------------------------------------------------------------
 
 export async function listOrders(
@@ -318,7 +346,7 @@ export async function listOrders(
   if (params.status !== null) where.status = params.status;
   const bucket = ORDER_BUCKETS.find((b) => b.key === params.bucket);
   if (bucket) { where.stage = { in: [...bucket.stages] }; where.status = "open"; }
-  if (params.bucket === "mine" || params.incomplete) where.status = "open";
+  if (params.bucket === "mine" || params.incomplete || params.task) where.status = "open";
   if (params.overdue) where.due = { lt: BigInt(Date.now()) };
   if (scope.restrictToOwner) {
     where.ownerId = scope.userId;
@@ -333,13 +361,23 @@ export async function listOrders(
     ];
   }
 
-  if (params.incomplete || params.bucket === "mine") {
+  // فیلتر «کارهای من» (?task=) — کلید یکی از TASKS نقش کاربر
+  // (app/core.js:253-289). وظیفه پیدا نشد → نتیجه خالی.
+  const taskDef =
+    params.task && scope.role
+      ? ROLE_TASKS[scope.role].find((t) => t.key === params.task) ?? null
+      : null;
+  if (params.task && !taskDef) {
+    where.id = { in: [] };
+  }
+  if (params.incomplete || params.bucket === "mine" || taskDef) {
     const candidates = await prisma.order.findMany({ where, select: { id: true, stage: true, ownerId: true, due: true, cheques: true } });
     const tasks = scope.role ? ROLE_TASKS[scope.role].filter((t) => !t.info) : [];
     where.id = { in: candidates.filter((o) => {
       const incompleteCheques = o.cheques.filter(isIncompleteCheque).length;
       if (params.incomplete && !(o.stage >= 6 && incompleteCheques > 0)) return false;
-      return params.bucket !== "mine" || tasks.some((task) => matchesTask({ id: o.id, stage: o.stage, ownerId: o.ownerId, due: Number(o.due), customer: "", incompleteCheques }, task, scope.userId, Date.now()));
+      if (params.bucket === "mine" && !tasks.some((task) => matchesTask({ id: o.id, stage: o.stage, ownerId: o.ownerId, due: Number(o.due), customer: "", incompleteCheques }, task, scope.userId, Date.now()))) return false;
+      return !taskDef || matchesTask({ id: o.id, stage: o.stage, ownerId: o.ownerId, due: Number(o.due), customer: "", incompleteCheques }, taskDef, scope.userId, Date.now());
     }).map((o) => o.id) };
   }
 
@@ -354,7 +392,7 @@ export async function listOrders(
         account: { select: { name: true } },
         contact: { select: { name: true } },
         owner: { select: { name: true } },
-        items: { include: { product: { select: { name: true, code: true, unit: true } } } },
+        items: { include: { product: { select: { name: true, code: true, unit: true, line: true } } } },
         payments: { include: { by: { select: { name: true } } } },
         cheques: true,
       },
@@ -387,7 +425,7 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
       account: { select: { name: true } },
       contact: { select: { name: true } },
       owner: { select: { name: true } },
-      items: { include: { product: { select: { name: true, code: true, unit: true } } } },
+      items: { include: { product: { select: { name: true, code: true, unit: true, line: true } } } },
       payments: { include: { by: { select: { name: true } } } },
       cheques: true,
       stageLog: { orderBy: [{ at: "desc" }], include: { by: { select: { name: true } } } },
@@ -400,6 +438,8 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
   const handoffNames = await resolveHandoffNames(row.handoffs);
   const base = toListItem(row, settings);
   const stageKey = stageKeyOf(row.stage) ?? "draft";
+  // رزروهای فعال این سفارش — o.resv در Demo (app/order.js:557)
+  const resv = await reservationsOfOrder(row.id);
 
   const detail: OrderDetail = {
     ...base,
@@ -410,6 +450,7 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
     install: row.install,
     discAmt: row.discAmt,
     preset: row.preset,
+    planBuilder: asPlanBuilder(row.planBuilder),
     skipped: asNumberArray(row.skipped),
     backNote: asBackNote(row.backNote),
     smOk: asOk(row.smOk),
@@ -421,6 +462,8 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
     delivered: asDelivered(row.delivered),
     agreed: asAgreed(row.agreed),
     cancelReason: row.cancelReason,
+    resv,
+    agencyShort: agencyShortOf(row, resv),
     items: row.items.map(toItemRow),
     payments: row.payments.map(toPaymentRow),
     cheques: row.cheques.map(toChequeRow),
@@ -465,6 +508,23 @@ function toItemRow(it: OrderRow["items"][number]): OrderItemRow {
     discount: it.discount,
     color: it.color,
   };
+}
+
+/**
+ * کسری کالای نمایندگی — معادل `o.agencyShort` در Demo (order.js:465):
+ * اقلامی که رزرو نشده‌اند (resv < qty) و خط محصولشان `agency` است.
+ * این مقدار در زمان قطعی‌سازی محاسبه و در هر خواندن بازنمایی می‌شود
+ * (در Demo روی خود سفارش ذخیره می‌شد؛ اینجا از رزرو استنتاج می‌شود).
+ */
+function agencyShortOf(
+  row: OrderRow,
+  resv: Record<string, number>,
+): { productId: string; qty: number }[] {
+  return row.items
+    .filter((it) => it.product.line === "agency")
+    .map((it) => ({ it, gap: it.qty - (resv[it.productId] ?? 0) }))
+    .filter((x) => x.gap > 0)
+    .map((x) => ({ productId: x.it.productId, qty: round3(x.gap) }));
 }
 
 function toPaymentRow(p: OrderRow["payments"][number]): PaymentRow {
@@ -549,6 +609,11 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
   const settings = await getSettings();
   assertDiscountCap(input.discPct, settings.discountCap, actor.roles);
 
+  // «ثبت و ارسال برای تأیید» (فاز ۱۰) — مشتری در ارسال اجباری است.
+  if (input.submit && !input.accountId) {
+    throw badRequest("برای ارسال پیش‌فاکتور، مشتری را انتخاب کنید.");
+  }
+
   const productIds = input.items.map((it) => it.productId);
   const products = await prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true } });
   if (products.length !== new Set(productIds).size) {
@@ -582,6 +647,7 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
         validDays: input.validDays,
         note: input.note,
         preset: input.preset,
+        planBuilder: input.planBuilder as Prisma.InputJsonValue | undefined,
         ownerId: input.ownerId ?? actor.userId,
         createdById: actor.userId,
         due: now + stageDueMs(stage1),
@@ -611,6 +677,36 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
         kind: "stage",
       },
     });
+
+    // ارسال فوری پس از ایجاد — همان قانون نقش در doSubmit (order.js:271-273).
+    if (input.submit) {
+      let to: number;
+      if (actor.roles.includes("sales") && !actor.roles.includes("salesManager")) to = 2;
+      else if (actor.roles.includes("salesManager")) to = 3;
+      else to = 4;
+      const toKey = stageKeyOf(to);
+      await tx.order.update({
+        where: { id },
+        data: {
+          stage: to,
+          stageAt: now,
+          due: now + (toKey ? stageDueMs(toKey) : 0),
+          times: { draft: now, ...(toKey ? { [toKey]: now } : {}) },
+          updatedAt: now,
+        },
+      });
+      await tx.orderStageLog.create({
+        data: {
+          orderId: id,
+          fromStage: 1,
+          toStage: to,
+          at: now,
+          byUserId: actor.userId,
+          note: "ثبت و ارسال برای تأیید",
+          kind: "stage",
+        },
+      });
+    }
   });
 
   return getOrder(id, false);
@@ -896,6 +992,24 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
   const howLabel = AGREED_HOW_LABEL(action.agreedHow);
   const planNote = plan.rows.map((r) => `${r.kind === "cheque" ? "چک" : r.kind === "cash" ? "نقد" : "اعتباری"} ${r.due ?? ""}`.trim()).join("، ");
 
+  // رزرو موجودی انبار دپو — order.js:460-466:
+  //   take = min(freeQty(pid, o.id), qty) — از موجودی آزاد (مجموع رزروهای
+  //   سایر سفارش‌های باز کم شده — app/core.js:207-213). رزرو در همین
+  //   تراکنش ثبت می‌شود تا سفارش و رزرو همگام بمانند.
+  const [onHandMap, reservedMap] = await Promise.all([
+    computeOnHand(),
+    computeReservedMap(row.id),
+  ]);
+  const resv: { productId: string; qty: number }[] = [];
+  for (const it of row.items) {
+    const free = freeQtyOfStock(
+      onHandMap[`depot|${it.productId}`] ?? 0,
+      reservedOf(reservedMap, it.productId),
+    );
+    const take = Math.min(free, it.qty);
+    if (take > 0) resv.push({ productId: it.productId, qty: round3(take) });
+  }
+
   await prisma.$transaction(async (tx) => {
     await tx.order.update({
       where: { id: row.id },
@@ -910,7 +1024,13 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
       },
     });
 
+    // ثبت رزروها — o.resv = resv (order.js:462)
+    await setOrderReservations(tx, row.id, resv, now);
+
     // materialize: پرداخت‌ها و چک‌ها (rcInit — order.js:359-363).
+    // جزئیات چک‌ها (فاز ۱۰) به ترتیب ردیف‌های چک اعمال می‌شود.
+    const chequeDetails = action.cheques ?? [];
+    let chequeIndex = 0;
     for (const r of plan.rows) {
       if (r.kind === "cash") {
         await tx.orderPayment.create({
@@ -925,14 +1045,16 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
           },
         });
       } else if (r.kind === "cheque") {
+        const detail = chequeDetails[chequeIndex] ?? {};
+        chequeIndex += 1;
         await tx.orderCheque.create({
           data: {
             orderId: row.id,
-            sayad: "",
+            sayad: detail.sayad ?? "",
             amount: r.amount,
-            due: r.due ?? isoToday(),
+            due: detail.due ?? r.due ?? isoToday(),
             status: "hand",
-            bank: "",
+            bank: detail.bank ?? "",
             owner: "",
             note: "چک برنامه پرداخت",
             createdAt: now,
@@ -1155,9 +1277,6 @@ async function doQc(row: Prisma.OrderGetPayload<{ include: { items: true } }>, a
  * می‌شود؛ مغایرت نیازمند یادداشت است (order.js:750). به‌ازای هر قلم با
  * مقدار مثبت حرکت `prod` (مثبت) در انبار depot ثبت می‌شود و رزرو
  * سفارش به همان مقدار اضافه می‌شود (order.js:752-753).
- *
- * NOTE: رزرو (o.resv) در این پلتفرم پیاده‌سازی نشده (Q-04 معوق) —
- * فقط حرکت انبار ثبت می‌شود.
  */
 async function doReceive(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "receive" }>, actor: Actor, hideMoney: boolean) {
   if (row.stage !== 9) throw badRequest("دریافت فقط در مرحله «قبول در انبار» ممکن است.");
@@ -1211,6 +1330,8 @@ async function doReceive(row: Prisma.OrderGetPayload<{ include: { items: true } 
           note: `ورود از تولید ${handoffId}`,
         },
       });
+      // order.js:753 — رزرو سفارش به مقدار دریافتی اضافه می‌شود
+      await addReservation(tx, row.id, l.productId, round3(l.qty), now);
     }
     await tx.order.update({ where: { id: row.id }, data: { updatedAt: now } });
     await logEntry(
@@ -1227,9 +1348,40 @@ async function doReceive(row: Prisma.OrderGetPayload<{ include: { items: true } 
   return getOrder(row.id, hideMoney);
 }
 
-/** قبول در انبار دپو — ۹→۱۰ (daccept — order.js:748-761). */
+/**
+ * قبول در انبار دپو — ۹→۱۰ (daccept — order.js:748-761).
+ *
+ * ابتدا آمادگی بررسی می‌شود (readiness — order.js:536): اگر قلمی رزرو
+ * کمتر از مقدار سفارش داشته باشد و موجودی آزاد نیز کافی نباشد، قبول
+ * مسدود می‌شود (دکمه data-daccept در Demo با وجود کسری غیرفعال می‌شود —
+ * order.js:548). در غیر این صورت رزرو تا مقدار کامل تکمیل می‌شود
+ * (order.js:759).
+ */
 async function doDaccept(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "daccept" }>, actor: Actor, hideMoney: boolean) {
   if (row.stage !== 9) throw badRequest("قبول در انبار فقط در مرحله ۹ ممکن است.");
+
+  // readiness — order.js:536: have = resv[pid]؛ اگر have < qty و
+  // free + have < qty → کسری است و دکمه قبول غیرفعال می‌شود.
+  const [onHandMap, reservedMap, ownResv] = await Promise.all([
+    computeOnHand(),
+    computeReservedMap(row.id),
+    reservationsOfOrder(row.id),
+  ]);
+  const lack: string[] = [];
+  for (const it of row.items) {
+    const have = ownResv[it.productId] ?? 0;
+    if (have < it.qty) {
+      const free = freeQtyOfStock(
+        onHandMap[`depot|${it.productId}`] ?? 0,
+        reservedOf(reservedMap, it.productId),
+      );
+      if (free + have < it.qty) lack.push(`${it.productId} (${round3(it.qty - have - free)} کم)`);
+    }
+  }
+  if (lack.length) {
+    throw badRequest(`هنوز همه اقلام در انبار نیست — ${lack.join("، ")}`);
+  }
+
   const now = Date.now();
   await prisma.$transaction(async (tx) => {
     await tx.order.update({
@@ -1242,6 +1394,13 @@ async function doDaccept(row: Prisma.OrderGetPayload<{ include: { items: true } 
         updatedAt: now,
       },
     });
+    // order.js:759 — تکمیل رزرو اقلامی که هنوز کامل رزرو نشده‌اند
+    for (const it of row.items) {
+      const have = ownResv[it.productId] ?? 0;
+      if (have < it.qty) {
+        await addReservation(tx, row.id, it.productId, round3(it.qty - have), now);
+      }
+    }
     await logEntry(tx, row.id, 9, 10, actor, `قبول در انبار${action.note ? " — " + action.note : ""}`, "stage", now);
   });
   return getOrder(row.id, hideMoney);
@@ -1305,6 +1464,8 @@ async function doDeliver(row: Prisma.OrderGetPayload<{ include: { items: true } 
         delivered: { t: now, to: action.to },
       },
     });
+    // order.js:575 — o.resv = {}؛ بار تحویل شد و رزرو آزاد می‌شود.
+    await releaseReservations(tx, row.id);
     await logEntry(tx, row.id, 11, 11, actor, `تحویل به ${action.to}${action.note ? " — " + action.note : ""}`, "done", now);
   });
   return getOrder(row.id, hideMoney);
@@ -1312,7 +1473,9 @@ async function doDeliver(row: Prisma.OrderGetPayload<{ include: { items: true } 
 
 /**
  * لغو سفارش — فقط stage ≤ ۵ توسط management/salesManager/sales مالک
- * (canCancel — order.js:59) و با دلیل اجباری.
+ * (canCancel — order.js:59) و با دلیل اجباری. رزروهای فعال (در صورت
+ * وجود) آزاد می‌شوند (order.js:458 در Demo سفارش cancelled را از جمع
+ * رزروها خارج می‌کند — core.js:209).
  */
 export async function cancelOrder(
   id: string,
@@ -1340,9 +1503,11 @@ export async function cancelOrder(
       where: { id: row.id },
       data: { status: "cancelled", cancelReason: reason, updatedAt: now },
     });
+    // آزادسازی رزرو — سفارش لغو‌شده دیگر موجودی را قفل نمی‌کند.
+    await releaseReservations(tx, row.id);
     await logEntry(tx, row.id, row.stage, row.stage, actor, `لغو سفارش — ${reason}`, "cancel", now);
   });
-  return getOrder(row.id, hideMoney);
+  return getOrder(id, hideMoney);
 }
 
 // --- تبدیل‌های امن Json → نوع ----------------------------------------------

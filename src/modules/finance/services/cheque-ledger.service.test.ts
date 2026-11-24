@@ -10,8 +10,8 @@ describe("دفتر چک", () => {
     expect(data.items[0]).not.toHaveProperty("amount");
   });
   it("سوابق پرداخت چک صادره و فروشنده را نمایش می‌دهد", async () => {
-    vi.mocked(prisma.buyCheque.findMany).mockResolvedValue([{ id: "c2", buyId: "BY-1", status: "paid", amount: 800, sayad: null, due: "1405/09/01", buy: { supplier: { name: "فروشنده" } } }] as never);
+    vi.mocked(prisma.buyCheque.findMany).mockResolvedValue([{ id: "c2", buyId: "BY-1", status: "paid", amount: 800, sayad: null, bank: "سامان", due: "1405/09/01", buy: { supplier: { name: "فروشنده" } } }] as never);
     const data = await listFinanceCheques("pay", false);
-    expect(data.items[0]).toMatchObject({ status: "paid", documentId: "BY-1", party: "فروشنده", amount: 800, bank: "" });
+    expect(data.items[0]).toMatchObject({ status: "paid", documentId: "BY-1", party: "فروشنده", amount: 800, bank: "سامان" });
   });
 });

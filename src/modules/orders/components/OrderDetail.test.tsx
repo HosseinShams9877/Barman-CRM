@@ -53,6 +53,8 @@ const FULL_PERMS = [
 
 const ORDER: OrderDetailDTO = {
   id: "PF-1201",
+  resv: {},
+  agencyShort: [],
   stage: 2,
   stageKey: "smgr",
   status: "open",
@@ -79,6 +81,7 @@ const ORDER: OrderDetailDTO = {
   install: 0,
   discAmt: 0,
   preset: "half",
+  planBuilder: null,
   skipped: [],
   backNote: { by: "مدیر فروش", t: 1_758_000_000_000, text: "قیمت‌ها بررسی شود." },
   smOk: null,
@@ -248,8 +251,8 @@ describe("بلوک پولی (R-32 / CD-29)", () => {
     expect(screen.getByText("جمع اقلام")).toBeInTheDocument();
     expect(screen.getByText("مبلغ نهایی")).toBeInTheDocument();
     // مبلغ نهایی هم در جدول محاسبه و هم در برنامه پرداخت دیده می‌شود
-    expect(screen.getAllByText(/۱٬۹۸۰٬۰۰۰/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/۱٬۸۰۰٬۰۰۰/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/198,000/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/180,000/).length).toBeGreaterThan(0);
     // ستون‌های قیمت در جدول اقلام
     expect(screen.getByText("قیمت واحد")).toBeInTheDocument();
     // یادداشت CD-29 (ذخیره نشدن مبالغ)

@@ -42,6 +42,7 @@ export async function GET(req: Request): Promise<Response> {
         overdue: url.searchParams.get("overdue") ?? undefined,
         incomplete: url.searchParams.get("incomplete") ?? undefined,
         bucket: url.searchParams.get("bucket") ?? undefined,
+        task: url.searchParams.get("task") ?? undefined,
       },
       faErrorMap,
     );
@@ -69,6 +70,7 @@ export async function GET(req: Request): Promise<Response> {
         ownerId: query.ownerId ?? null,
         overdue: query.overdue,
         incomplete: query.incomplete,
+        task: query.task ?? undefined,
         bucket: query.bucket,
       },
       scope,

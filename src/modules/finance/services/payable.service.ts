@@ -77,7 +77,7 @@ export async function listPayables(
         supplierName: groupName,
         buyId: buy.id,
         kind: "cheque",
-        chequeId: chq.id, sayad: chq.sayad ?? "", status: chq.status,
+        chequeId: chq.id, sayad: chq.sayad ?? "", bank: chq.bank, status: chq.status,
         amount: chq.amount,
         due: chq.due,
       });

@@ -117,8 +117,8 @@ describe("PayablesView", () => {
     expect(screen.getByText("تأمین‌کننده آریا")).toBeInTheDocument();
     expect(screen.getAllByText("چک صادره")).toHaveLength(1);
     expect(screen.getAllByText("نسیه")).toHaveLength(1);
-    expect(screen.getByText(/۶۰۰٬۰۰۰/)).toBeInTheDocument();
-    expect(screen.getByText(/۳۰۰٬۰۰۰/)).toBeInTheDocument();
+    expect(screen.getByText(/60,000/)).toBeInTheDocument();
+    expect(screen.getByText(/30,000/)).toBeInTheDocument();
     // شناسه خرید با ارقام فارسی نمایش داده می‌شود — هر دو ردیف
     expect(screen.getAllByText(/BY-۱۰۰۱/)).toHaveLength(2);
   });
@@ -127,7 +127,7 @@ describe("PayablesView", () => {
     renderView();
     await awaitRow();
     expect(screen.getByText("جمع کل پرداختنی‌ها")).toBeInTheDocument();
-    expect(screen.getAllByText(/۹۰۰٬۰۰۰/)).toHaveLength(2); // گروه + جمع کل
+    expect(screen.getAllByText(/90,000/)).toHaveLength(2); // گروه + جمع کل
   });
 
   it("نسخه noMoney مبلغ ندارد اما ساختار گروه‌ها حفظ می‌شود (R-32)", async () => {

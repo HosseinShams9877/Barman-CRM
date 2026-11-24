@@ -14,10 +14,10 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Input } from "@components/ui";
+import { Button, Card, Input, MoneyInput } from "@components/ui";
 import { JalaliDateInput } from "@components/shared";
 import { faErrorMap } from "@core/validation";
-import { formatMoney } from "@core/formatting";
+import { formatToman, parseTomanInputToRial } from "@core/formatting";
 import {
   CHEQUE_STATUS_LABELS,
   CHEQUE_STATUSES,
@@ -77,7 +77,8 @@ export function ChequeEditor({ order }: ChequeEditorProps) {
     setFields({});
     const payload = {
       sayad: form.sayad.trim(),
-      amount: form.amount.trim().length === 0 ? Number.NaN : Number(form.amount),
+      amount:
+        form.amount.trim().length === 0 ? Number.NaN : parseTomanInputToRial(form.amount),
       due: form.due,
       bank: form.bank.trim(),
       owner: form.owner.trim(),
@@ -136,7 +137,7 @@ export function ChequeEditor({ order }: ChequeEditorProps) {
                       <span dir="ltr">{c.sayad.length > 0 ? c.sayad : "—"}</span>
                     </td>
                     <td>
-                      <span dir="ltr">{formatMoney(c.amount)} ریال</span>
+                      <span dir="ltr">{formatToman(c.amount)} تومان</span>
                     </td>
                     <td>
                       <span dir="ltr">{c.due}</span>
@@ -184,18 +185,14 @@ export function ChequeEditor({ order }: ChequeEditorProps) {
               disabled={pending}
               dir="ltr"
             />
-            <Input
+            <MoneyInput
               id="cheque-amount"
               name="amount"
-              label="مبلغ (ریال)"
-              type="number"
-              min={1}
-              step={100000}
+              label="مبلغ (تومان)"
               value={form.amount}
-              onChange={(e) => set("amount", e.target.value)}
+              onChange={(v) => set("amount", v)}
               error={fields.amount}
               disabled={pending}
-              dir="ltr"
             />
             <JalaliDateInput
               id="cheque-due"

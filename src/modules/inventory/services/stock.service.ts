@@ -6,7 +6,7 @@
  * قوانین (همه با ارجاع به Demo — CLAUDE.md §۱۳):
  *  - onHand(wh, item) — جمع جبری qty حرکت‌ها (app/core.js:۲۰۶).
  *  - reserved(item) — مجموع رزرو سفارش‌های باز (app/core.js:۲۰۷):
- *    در پلتفرم فعلی رزرو پیاده‌سازی نشده (فاز ۴ `resv` ندارد) → صفر.
+ *    از فاز ۹ با تأیید مالک (Q-04) از جدول `reservations` محاسبه می‌شود.
  *  - freeQty = max(0, onHand − reserved) (app/core.js:۲۰۸).
  *  - used30 — مصرف ۳۰ روز اخیر مواد (rawView — app/stock.js:۲۳).
  *  - آستانه min — `m.min && h < m.min` (app/stock.js:۲۷) + بنر.
@@ -14,6 +14,7 @@
  *    فیلتر در سرور (R-32 / CD-05).
  */
 import { prisma } from "@core/database/client";
+import { computeReservedMap, freeQtyOfStock, reservedOf, type ReservedMap } from "./reservation.service";
 import type { StockAlert, StockRow, StockRowNoMoney, ReservationCheckResult } from "../types/move.types";
 import type { Warehouse } from "../constants";
 
@@ -54,13 +55,13 @@ export async function computeOnHand(): Promise<OnHandMap> {
  * (app/core.js:۲۰۷). پلتفرم فاز ۴ رزرو ذخیره نمی‌کند (Q-04 باز)؛
  * تا اضافه شدن، صفر برمی‌گرداند — انحراف در گزارش فاز ۵.
  */
-export function reservedQty(_itemId: string, _exceptOrder?: string): number {
-  return 0;
+export function reservedQty(productId: string, reservedMap?: ReservedMap, _exceptOrder?: string): number {
+  return reservedMap ? reservedOf(reservedMap, productId) : 0;
 }
 
 /** موجودی آزاد: max(0, onHand − reserved) — freeQty در Demo (core.js:۲۰۸). */
 export function freeQtyOf(onHand: number, reserved: number): number {
-  return Math.max(0, onHand - reserved);
+  return freeQtyOfStock(onHand, reserved);
 }
 
 /** مصرف ۳۰ روز اخیر یک ماده در انبار مواد (rawView — app/stock.js:۲۳). */
@@ -86,12 +87,13 @@ async function computeUsed30(): Promise<Record<string, number>> {
  * اقلام کاتالوگ را با موجودی نشان می‌دهند (app/stock.js:۱۷ و ۲۲).
  */
 export async function getStock(hideMoney: boolean): Promise<StockRow[] | StockRowNoMoney[]> {
-  const [materials, products, onHand, used30, jobs] = await Promise.all([
+  const [materials, products, onHand, used30, jobs, reservedMap] = await Promise.all([
     prisma.material.findMany({ orderBy: { name: "asc" } }),
     prisma.product.findMany({ orderBy: { name: "asc" } }),
     computeOnHand(),
     computeUsed30(),
     prisma.job.findMany({ where: { status: "sent" }, select: { productId: true, good: true } }),
+    computeReservedMap(),
   ]);
 
   const rows: StockRow[] = [];
@@ -99,7 +101,7 @@ export async function getStock(hideMoney: boolean): Promise<StockRow[] | StockRo
     rows.push(toStockRow(m, "raw", onHand, used30, 0));
   }
   for (const p of products) {
-    rows.push({ ...toStockRow(p, "depot", onHand, used30, 0), inTransit: jobs.filter((j) => j.productId === p.id).reduce((sum,j) => sum + (j.good ?? 0), 0) });
+    rows.push({ ...toStockRow(p, "depot", onHand, used30, reservedOf(reservedMap, p.id)), inTransit: jobs.filter((j) => j.productId === p.id).reduce((sum,j) => sum + (j.good ?? 0), 0) });
   }
 
   if (hideMoney) {
@@ -171,8 +173,9 @@ export async function getStockAlerts(): Promise<StockAlert[]> {
 /**
  * POST /api/reservations/check — guard موجودی رزرو (PHASE_05 §۳.۹).
  *
- * Q-04 باز است (data-daccept در دمو بدون بررسی موجودی) → طبق PHASE_05
- * §۳.۹ مسدودسازی اجرا می‌شود: اگر qty از موجودی آزاد بیشتر باشد،
+ * Q-04 از فاز ۹ فعال است: رزروهای سفارش‌های باز از جدول `reservations`
+ * خوانده می‌شوند و موجودی آزاد = max(0, onHand − reserved) است
+ * (app/core.js:207-213). اگر qty از موجودی آزاد بیشتر باشد،
  * `ok: false` برمی‌گرداند و کلاینت باید جلوی ثبت را بگیرد.
  *
  * ورودی اقلام محصول (depot) است — مطابق رزرو سفارش در دمو (o.resv).
@@ -180,10 +183,10 @@ export async function getStockAlerts(): Promise<StockAlert[]> {
 export async function checkReservations(
   items: { productId: string; qty: number }[],
 ): Promise<ReservationCheckResult> {
-  const onHand = await computeOnHand();
+  const [onHand, reservedMap] = await Promise.all([computeOnHand(), computeReservedMap()]);
   const checked = items.map((it) => {
     const h = onHand[key("depot", it.productId)] ?? 0;
-    const reserved = reservedQty(it.productId);
+    const reserved = reservedOf(reservedMap, it.productId);
     const free = freeQtyOf(h, reserved);
     return {
       productId: it.productId,

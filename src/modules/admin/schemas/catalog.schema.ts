@@ -72,15 +72,30 @@ export type MaterialSaveInput = z.infer<typeof materialSaveSchema>;
  * (admin.js:173: `.filter((x) => x.q > 0)`)؛ اینجا رد می‌شوند چون
  * کلاینت باید مقادیر معتبر بفرستد (اعتبارسنجی دوگانه R-13).
  */
-export const bomSaveSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        materialId: z.string().min(1).max(64),
-        qty: z.number().positive("مقدار مصرف باید بزرگتر از صفر باشد."),
-      }),
-    )
-    .max(64),
-});
+export const bomSaveSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          materialId: z.string().min(1).max(64),
+          qty: z.number().positive("مقدار مصرف باید بزرگتر از صفر باشد."),
+        }),
+      )
+      .max(64),
+  })
+  .superRefine((val, ctx) => {
+    // ماده تکراری در یک فرمول مجاز نیست (فاز ۱۰ — پیام فارسی).
+    const seen = new Set<string>();
+    val.items.forEach((it, i) => {
+      if (seen.has(it.materialId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", i, "materialId"],
+          message: "این ماده قبلاً در فرمول اضافه شده است.",
+        });
+      }
+      seen.add(it.materialId);
+    });
+  });
 
 export type BomSaveInput = z.infer<typeof bomSaveSchema>;

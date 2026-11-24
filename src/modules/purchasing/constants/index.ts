@@ -12,6 +12,13 @@ export {
 } from "./BUY_STATUS";
 export type { BuyStatus } from "./BUY_STATUS";
 export {
+  BUY_KINDS,
+  BUY_KIND_LABELS,
+  BUY_KIND_WAREHOUSE,
+  visibleBuyKinds,
+} from "./BUY_KIND";
+export type { BuyKind } from "./BUY_KIND";
+export {
   CHEQUE_STATUSES,
   CHEQUE_STATUS_LABELS,
   CHEQUE_STATUS_TONE,

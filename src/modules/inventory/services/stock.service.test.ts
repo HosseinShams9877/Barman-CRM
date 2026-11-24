@@ -66,6 +66,7 @@ vi.mock("@core/database/client", () => ({
         });
       }),
     },
+    reservation: { groupBy: vi.fn(async () => []) },
     $transaction: vi.fn(async (cb: any) => cb(tx)),
     // مورد نیاز برای side-effect.seed که از طریق @core/database اجرا می‌شود
     role: { upsert: vi.fn() },
@@ -126,9 +127,15 @@ describe("freeQtyOf / reservedQty — موجودی آزاد (core.js:۲۰۸)", (
     expect(freeQtyOf(5, 20)).toBe(0);
   });
 
-  it("رزرو در فاز ۵ صفر است (Q-04 معوق)", () => {
+  it("بدون نقشه رزرو، صفر برمی‌گرداند (سازگاری قرارداد قدیمی)", () => {
     expect(reservedQty("p1")).toBe(0);
-    expect(reservedQty("p1", "PF-1201")).toBe(0);
+    expect(reservedQty("p1", undefined, "PF-1201")).toBe(0);
+  });
+
+  it("رزرو نقشه محاسبه‌شده خوانده می‌شود (Q-04 فعال)", () => {
+    expect(reservedQty("p1", { p1: 4, p2: 2 })).toBe(4);
+    expect(reservedQty("p2", { p1: 4, p2: 2 })).toBe(2);
+    expect(reservedQty("p3", { p1: 4, p2: 2 })).toBe(0);
   });
 });
 

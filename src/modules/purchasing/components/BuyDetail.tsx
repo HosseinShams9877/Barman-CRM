@@ -18,7 +18,7 @@ import { useState } from "react";
 import { Button, Card, DataTable } from "@components/ui";
 import { ErrorState, LoadingState, useToast } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { ApiError } from "@core/errors";
 import { formatJalaliFa, parseJalali, instantToJalaliIso } from "@core/calendar";
 import { BUY_STATUS_LABELS, CHEQUE_STATUS_LABELS } from "../constants";
@@ -170,15 +170,15 @@ export function BuyDetail({ id }: BuyDetailProps) {
           <>
             <div>
               <dt>مبلغ کل</dt>
-              <dd dir="ltr">{formatMoney(buy.calc.total)} ریال</dd>
+              <dd dir="ltr">{formatToman(buy.calc.total)} تومان</dd>
             </div>
             <div>
               <dt>پرداخت‌شده</dt>
-              <dd dir="ltr">{formatMoney(buy.calc.paid)} ریال</dd>
+              <dd dir="ltr">{formatToman(buy.calc.paid)} تومان</dd>
             </div>
             <div>
               <dt>بدهی باقی‌مانده</dt>
-              <dd dir="ltr">{formatMoney(buy.calc.due)} ریال</dd>
+              <dd dir="ltr">{formatToman(buy.calc.due)} تومان</dd>
             </div>
           </>
         ) : null}
@@ -201,10 +201,13 @@ export function BuyDetail({ id }: BuyDetailProps) {
             columns={[
               {
                 key: "material",
-                header: "ماده خام",
+                header: buy.kind === "agency" ? "محصول نمایندگی" : "ماده خام",
                 render: (row) => (
                   <span>
-                    {row.materialName} (<span dir="ltr">{row.materialCode}</span>)
+                    {buy.kind === "agency"
+                      ? (row.productName ?? "—")
+                      : row.materialName}{" "}
+                    (<span dir="ltr">{buy.kind === "agency" ? row.productCode : row.materialCode}</span>)
                   </span>
                 ),
               },
@@ -223,7 +226,7 @@ export function BuyDetail({ id }: BuyDetailProps) {
                       key: "price" as const,
                       header: "قیمت واحد",
                       render: (row: (typeof buy.items)[number]) =>
-                        "price" in row ? <span dir="ltr">{formatMoney(row.price)} ریال</span> : null,
+                        "price" in row ? <span dir="ltr">{formatToman(row.price)} تومان</span> : null,
                     },
                   ]
                 : []),
@@ -247,7 +250,7 @@ export function BuyDetail({ id }: BuyDetailProps) {
                         key: "amount" as const,
                         header: "مبلغ",
                         render: (row: (typeof buy.cheques)[number]) =>
-                          "amount" in row ? <span dir="ltr">{formatMoney(row.amount)} ریال</span> : null,
+                          "amount" in row ? <span dir="ltr">{formatToman(row.amount)} تومان</span> : null,
                       },
                     ]
                   : []),
@@ -261,6 +264,11 @@ export function BuyDetail({ id }: BuyDetailProps) {
                   header: "صیادی",
                   render: (row) =>
                     row.sayad ? <span dir="ltr">{toFaDigits(row.sayad)}</span> : <span className="text-muted">—</span>,
+                },
+                {
+                  key: "bank",
+                  header: "بانک",
+                  render: (row) => (row.bank ? row.bank : <span className="text-muted">—</span>),
                 },
                 {
                   key: "status",

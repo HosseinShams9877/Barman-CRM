@@ -4,7 +4,7 @@ import { Card, DataTable } from "@components/ui";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { useStockQuery, useStockAlertsQuery } from "../hooks/useMoves";
 import { useCatalogProductsQuery } from "../hooks/useCatalog";
 import type { Warehouse } from "../constants";
@@ -38,7 +38,7 @@ export function StockView({ warehouse = "depot" }: { warehouse?: Warehouse }) {
         {key:"min",header:"حداقل",render:(r:Row)=>qty(r.min)},
         {key:"status",header:"وضعیت",render:(r:Row)=><span className="tag-chip" data-tone={r.onHand < r.min ? "danger" : "success"}>{r.onHand < r.min ? "زیر حداقل" : "کافی"}</span>},
       ]),
-      ...(money ? [{key:"price",header:warehouse === "raw" ? "آخرین قیمت خرید" : "قیمت فروش",render:(r:Row)=>"price" in r ? formatMoney(r.price) : "—"}] : [])
+      ...(money ? [{key:"price",header:warehouse === "raw" ? "آخرین قیمت خرید" : "قیمت فروش",render:(r:Row)=>"price" in r ? formatToman(r.price) : "—"}] : [])
     ]} />}
   </>;
 }

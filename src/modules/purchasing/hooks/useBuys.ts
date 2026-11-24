@@ -29,6 +29,7 @@ function toSearchParams(params: BuyListParams): string {
   sp.set("pageSize", String(params.pageSize));
   sp.set("q", params.q);
   if (params.status !== null) sp.set("status", params.status);
+  if (params.kind !== null && params.kind !== undefined) sp.set("kind", params.kind);
   if (params.supplierId !== null) sp.set("supplierId", params.supplierId);
   return sp.toString();
 }

@@ -48,9 +48,11 @@ export const queryKeys = {
   /** حساب‌های مشتری (فاز ۳) */
   customers: {
     all: ["customers"] as const,
-    list: (params: { q: string; page: number; pageSize: number; includeInactive: boolean }) =>
+    list: (params: { q: string; page: number; pageSize: number; includeInactive: boolean; active?: boolean; kind?: string }) =>
       [...queryKeys.customers.all, "list", params] as const,
     detail: (id: string) => [...queryKeys.customers.all, "detail", id] as const,
+    /** انواع حساب داینامیک (فاز ۱۰) */
+    accountTypes: () => [...queryKeys.customers.all, "account-types"] as const,
   },
   /** سرنخ‌ها (فاز ۳) */
   leads: {
@@ -78,6 +80,8 @@ export const queryKeys = {
       pageSize: number;
     }) => [...queryKeys.orders.all, "list", params] as const,
     detail: (id: string) => [...queryKeys.orders.all, "detail", id] as const,
+    /** پیش‌نمایش calc + plan برای فرم (فاز ۱۰) */
+    preview: (params: unknown) => [...queryKeys.orders.all, "preview", params] as const,
   },
   /** حرکت‌های انبار (فاز ۵) */
   moves: {
@@ -142,6 +146,8 @@ export const queryKeys = {
     /** ستون‌های بورد سرنخ (فاز ۸ — ذخیره در List key "leadcols") */
     leadcols: () => [...queryKeys.admin.all, "leadcols"] as const,
     settings: () => [...queryKeys.admin.all, "settings"] as const,
+    /** انواع حساب داینامیک (فاز ۱۰) */
+    accountTypes: () => [...queryKeys.admin.all, "account-types"] as const,
   },
   /** گزارش‌های تجمیعی (فاز ۷) */
   reports: {

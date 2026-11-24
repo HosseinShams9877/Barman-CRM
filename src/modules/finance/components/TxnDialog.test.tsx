@@ -79,8 +79,8 @@ function renderDialog(onClose: Mock = vi.fn()): Mock {
 
 /** پر کردن فرم با مقادیر معتبر. */
 function fill(overrides: { amount?: string } = {}): void {
-  fireEvent.change(screen.getByLabelText("مبلغ (ریال)"), {
-    target: { value: overrides.amount ?? "40000" },
+  fireEvent.change(screen.getByLabelText(/مبلغ \(تومان\)/), {
+    target: { value: overrides.amount ?? "4000" },
   });
   // برچسب دارای نشانگر اجباری « *» است — تطبیق با عبارت منظم
   fireEvent.change(screen.getByLabelText(/تاریخ تراکنش/), {
@@ -148,7 +148,7 @@ describe("TxnDialog", () => {
   it("kind = «دریافت متفرقه» قابل انتخاب است (درآمد)", async () => {
     const onClose = renderDialog();
     fireEvent.change(screen.getByLabelText("نوع تراکنش"), { target: { value: "دریافت متفرقه" } });
-    fill({ amount: "25000" });
+    fill({ amount: "2500" });
     submitForm();
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -176,7 +176,7 @@ describe("TxnDialog", () => {
         </ToastProvider>
       </QueryClientProvider>,
     );
-    expect(screen.queryByLabelText("مبلغ (ریال)")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/مبلغ \(تومان\)/)).not.toBeInTheDocument();
     // بقیه فیلدها موجود است
     expect(screen.getByLabelText("نوع تراکنش")).toBeInTheDocument();
     expect(screen.getByLabelText(/تاریخ تراکنش/)).toBeInTheDocument();

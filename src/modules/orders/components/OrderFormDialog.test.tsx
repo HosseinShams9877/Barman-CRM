@@ -1,13 +1,12 @@
 /**
- * آزمون فرم ایجاد/ویرایش پیش‌فاکتور — PHASE_04 §۱۲ (UI: حداقل یک تست به ازای فرم).
+ * آزمون فرم ایجاد/ویرایش پیش‌فاکتور — PHASE_04 §۱۲ + فاز ۱۰.
+ *
+ * تغییرات فاز ۱۰: فرم تب‌بندی‌شده، قیمت خودکار از کاتالوگ، ارسال فوری
+ * پس از ایجاد (submit) و تب پرداخت/بازبینی.
  *
  * apiFetch بر اساس URL مسیریابی می‌شود:
  *   /api/customers?... → لیست حساب‌ها، /api/orders (POST) → ایجاد،
- *   /api/orders/PF-... (PATCH) → ویرایش.
- *
- * پوشش: ارسال payload صحیح (اقلام عددی، تخفیف، اعتبار)، اعتبارسنجی
- * فارسی Zod روی فیلدها (CD-28)، افزودن/حذف قلم، leadId در payload،
- * ویرایش با مقادیر موجود + id قلم، و نمایش خطای سروور.
+ *   /api/orders/PF-... (PATCH) → ویرایش، /api/orders/preview → پیش‌نمایش.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -23,10 +22,24 @@ vi.mock("@core/api", () => ({
 
 const { apiFetch } = await import("@core/api");
 
-const ACC = { id: "acc-1", name: "شرکت نمونه", kind: "customer", active: true, phones: [], ownerName: null, balance: 0, createdAt: 1, updatedAt: 1 };
+const ACC = {
+  id: "acc-1",
+  name: "شرکت نمونه",
+  kind: "customer",
+  kindLabel: "مشتری",
+  active: true,
+  city: "",
+  phones: [],
+  contactCount: 0,
+  leadCount: 0,
+  orderCount: 0,
+  createdAt: 1,
+};
 
 const ORDER: OrderDetail = {
   id: "PF-1201",
+  resv: {},
+  agencyShort: [],
   stage: 1,
   stageKey: "draft",
   status: "open",
@@ -53,6 +66,7 @@ const ORDER: OrderDetail = {
   install: 0,
   discAmt: 0,
   preset: "",
+  planBuilder: null,
   skipped: [],
   backNote: null,
   smOk: null,
@@ -89,21 +103,43 @@ const ORDER: OrderDetail = {
 let failMutation = false;
 
 function mockApi(): void {
-  vi.mocked(apiFetch).mockImplementation(async (url: string, init?: { method?: string; json?: unknown }) => {
-    if (url.startsWith("/api/customers?")) {
-      return { items: [ACC], total: 1, page: 1, pageSize: 200 };
-    }
-    if (url === "/api/catalog/products") return { items: [{ id: "P1", name: "محصول ۱", code: "P1", line: "prod", price: 1000000, colors: ["سفید"], bom: [] }] };
-    if (url === "/api/orders" && init?.method === "POST") {
-      if (failMutation) throw new ApiError(400, "BAD_REQUEST", "مبلغ تخفیف از سقف مجاز بیشتر است.");
-      return ORDER;
-    }
-    if (url.startsWith("/api/orders/") && init?.method === "PATCH") {
-      if (failMutation) throw new ApiError(400, "BAD_REQUEST", "مبلغ تخفیف از سقف مجاز بیشتر است.");
-      return ORDER;
-    }
-    throw new ApiError(500, "INTERNAL", "x");
-  });
+  vi.mocked(apiFetch).mockImplementation(
+    async (url: string, init?: { method?: string; json?: unknown }) => {
+      if (url.startsWith("/api/customers?")) {
+        return { items: [ACC], total: 1, page: 1, pageSize: 200 };
+      }
+      if (url === "/api/catalog/products")
+        return {
+          items: [
+            {
+              id: "P1",
+              name: "محصول ۱",
+              code: "P1",
+              line: "prod",
+              unit: "عدد",
+              price: 1000000,
+              colors: ["سفید"],
+              bom: [],
+            },
+          ],
+        };
+      if (url === "/api/orders/preview") {
+        return {
+          calc: { sub: 2_000_000, disc: 0, extra: 0, net: 2_000_000, vat: 200_000, total: 2_200_000 },
+          plan: { preset: "half", rows: [], sum: 0 },
+        };
+      }
+      if (url === "/api/orders" && init?.method === "POST") {
+        if (failMutation) throw new ApiError(400, "BAD_REQUEST", "مبلغ تخفیف از سقف مجاز بیشتر است.");
+        return ORDER;
+      }
+      if (url.startsWith("/api/orders/") && init?.method === "PATCH") {
+        if (failMutation) throw new ApiError(400, "BAD_REQUEST", "مبلغ تخفیف از سقف مجاز بیشتر است.");
+        return ORDER;
+      }
+      throw new ApiError(500, "INTERNAL", "x");
+    },
+  );
 }
 
 function renderDialog(
@@ -127,12 +163,17 @@ function renderDialog(
   return onClose;
 }
 
-/** پر کردن قلم اول با مقادیر معتبر. */
+/** رفتن به تب با نام. */
+function goTab(name: string): void {
+  fireEvent.click(screen.getByRole("tab", { name }));
+}
+
+/** پر کردن قلم اول: محصول (قیمت خودکار) و تعداد. */
 async function fillItem(): Promise<void> {
+  goTab("اقلام");
   await screen.findByRole("option", { name: "محصول ۱ — P1" });
   fireEvent.change(screen.getByLabelText("محصول"), { target: { value: "P1" } });
   fireEvent.change(screen.getByLabelText("تعداد"), { target: { value: "2" } });
-  fireEvent.change(screen.getByLabelText("قیمت (ریال)"), { target: { value: "1000000" } });
 }
 
 /** ارسال فرم (دکمه submit با form= خارج از عنصر form است). */
@@ -142,8 +183,14 @@ function submitForm(): void {
 
 /** آخرین فراخوانی mutation را برمی‌گرداند. */
 function lastCall(): { url: string; init: { method?: string; json?: unknown } } {
-  const calls = vi.mocked(apiFetch).mock.calls as Array<[string, { method?: string; json?: unknown }]>;
-  const mutation = calls.find(([u, init]) => (u === "/api/orders" || u.startsWith("/api/orders/")) && init?.method !== undefined);
+  const calls = vi.mocked(apiFetch).mock.calls as Array<
+    [string, { method?: string; json?: unknown }]
+  >;
+  const mutation = calls.find(
+    ([u, init]) =>
+      (u === "/api/orders" || (u.startsWith("/api/orders/") && !u.endsWith("/preview"))) &&
+      init?.method !== undefined,
+  );
   expect(mutation, "هیچ فراخوانی mutationای ثبت نشد").toBeDefined();
   return { url: mutation![0], init: mutation![1] };
 }
@@ -160,6 +207,9 @@ describe("ایجاد پیش‌فاکتور", () => {
     expect(screen.getByText("پیش‌فاکتور جدید")).toBeInTheDocument();
 
     await fillItem();
+    // نمایش مبلغ قلم به تومان با کاما (۲ × ۱٬۰۰۰٬۰۰۰ ریال = ۲۰۰٬۰۰۰ تومان)
+    expect(screen.getByText("200,000 تومان")).toBeInTheDocument();
+    goTab("مشتری");
     await screen.findByText("شرکت نمونه");
     fireEvent.change(screen.getByLabelText("مشتری (حساب)"), { target: { value: "acc-1" } });
     submitForm();
@@ -180,7 +230,22 @@ describe("ایجاد پیش‌فاکتور", () => {
       noVat: false,
       note: "",
       preset: "",
+      submit: false,
     });
+  });
+
+  it("«ثبت و ارسال برای تأیید» → بدون مشتری خطا، با مشتری submit:true", async () => {
+    const onClose = renderDialog({});
+    await fillItem();
+    fireEvent.click(screen.getByRole("button", { name: "ثبت و ارسال برای تأیید" }));
+    expect(await screen.findByText(/مشتری را انتخاب کنید/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    goTab("مشتری");
+    fireEvent.change(screen.getByLabelText("مشتری (حساب)"), { target: { value: "acc-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "ثبت و ارسال برای تأیید" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(lastCall().init.json).toMatchObject({ submit: true, accountId: "acc-1" });
   });
 
   it("حساب‌ها در منوی کشویی بارگذاری می‌شوند", async () => {
@@ -188,26 +253,24 @@ describe("ایجاد پیش‌فاکتور", () => {
     expect(await screen.findByText("شرکت نمونه")).toBeInTheDocument();
   });
 
-  it("قلم بدون قیمت → خطای فارسی و عدم ارسال به سرور", async () => {
+  it("قلم بدون محصول → خطای فارسی و عدم ارسال به سرور", async () => {
     renderDialog({});
-    await screen.findByText("شرکت نمونه");
+    goTab("اقلام");
     await screen.findByRole("option", { name: "محصول ۱ — P1" });
-    fireEvent.change(screen.getByLabelText("محصول"), { target: { value: "P1" } });
     fireEvent.change(screen.getByLabelText("تعداد"), { target: { value: "2" } });
-    fireEvent.change(screen.getByLabelText("قیمت (ریال)"), { target: { value: "" } });
     submitForm();
 
-    expect(await screen.findByText(/نامعتبر/)).toBeInTheDocument();
-    const posts = vi.mocked(apiFetch).mock.calls.filter(
-      ([u, init]) => u === "/api/orders" && init?.method === "POST",
-    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    const posts = vi
+      .mocked(apiFetch)
+      .mock.calls.filter(([u, init]) => u === "/api/orders" && init?.method === "POST");
     expect(posts).toHaveLength(0);
   });
 
   it("تخفیف کل بیش از ۱۰۰ → پیام خطای فارسی (CD-28)", async () => {
     renderDialog({});
-    await screen.findByText("شرکت نمونه");
     await fillItem();
+    goTab("تخفیف و هزینه");
     fireEvent.change(screen.getByLabelText("تخفیف کل (٪)"), { target: { value: "101" } });
     submitForm();
 
@@ -216,8 +279,8 @@ describe("ایجاد پیش‌فاکتور", () => {
 
   it("اعتبار پیش‌فاکتور کمتر از ۱ → خطای فارسی", async () => {
     renderDialog({});
-    await screen.findByText("شرکت نمونه");
     await fillItem();
+    goTab("تخفیف و هزینه");
     fireEvent.change(screen.getByLabelText("اعتبار پیش‌فاکتور (روز)"), { target: { value: "0" } });
     submitForm();
 
@@ -226,7 +289,8 @@ describe("ایجاد پیش‌فاکتور", () => {
 
   it("افزودن قلم جدید و حذف آن — ردیف آخر قابل حذف نیست", async () => {
     renderDialog({});
-    await screen.findByText("شرکت نمونه");
+    await screen.findByRole("option", { name: "شرکت نمونه" });
+    goTab("اقلام");
 
     fireEvent.click(screen.getByRole("button", { name: /افزودن قلم/ }));
     expect(screen.getAllByLabelText("تعداد")).toHaveLength(2);
@@ -234,13 +298,11 @@ describe("ایجاد پیش‌فاکتور", () => {
     fireEvent.click(screen.getByRole("button", { name: "حذف قلم ۲" }));
     expect(screen.getAllByLabelText("تعداد")).toHaveLength(1);
 
-    // تنها قلم باقی‌مانده — دکمه حذف غیرفعال است
     expect(screen.getByRole("button", { name: "حذف قلم ۱" })).toBeDisabled();
   });
 
   it("leadId در payload ایجاد قرار می‌گیرد (تبدیل سرنخ)", async () => {
     renderDialog({ leadId: "LD-7" });
-    await screen.findByText("شرکت نمونه");
     await fillItem();
     submitForm();
 
@@ -251,7 +313,6 @@ describe("ایجاد پیش‌فاکتور", () => {
   it("خطای سروور زیر فرم نشان داده می‌شود و دیالوگ باز می‌ماند", async () => {
     failMutation = true;
     const onClose = renderDialog({});
-    await screen.findByText("شرکت نمونه");
     await fillItem();
     submitForm();
 
@@ -264,18 +325,20 @@ describe("ویرایش پیش‌فاکتور", () => {
   it("فرم با مقادیر سفارش موجود پر می‌شود", async () => {
     renderDialog({ order: ORDER });
     expect(screen.getByText("ویرایش پیش‌فاکتور PF-1201")).toBeInTheDocument();
-    await screen.findByText("شرکت نمونه");
+    await screen.findByRole("option", { name: "شرکت نمونه" });
+    goTab("اقلام");
     await screen.findByRole("option", { name: "محصول ۱ — P1" });
     expect(screen.getByLabelText("محصول")).toHaveValue("P1");
     expect(screen.getByLabelText("تعداد")).toHaveValue("2");
-    expect(screen.getByLabelText("قیمت (ریال)")).toHaveValue("1000000");
+    expect(screen.getByLabelText("قیمت از کاتالوگ")).toHaveValue("100,000");
     expect(screen.getByLabelText("رنگ")).toHaveValue("سفید");
+    goTab("مشتری");
     expect(screen.getByLabelText("مشتری (حساب)")).toHaveValue("acc-1");
   });
 
   it("ارسال → PATCH /api/orders/PF-1201 با id اقلام موجود", async () => {
     renderDialog({ order: ORDER });
-    await screen.findByText("شرکت نمونه");
+    await screen.findByRole("option", { name: "شرکت نمونه" });
     submitForm();
 
     await waitFor(() => expect(lastCall().init.method).toBe("PATCH"));

@@ -282,3 +282,73 @@ export function useSaveLeadColsMutation() {
     },
   });
 }
+
+// --- انواع حساب (فاز ۱۰) -----------------------------------------------------
+
+/** نوع حساب در پاسخ مدیریت — همان AccountTypeRow سرویس. */
+export type AccountTypeAdminRow = {
+  key: string;
+  label: string;
+  sort: number;
+  requiresName: boolean;
+  system: boolean;
+  usageCount: number;
+};
+
+/** GET /api/admin/account-types — فهرست انواع حساب. */
+export function useAccountTypesAdminQuery() {
+  return useQuery<{ items: AccountTypeAdminRow[] }, ApiError>({
+    queryKey: queryKeys.admin.accountTypes(),
+    queryFn: () => apiFetch<{ items: AccountTypeAdminRow[] }>("/api/admin/account-types"),
+  });
+}
+
+/** POST /api/admin/account-types — ایجاد نوع. */
+export function useCreateAccountTypeMutation() {
+  const qc = useQueryClient();
+  return useMutation<AccountTypeAdminRow, ApiError, { key?: string; label: string; requiresName: boolean }>({
+    mutationFn: (input) =>
+      apiFetch<AccountTypeAdminRow>("/api/admin/account-types", { method: "POST", json: input }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.admin.accountTypes() });
+      void qc.invalidateQueries({ queryKey: queryKeys.customers.accountTypes() });
+      void qc.invalidateQueries({ queryKey: queryKeys.customers.all });
+    },
+  });
+}
+
+/** PATCH /api/admin/account-types/[key] — ویرایش نوع. */
+export function useUpdateAccountTypeMutation() {
+  const qc = useQueryClient();
+  return useMutation<
+    AccountTypeAdminRow,
+    ApiError,
+    { key: string; data: { label?: string; requiresName?: boolean; sort?: number } }
+  >({
+    mutationFn: ({ key, data }) =>
+      apiFetch<AccountTypeAdminRow>(`/api/admin/account-types/${encodeURIComponent(key)}`, {
+        method: "PATCH",
+        json: data,
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.admin.accountTypes() });
+      void qc.invalidateQueries({ queryKey: queryKeys.customers.accountTypes() });
+      void qc.invalidateQueries({ queryKey: queryKeys.customers.all });
+    },
+  });
+}
+
+/** DELETE /api/admin/account-types/[key] — حذف نوع بدون استفاده. */
+export function useDeleteAccountTypeMutation() {
+  const qc = useQueryClient();
+  return useMutation<{ ok: boolean }, ApiError, string>({
+    mutationFn: (key) =>
+      apiFetch<{ ok: boolean }>(`/api/admin/account-types/${encodeURIComponent(key)}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.admin.accountTypes() });
+      void qc.invalidateQueries({ queryKey: queryKeys.customers.accountTypes() });
+    },
+  });
+}

@@ -11,7 +11,7 @@
  * قانون noMoney (R-32): نسخه بدون مبالغ ستون‌های پولی را حذف می‌کند.
  */
 import { formatJalaliFa, instantToJalali } from "@core/calendar";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { formatToman, toFaDigits } from "@core/formatting";
 import { getStage } from "@modules/orders/constants";
 import type { PrintableOrder, PrintableOrderNoMoney } from "./print.service";
 
@@ -21,7 +21,7 @@ function fa(v: string | number): string {
 }
 
 function money(v: number): string {
-  return formatMoney(v);
+  return formatToman(v);
 }
 
 function esc(value: unknown): string {

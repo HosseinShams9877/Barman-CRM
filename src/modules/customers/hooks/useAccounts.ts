@@ -27,13 +27,18 @@ export type AccountListParams = z.infer<typeof listAccountsQuerySchema>;
 
 /** GET /api/customers — لیست حساب‌ها با جستجو و صفحه‌بندی. */
 export function useAccountsQuery(params: AccountListParams) {
-  const { page, pageSize, q, includeInactive } = params;
+  const { page, pageSize, q, includeInactive, active, kind } = params;
+  const sp = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+    q,
+    includeInactive: includeInactive ? "1" : "0",
+  });
+  if (active !== undefined) sp.set("active", active ? "1" : "0");
+  if (kind) sp.set("kind", kind);
   return useQuery<AccountListResult, ApiError>({
-    queryKey: queryKeys.customers.list({ q, page, pageSize, includeInactive }),
-    queryFn: () =>
-      apiFetch<AccountListResult>(
-        `/api/customers?page=${page}&pageSize=${pageSize}&q=${encodeURIComponent(q)}&includeInactive=${includeInactive ? 1 : 0}`,
-      ),
+    queryKey: queryKeys.customers.list({ q, page, pageSize, includeInactive, active, kind }),
+    queryFn: () => apiFetch<AccountListResult>(`/api/customers?${sp.toString()}`),
   });
 }
 

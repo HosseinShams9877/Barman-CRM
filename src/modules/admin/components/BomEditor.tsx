@@ -6,7 +6,7 @@ import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
-import { formatMoney, parseFaNumber, toFaDigits } from "@core/formatting";
+import { parseFaNumber, toFaDigits, formatToman } from "@core/formatting";
 import {
   useAdminProductsQuery,
   useAdminMaterialsQuery,
@@ -89,9 +89,17 @@ export function BomEditor({ canEdit }: Props) {
     setEdits((prev) => ({ ...prev, [current]: next }));
   };
 
+  /** مواد استفاده‌شده در ردیف‌ها — برای جلوگیری از تکرار (فاز ۱۰). */
+  const usedIds = new Set(rows.map((r) => r.materialId));
+
   const addRow = (): void => {
     if (materials.length === 0) return;
-    setRows([...rows, { key: crypto.randomUUID(), materialId: materials[0]!.id, qty: "۰" }]);
+    const free = materials.find((m) => !usedIds.has(m.id));
+    if (!free) {
+      toast.push("همه مواد اولیه در این فرمول اضافه شده‌اند.", "danger");
+      return;
+    }
+    setRows([...rows, { key: crypto.randomUUID(), materialId: free.id, qty: "۰" }]);
   };
 
   const removeRow = (index: number): void => {
@@ -104,6 +112,10 @@ export function BomEditor({ canEdit }: Props) {
       .filter((i) => i.qty > 0);
     if (items.length === 0) {
       toast.push("حداقل یک ماده با مقدار مثبت لازم است.", "danger");
+      return;
+    }
+    if (new Set(items.map((i) => i.materialId)).size !== items.length) {
+      toast.push("هر ماده فقط یک بار می‌تواند در فرمول باشد.", "danger");
       return;
     }
     saveMutation.mutate(
@@ -144,7 +156,8 @@ export function BomEditor({ canEdit }: Props) {
 
       <div className="alert alert-info" role="note">
         هر ۱ {product.unit} «{product.name}» این مقدارها از انبار مواد اولیه مصرف می‌کند —
-        مثلاً ۱۰۰ {product.unit} = ۱۰۰ برابر هر ردیف.
+        مثلاً ۱۰۰ {product.unit} = ۱۰۰ برابر هر ردیف. مقدار هر ردیف بر اساس واحد همان ماده
+        (پیش‌فرض «گرم») وارد می‌شود و هر ماده فقط یک بار مجاز است.
       </div>
 
       {bomQuery.isLoading ? (
@@ -186,11 +199,15 @@ export function BomEditor({ canEdit }: Props) {
                             setRows(rows.map((r, j) => (j === i ? { ...r, materialId: e.target.value } : r)))
                           }
                         >
-                          {materials.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name} — {m.code}
-                            </option>
-                          ))}
+                          {materials.map((m) => {
+                            const takenByOther = usedIds.has(m.id) && m.id !== d.materialId;
+                            return (
+                              <option key={m.id} value={m.id} disabled={takenByOther}>
+                                {m.name} — {m.code}
+                                {takenByOther ? " (قبلاً اضافه شده)" : ""}
+                              </option>
+                            );
+                          })}
                         </select>
                       ) : (
                         mat?.name ?? "—"
@@ -212,7 +229,7 @@ export function BomEditor({ canEdit }: Props) {
                       )}
                     </td>
                     <td>{mat?.unit ?? "—"}</td>
-                    <td>{formatMoney(Math.round((prices.get(d.materialId) ?? 0) * qty))}</td>
+                    <td>{formatToman(Math.round((prices.get(d.materialId) ?? 0) * qty))}</td>
                     <td>
                       {toFaDigits(qty * 100)} {mat?.unit ?? ""}
                     </td>
@@ -250,11 +267,11 @@ export function BomEditor({ canEdit }: Props) {
       <dl className="bom-totals">
         <div>
           <dt>بهای مواد هر {product.unit}</dt>
-          <dd>{formatMoney(Math.round(bomCost))}</dd>
+          <dd>{formatToman(Math.round(bomCost))}</dd>
         </div>
         <div>
           <dt>قیمت فروش</dt>
-          <dd>{product.price !== undefined ? formatMoney(product.price) : "—"}</dd>
+          <dd>{product.price !== undefined ? formatToman(product.price) : "—"}</dd>
         </div>
         <div>
           <dt>سهم مواد از قیمت</dt>

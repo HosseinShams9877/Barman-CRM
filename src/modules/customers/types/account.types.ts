@@ -20,17 +20,36 @@ export type AccountContactRow = {
   phone: string;
 };
 
-/** حساب برای نمایش در لیست — شمارش تلفن‌ها/مخاطبین و مالک سرنخ‌ها. */
+/**
+ * حساب برای نمایش در لیست — شمارش تلفن‌ها/مخاطبین و مالک سرنخ‌ها.
+ *
+ * فیلدهای شهر/ایمیل/شناسه ملی از Demo (app/admin.js:92) و خلاصه خرید
+ * (admin.js:87): تعداد سفارش، مجموع خرید و مانده بدهی.
+ */
 export type AccountListItem = {
   id: string;
   name: string;
   kind: string;
+  /** برچسب فارسی نوع از جدول داینامیک AccountType (فاز ۱۰). */
+  kindLabel: string;
   active: boolean;
   address: string;
+  /** شهر — app/admin.js:82/92 */
+  city: string;
+  /** ایمیل — app/admin.js:92 */
+  email: string;
+  /** کد / شناسه ملی — app/admin.js:92 */
+  nid: string;
   note: string;
   phones: AccountPhoneRow[];
   contactCount: number;
   leadCount: number;
+  /** تعداد سفارش‌های این حساب — admin.js:87 (os.length) */
+  orderCount: number;
+  /** مجموع ارزش سفارش‌ها به ریال — admin.js:87 (tot). فقط نقش‌های money.view. */
+  purchaseTotal?: number;
+  /** مانده بدهی به ریال — admin.js:87 (bal = max(0, total − paid)) */
+  balance?: number;
   createdAt: number;
 };
 

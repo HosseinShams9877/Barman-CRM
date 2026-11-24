@@ -99,7 +99,7 @@ describe("ثبت موفق", () => {
 
     fireEvent.change(field("lead-phone"), { target: { value: "09121234567" } });
     fireEvent.change(field("lead-source"), { target: { value: "تماس ورودی" } });
-    fireEvent.change(field("lead-amount"), { target: { value: "5000000" } });
+    fireEvent.change(field("lead-amount"), { target: { value: "500000" } });
     submitForm();
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalled());

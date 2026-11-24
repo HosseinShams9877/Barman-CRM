@@ -16,13 +16,12 @@ import { z } from "zod";
 import { isValidIranPhone, normalizePhone } from "@core/formatting";
 import { paginationSchema } from "@core/validation";
 
-/** نوع حساب — `unknown` یعنی سرنخ بدون حساب شناخته‌شده (lead-core.js:۵۷). */
-export const accountKindSchema = z.enum([
-  "customer",
-  "supplier",
-  "partner",
-  "unknown",
-]);
+/** نوع حساب — کلید داینامیک از جدول AccountType (فاز ۱۰). */
+export const accountKindSchema = z
+  .string({ message: "نوع حساب الزامی است." })
+  .trim()
+  .min(1, "نوع حساب الزامی است.")
+  .max(64, "کلید نوع حساب نامعتبر است.");
 
 /** ورودی یک تلفن — `number` توسط Zod transform نرمال می‌شود. */
 export const phoneInputSchema = z.object({
@@ -55,18 +54,17 @@ export const createAccountSchema = z
     kind: accountKindSchema,
     active: z.boolean().default(true),
     address: z.string().trim().max(512).default(""),
+    /** شهر (Demo: app/admin.js:92 — فیلد c-c) */
+    city: z.string().trim().max(96).default(""),
+    /** ایمیل (Demo: app/admin.js:92 — فیلد c-e) */
+    email: z.string().trim().max(192).default(""),
+    /** کد / شناسه ملی (Demo: app/admin.js:92 — فیلد c-id) */
+    nid: z.string().trim().max(32).default(""),
     note: z.string().trim().max(2048).default(""),
     phones: z.array(phoneNormalizedSchema).max(8).default([]),
     contacts: z.array(contactInputSchema).max(16).default([]),
   })
   .superRefine((val, ctx) => {
-    if (val.kind !== "unknown" && val.name.length === 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["name"],
-        message: "نام حساب برای نوع غیر از unknown اجباری است.",
-      });
-    }
     const seen = new Set<string>();
     val.phones.forEach((p, i) => {
       if (!isValidIranPhone(p.number)) {
@@ -110,21 +108,14 @@ export const updateAccountSchema = z
     kind: accountKindSchema.optional(),
     active: z.boolean().optional(),
     address: z.string().trim().max(512).optional(),
+    city: z.string().trim().max(96).optional(),
+    email: z.string().trim().max(192).optional(),
+    nid: z.string().trim().max(32).optional(),
     note: z.string().trim().max(2048).optional(),
     phones: z.array(phoneNormalizedSchema).max(8).optional(),
     contacts: z.array(contactInputSchema).max(16).optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.kind !== undefined && val.kind !== "unknown") {
-      const name = val.name ?? "";
-      if (name.length === 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["name"],
-          message: "نام حساب برای نوع غیر از unknown اجباری است.",
-        });
-      }
-    }
     if (val.phones) {
       const seen = new Set<string>();
       val.phones.forEach((p, i) => {
@@ -162,5 +153,10 @@ export const updateAccountSchema = z
 /** کوئری لیست حساب‌ها — جستجو + صفحه‌بندی + شامل حساب‌های غیرفعال. */
 export const listAccountsQuerySchema = paginationSchema.extend({
   q: z.string().trim().max(128).default(""),
-  includeInactive: z.coerce.boolean().default(false),
+  /** true = نمایش حساب‌های غیرفعال هم (تب «غیرفعال‌ها»). */
+  includeInactive: z.enum(["0", "1"]).optional().transform((v) => v === "1"),
+  /** فیلتر وضعیت: 1 = فقط فعال، 0 = فقط غیرفعال، غایب = همه. */
+  active: z.enum(["0", "1"]).transform((v) => v === "1").optional(),
+  /** فیلتر نوع حساب داینامیک (کلید AccountType). */
+  kind: z.string().trim().max(64).optional(),
 });

@@ -8,10 +8,10 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Input } from "@components/ui";
+import { Button, Card, Input, MoneyInput } from "@components/ui";
 import { JalaliDateInput } from "@components/shared";
 import { faErrorMap } from "@core/validation";
-import { formatMoney } from "@core/formatting";
+import { formatToman, parseTomanInputToRial } from "@core/formatting";
 import { PAYMENT_KIND_LABELS, RECEIPT_KINDS } from "../constants";
 import { createPaymentSchema } from "../schemas/order.schema";
 import {
@@ -41,7 +41,7 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
     setFields({});
     const payload = {
       kind,
-      amount: amount.trim().length === 0 ? Number.NaN : Number(amount),
+      amount: amount.trim().length === 0 ? Number.NaN : parseTomanInputToRial(amount),
       date,
       note: note.trim(),
     };
@@ -74,8 +74,7 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
           <p className="field-hint">
             جمع پر شده:{" "}
             <span dir="ltr">
-              {formatMoney(order.payments.filter((p) => !p.void).reduce((s, p) => s + p.amount, 0))}{" "}
-              ریال
+              {formatToman(order.payments.filter((p) => !p.void).reduce((s, p) => s + p.amount, 0))}{" "} تومان
             </span>
           </p>
         </div>
@@ -98,7 +97,7 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
                   <tr key={p.id}>
                     <td>{PAYMENT_KIND_LABELS[p.kind]}</td>
                     <td>
-                      <span dir="ltr">{formatMoney(p.amount)} ریال</span>
+                      <span dir="ltr">{formatToman(p.amount)} تومان</span>
                     </td>
                     <td>
                       <span dir="ltr">{p.date}</span>
@@ -151,18 +150,14 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
                 ))}
               </select>
             </div>
-            <Input
+            <MoneyInput
               id="pay-amount"
               name="amount"
-              label="مبلغ (ریال)"
-              type="number"
-              min={1}
-              step={100000}
+              label="مبلغ (تومان)"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={setAmount}
               error={fields.amount}
               disabled={pending}
-              dir="ltr"
             />
             <JalaliDateInput
               id="pay-date"

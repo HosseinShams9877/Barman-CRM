@@ -17,7 +17,7 @@
 
 import { useState } from "react";
 import { Button, Card } from "@components/ui";
-import { formatMoney } from "@core/formatting";
+import { formatToman, parseTomanInputToRial } from "@core/formatting";
 import { faErrorMap } from "@core/validation";
 import { PAYMENT_KIND_LABELS, PLAN_FIRST, PLAN_GAPS, PAYMENT_PRESETS } from "../constants";
 import {
@@ -89,7 +89,7 @@ export function PaymentPlanBuilder({ order }: PaymentPlanBuilderProps) {
       builder: {
         pre: Number(builder.pre),
         preMode: builder.preMode,
-        preAmt: Number(builder.preAmt),
+        preAmt: parseTomanInputToRial(builder.preAmt),
         rest: builder.rest,
         n: Number(builder.n),
         gap: builder.gap,
@@ -122,7 +122,7 @@ export function PaymentPlanBuilder({ order }: PaymentPlanBuilderProps) {
         <div>
           <h2 className="h3">برنامه پرداخت</h2>
           <p className="field-hint">
-            مبلغ نهایی: <span dir="ltr">{formatMoney(total)} ریال</span>
+            مبلغ نهایی: <span dir="ltr">{formatToman(total)} تومان</span>
           </p>
         </div>
 
@@ -208,7 +208,7 @@ export function PaymentPlanBuilder({ order }: PaymentPlanBuilderProps) {
               ) : (
                 <div className="field">
                   <label className="field-label" htmlFor="plan-preamt">
-                    مبلغ پیش‌پرداخت (ریال)
+                    مبلغ پیش‌پرداخت (تومان)
                   </label>
                   <input
                     id="plan-preamt"
@@ -336,7 +336,7 @@ export function PaymentPlanBuilder({ order }: PaymentPlanBuilderProps) {
                       <td>{i + 1}</td>
                       <td>{PAYMENT_KIND_LABELS[row.kind]}</td>
                       <td>
-                        <span dir="ltr">{formatMoney(row.amount)} ریال</span>
+                        <span dir="ltr">{formatToman(row.amount)} تومان</span>
                       </td>
                       <td>
                         <span dir="ltr">{dueFa(row.due)}</span>
@@ -350,7 +350,7 @@ export function PaymentPlanBuilder({ order }: PaymentPlanBuilderProps) {
                       جمع برنامه
                     </th>
                     <td>
-                      <span dir="ltr">{formatMoney(sum)} ریال</span>
+                      <span dir="ltr">{formatToman(sum)} تومان</span>
                     </td>
                     <td />
                   </tr>
@@ -365,8 +365,8 @@ export function PaymentPlanBuilder({ order }: PaymentPlanBuilderProps) {
               aria-live="polite"
             >
               {balanced
-                ? `برنامه با مبلغ نهایی تسویه است (اختلاف کمتر از ${formatMoney(PAYMENT_TOLERANCE)} ریال).`
-                : `اختلاف برنامه با مبلغ نهایی: ${formatMoney(Math.abs(diff))} ریال — قطعی‌سازی ممکن نیست.`}
+                ? "برنامه با مبلغ نهایی تسویه است (اختلاف ناچیز)."
+                : `اختلاف برنامه با مبلغ نهایی: ${formatToman(Math.abs(diff))} تومان — قطعی‌سازی ممکن نیست.`}
             </p>
             <p className="field-hint">
               این برنامه پیشنهادی است و ذخیره نمی‌شود؛ هنگام قطعی‌سازی دوباره با

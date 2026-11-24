@@ -215,6 +215,8 @@ export type OrderDetail = OrderListItem & {
   /** مبلغ تخفیف ثابت (calc(o)). */
   discAmt: number;
   preset: string;
+  /** پارامترهای برنامه پرداخت دلخواه (planBuilder — order.js:118-132). */
+  planBuilder: import("../services/planGenerator").PlanParams | null;
   /** مراحل پرش‌شده ۶/۷/۸ (finalize — order.js:470-471). */
   skipped: number[];
   /** یادداشت بازگشت {by, t, text} (data-rvgo). */
@@ -229,6 +231,16 @@ export type OrderDetail = OrderListItem & {
   delivered: DeliveredInfo | null;
   agreed: AgreedInfo | null;
   cancelReason: string | null;
+  /**
+   * رزروهای فعال این سفارش — معادل `o.resv` در Demo (order.js:460).
+   * کلید = شناسه محصول، مقدار = مقدار رزروشده. خالی = بدون رزرو.
+   */
+  resv: Record<string, number>;
+  /**
+   * کسری اقلام نمایندگی — معادل `o.agencyShort` در Demo
+   * (order.js:465): اقلامی که در انبار دپو نبودند و باید خریده شوند.
+   */
+  agencyShort: { productId: string; qty: number }[];
   items: OrderItemRow[];
   payments: PaymentRow[];
   cheques: ChequeRow[];
@@ -261,6 +273,8 @@ export type OrderListParams = {
   bucket?: import("../constants/buckets").OrderBucket;
   overdue?: boolean;
   incomplete?: boolean;
+  /** کلید وظیفه «کارهای من» (app/core.js:253-289) — فیلتر سمت سرور. */
+  task?: string;
   stage: number | null;
   status: OrderStatus | null;
   ownerId: string | null;

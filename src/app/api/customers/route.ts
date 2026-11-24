@@ -9,7 +9,7 @@
 import { NextResponse } from "next/server";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
-import { requirePermission } from "@core/permissions";
+import { requirePermission, shouldHideMoney } from "@core/permissions";
 import {
   parseOrFail,
   faErrorMap,
@@ -37,12 +37,14 @@ export async function GET(req: Request): Promise<Response> {
         pageSize: url.searchParams.get("pageSize") ?? undefined,
         q: url.searchParams.get("q") ?? undefined,
         includeInactive: url.searchParams.get("includeInactive") ?? undefined,
+        active: url.searchParams.get("active") ?? undefined,
+        kind: url.searchParams.get("kind") ?? undefined,
       },
       faErrorMap,
     );
 
-    // ۴) سرویس
-    const result = await listAccounts(query);
+    // ۴) سرویس — مبالغ خلاصه خرید فقط برای نقش‌های money.view (R-32)
+    const result = await listAccounts(query, shouldHideMoney(session));
 
     // ۵) پاسخ
     return NextResponse.json(result, { status: 200 });

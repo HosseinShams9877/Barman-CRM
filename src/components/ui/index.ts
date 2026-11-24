@@ -8,3 +8,5 @@ export type { Column, DataTableProps } from "./Table";
 export type { DialogProps, DialogSize } from "./Dialog";
 export { Input } from "./Input";
 export type { InputProps } from "./Input";
+export { MoneyInput } from "./MoneyInput";
+export type { MoneyInputProps } from "./MoneyInput";

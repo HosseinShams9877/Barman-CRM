@@ -63,6 +63,7 @@ function buyBase(status: BuyDetail["status"]): BuyDetail {
     status,
     supplierId: "sup-1",
     supplierName: "تأمین‌کننده آریا",
+    kind: "raw",
     note: "خرید هفتگی",
     createdByName: "علی",
     createdAt: "1405/09/01",
@@ -74,12 +75,15 @@ function buyBase(status: BuyDetail["status"]): BuyDetail {
         materialId: "mat-1",
         materialName: "پودر کاکائو",
         materialCode: "RM-001",
+        productId: null,
+        productName: null,
+        productCode: null,
         unit: "kg",
         qty: 5,
         price: 90000,
       },
     ],
-    cheques: [{ id: "chq-1", amount: 500000, due: "1405/09/15", sayad: "12345", status: "issued" }],
+    cheques: [{ id: "chq-1", amount: 500000, due: "1405/09/15", sayad: "12345", bank: "ملت", status: "issued" }],
     statusLog: [{ id: "log-1", fromStatus: null, toStatus: "req", at: AT_MS, byName: "علی", note: "ثبت درخواست" }],
     calc: { total: 450000, paid: 0, due: 450000 },
   };
@@ -170,9 +174,9 @@ describe("BuyDetail", () => {
     expect(screen.getAllByText(/درخواست خرید/)).toHaveLength(2);
     expect(screen.getByText(/پودر کاکائو/)).toBeInTheDocument();
     expect(screen.getByText(/RM-001/)).toBeInTheDocument();
-    // مبلغ کل و بدهی هر دو ۴۵۰٬۰۰۰ — چک ۵۰۰٬۰۰۰
-    expect(screen.getAllByText(/۴۵۰٬۰۰۰/)).toHaveLength(2);
-    expect(screen.getByText(/۵۰۰٬۰۰۰/)).toBeInTheDocument();
+    // ۴۵۰٬۰۰۰ ریال → ۴۵٬۰۰۰ تومان — مبلغ کل و بدهی
+    expect(screen.getAllByText(/45,000/)).toHaveLength(2);
+    expect(screen.getByText(/50,000/)).toBeInTheDocument();
     // چک: سررسید، صیادی، وضعیت
     expect(screen.getByText(/۱۴۰۵\/۰۹\/۱۵/)).toBeInTheDocument();
     expect(screen.getByText("۱۲۳۴۵")).toBeInTheDocument();
@@ -206,7 +210,7 @@ describe("BuyDetail", () => {
     fireEvent.click(screen.getByRole("button", { name: "تأیید مالی" }));
     // عنوان دیالوگ با شناسه فارسی
     expect(await screen.findByRole("dialog", { name: /تأیید مالی خرید/ })).toBeInTheDocument();
-    fireEvent.change(screen.getAllByLabelText("مبلغ چک به ریال")[0]!, { target: { value: "450000" } });
+    fireEvent.change(screen.getAllByLabelText("مبلغ چک به تومان")[0]!, { target: { value: "45000" } });
     fireEvent.change(screen.getAllByLabelText("سررسید به فرمت YYYY/MM/DD")[0]!, {
       target: { value: "1405/09/20" },
     });
@@ -215,7 +219,7 @@ describe("BuyDetail", () => {
     await waitFor(() =>
       expect(lastCall("POST", "/finance").json).toEqual({
         rev: 3,
-        cheques: [{ amount: 450000, due: "1405/09/20", sayad: "98765" }],
+        cheques: [{ amount: 450000, due: "1405/09/20", sayad: "98765", bank: "" }],
       }),
     );
   });
@@ -250,7 +254,7 @@ describe("BuyDetail", () => {
   it("چک پاس شده دکمه پاس کردن ندارد", async () => {
     detail = {
       ...buyBase("fin"),
-      cheques: [{ id: "chq-1", amount: 500000, due: "1405/09/15", sayad: "12345", status: "paid" }],
+      cheques: [{ id: "chq-1", amount: 500000, due: "1405/09/15", sayad: "12345", bank: "سامان", status: "paid" }],
     };
     renderDetail();
     await awaitLoaded();
@@ -290,7 +294,7 @@ describe("BuyDetail", () => {
     expect(screen.getByText(/۱۴۰۵\/۰۹\/۱۵/)).toBeInTheDocument();
     expect(screen.getByText("صادر شده")).toBeInTheDocument();
     expect(screen.queryByText(/ریال/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/۴۵۰٬۰۰۰/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/45,000/)).not.toBeInTheDocument();
     // رسید انبار مجاز است (مجوز غیرپولی)
     expect(screen.getByRole("button", { name: "رسید انبار" })).toBeInTheDocument();
   });

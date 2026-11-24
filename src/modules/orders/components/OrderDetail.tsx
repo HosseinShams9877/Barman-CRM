@@ -21,7 +21,7 @@ import { Button, Card } from "@components/ui";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, instantToJalali, parseJalali } from "@core/calendar";
 import { faErrorMap } from "@core/validation";
 import { ORDER_STATUS_LABELS, getStageByStep } from "../constants";
@@ -221,6 +221,9 @@ export function OrderDetail({ id }: OrderDetailProps) {
         skipped={order.skipped}
       />
 
+      {/* اقدام مرحله فعلی در بالای صفحه — بررسی و تصمیم بدون اسکرول (فاز ۱۰) */}
+      <StageActions order={order} />
+
       <Card>
         <div className="flex flex-col gap-4">
           <h2 className="h3">خلاصه سفارش</h2>
@@ -299,18 +302,17 @@ export function OrderDetail({ id }: OrderDetailProps) {
                     {hasMoney && "price" in item ? (
                       <>
                         <td>
-                          <span dir="ltr">{formatMoney(item.price)} ریال</span>
+                          <span dir="ltr">{formatToman(item.price)} تومان</span>
                         </td>
                         <td>
                           <span dir="ltr">{toFaDigits(String(item.discount))}٪</span>
                         </td>
                         <td>
                           <span dir="ltr">
-                            {formatMoney(
+                            {formatToman(
                               Math.round(item.qty * item.price * (100 - item.discount)) /
                                 100,
-                            )}{" "}
-                            ریال
+                            )}{" "} تومان
                           </span>
                         </td>
                       </>
@@ -354,7 +356,7 @@ export function OrderDetail({ id }: OrderDetailProps) {
             </div>
             <p className="field-hint">
               مبالغ همیشه محاسبه می‌شوند و ذخیره نمی‌شوند (CD-29) — گردکردن
-              مبالغ به ۱۰۰٬۰۰۰ ریال فقط در مولد برنامه پرداخت (R-08).
+              مبالغ به نزدیک‌ترین ۱۰٬۰۰۰ تومان فقط در مولد برنامه پرداخت (R-08).
             </p>
           </div>
         </Card>
@@ -363,8 +365,6 @@ export function OrderDetail({ id }: OrderDetailProps) {
           نقش شما مجوز مشاهده مبالغ این سفارش را ندارد (R-32).
         </p>
       )}
-
-      <StageActions order={order} />
 
       {canSeeMoney && hasMoney ? (
         <>
@@ -479,11 +479,9 @@ export function OrderDetail({ id }: OrderDetailProps) {
         </Card>
       ) : null}
 
-      <OrderFormDialog
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        order={order}
-      />
+      {editOpen ? (
+        <OrderFormDialog open onClose={() => setEditOpen(false)} order={order} />
+      ) : null}
     </div>
   );
 }
@@ -510,7 +508,7 @@ function SummaryRow({
           <span className="text-muted">مشمول نیست</span>
         ) : (
           <span dir="ltr">
-            {formatMoney(Math.abs(value))} ریال{value < 0 ? " (−)" : ""}
+            {formatToman(Math.abs(value))} تومان{value < 0 ? " (−)" : ""}
           </span>
         )}
       </td>

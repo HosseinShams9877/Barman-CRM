@@ -38,23 +38,33 @@ const ACCOUNTS: AccountListItem[] = [
     id: "AC-101",
     name: "شرکت نمونه",
     kind: "customer",
+    kindLabel: "مشتری",
     active: true,
     address: "تهران",
+    city: "تهران",
+    email: "info@example.com",
+    nid: "1234567890",
     note: "",
     phones: [{ id: "p1", kind: "همراه", number: "09121234567" }],
     contactCount: 2,
     leadCount: 3,
+    orderCount: 5,
     createdAt: 1,
   },
   {
     id: "AC-102",
     name: "",
     kind: "unknown",
+    kindLabel: "ناشناخته",
     active: false,
     address: "",
+    city: "",
+    email: "",
+    nid: "",
     note: "",
     phones: [],
     contactCount: 0,
+    orderCount: 0,
     leadCount: 0,
     createdAt: 1,
   },
@@ -79,7 +89,17 @@ describe("حالت‌های کوئری (CD-09)", () => {
   it("بارگذاری → جدول با ستون‌ها و صفحه‌بندی", async () => {
     vi.mocked(apiFetch).mockImplementation(async (url: string) => {
       if (url.includes("/api/auth/me")) return ME;
-      if (url.startsWith("/api/customers?")) return { items: ACCOUNTS, total: 25, page: 1, pageSize: 20 };
+      if (url === "/api/account-types")
+        return {
+          items: [
+            { key: "customer", label: "مشتری", sort: 1, requiresName: true, system: false, usageCount: 1 },
+            { key: "unknown", label: "ناشناخته", sort: 9, requiresName: false, system: true, usageCount: 1 },
+          ],
+        };
+      if (url.startsWith("/api/customers?")) {
+        const items = url.includes("active=0") ? [ACCOUNTS[1]!] : [ACCOUNTS[0]!];
+        return { items, total: 25, page: 1, pageSize: 20 };
+      }
       throw new ApiError(500, "INTERNAL", "x");
     });
     renderList();
@@ -91,14 +111,21 @@ describe("حالت‌های کوئری (CD-09)", () => {
     expect(screen.getByText("همراه: ۰۹۱۲ ۱۲۳ ۴۵۶۷")).toBeInTheDocument();
     expect(screen.getByText("۲")).toBeInTheDocument();
     expect(screen.getByText("فعال")).toBeInTheDocument();
-    expect(screen.getByText("غیرفعال")).toBeInTheDocument();
+    // تب فعال‌ها حساب غیرفعال را نشان نمی‌دهد (فاز ۱۰).
+    expect(screen.queryByText("غیرفعال")).not.toBeInTheDocument();
     expect(screen.getByText(/صفحه ۱ از ۲/)).toBeInTheDocument();
     expect(screen.getByText(/۲۵ حساب/)).toBeInTheDocument();
+
+    // تب «غیرفعال‌ها» حساب غیرفعال را جدا نشان می‌دهد.
+    fireEvent.click(screen.getByRole("tab", { name: "غیرفعال‌ها" }));
+    expect(await screen.findByText("— بدون نام —")).toBeInTheDocument();
+    expect(screen.getByText("غیرفعال")).toBeInTheDocument();
   });
 
   it("لیست خالی → EmptyState", async () => {
     vi.mocked(apiFetch).mockImplementation(async (url: string) => {
       if (url.includes("/api/auth/me")) return ME;
+      if (url === "/api/account-types") return { items: [] };
       if (url.startsWith("/api/customers?")) return { items: [], total: 0, page: 1, pageSize: 20 };
       throw new ApiError(500, "INTERNAL", "x");
     });
@@ -123,6 +150,7 @@ describe("غیرفعال‌سازی (حذف نرم)", () => {
   it("کلیک → POST /api/customers/AC-101/deactivate بدون بدنه و اعلام موفقیت", async () => {
     vi.mocked(apiFetch).mockImplementation(async (url: string, opts?: { method?: string }) => {
       if (url.includes("/api/auth/me")) return ME;
+      if (url === "/api/account-types") return { items: [] };
       if (url.startsWith("/api/customers?")) return { items: ACCOUNTS, total: 2, page: 1, pageSize: 20 };
       if (url.endsWith("/deactivate") && opts?.method === "POST") return undefined;
       throw new ApiError(500, "INTERNAL", "x");
@@ -146,6 +174,7 @@ describe("مجوزها در UI (CD-05)", () => {
       if (url.includes("/api/auth/me")) {
         return { user: { ...ME.user, permissions: ["customers.view"] } };
       }
+      if (url === "/api/account-types") return { items: [] };
       if (url.startsWith("/api/customers?")) return { items: ACCOUNTS, total: 2, page: 1, pageSize: 20 };
       throw new ApiError(500, "INTERNAL", "x");
     });

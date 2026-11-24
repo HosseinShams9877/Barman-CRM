@@ -9,9 +9,10 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Dialog } from "@components/ui";
+import { Button, Dialog, MoneyInput } from "@components/ui";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman, parseTomanInputToRial } from "@core/formatting";
+import { BANKS } from "@modules/orders/constants";
 import { useFinanceBuyMutation } from "../hooks/useBuyMutations";
 import type { BuyDetail, BuyDetailNoMoney } from "../types/buy.types";
 
@@ -21,6 +22,8 @@ type ChequeDraft = {
   amount: string;
   due: string;
   sayad: string;
+  /** بانک صادرکننده چک (Demo: app/buy.js:231 — bank) */
+  bank: string;
 };
 
 let chequeSeq = 0;
@@ -43,12 +46,12 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
   // والد دیالوگ را فقط هنگام باز بودن mount می‌کند، پس مقداردهی اولیه
   // state همان reset در هر بار open است (جای useEffect — React Docs).
   const [cheques, setCheques] = useState<ChequeDraft[]>(() => [
-    { key: nextKey(), amount: "", due: "", sayad: "" },
+    { key: nextKey(), amount: "", due: "", sayad: "", bank: "" },
   ]);
   const [formError, setFormError] = useState<string | null>(null);
 
   const addRow = (): void => {
-    setCheques((prev) => [...prev, { key: nextKey(), amount: "", due: "", sayad: "" }]);
+    setCheques((prev) => [...prev, { key: nextKey(), amount: "", due: "", sayad: "", bank: "" }]);
   };
 
   const removeRow = (key: string): void => {
@@ -71,9 +74,10 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
       cheques:
         valid.length > 0
           ? valid.map((row) => ({
-              amount: Number(row.amount),
+              amount: parseTomanInputToRial(row.amount),
               due: row.due.trim(),
               sayad: row.sayad.trim().length > 0 ? row.sayad.trim() : undefined,
+              bank: row.bank,
             }))
           : undefined,
     };
@@ -100,7 +104,7 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
       <form className="stack gap-4" onSubmit={handleSubmit}>
         {canSeeMoney ? (
           <p className="text-muted" dir="ltr">
-            مبلغ کل خرید: {formatMoney(total)} ریال
+            مبلغ کل خرید: {formatToman(total)} تومان
           </p>
         ) : null}
 
@@ -116,23 +120,14 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
             {cheques.map((row) => (
               <div key={row.key} className="flex flex-wrap gap-2 items-end" data-cheque-row>
                 {canSeeMoney ? (
-                  <div className="field grow">
-                    <label className="sr-only" htmlFor={`chq-amt-${row.key}`}>
-                      مبلغ چک (ریال)
-                    </label>
-                    <input
-                      id={`chq-amt-${row.key}`}
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputMode="numeric"
-                      value={row.amount}
-                      onChange={(e) => updateRow(row.key, { amount: e.target.value })}
-                      aria-label="مبلغ چک به ریال"
-                      placeholder="مبلغ"
-                    />
-                  </div>
+                  <MoneyInput
+                    id={`chq-amt-${row.key}`}
+                    value={row.amount}
+                    onChange={(amount) => updateRow(row.key, { amount })}
+                    aria-label="مبلغ چک به تومان"
+                    placeholder="مبلغ (تومان)"
+                    className="grow"
+                  />
                 ) : null}
                 <div className="field grow">
                   <label className="sr-only" htmlFor={`chq-due-${row.key}`}>
@@ -164,6 +159,23 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
                     aria-label="شماره صیادی"
                     placeholder="صیادی"
                   />
+                </div>
+                <div className="field grow">
+                  <label className="sr-only" htmlFor={`chq-bank-${row.key}`}>
+                    بانک
+                  </label>
+                  <select
+                    id={`chq-bank-${row.key}`}
+                    className="select"
+                    value={row.bank}
+                    onChange={(e) => updateRow(row.key, { bank: e.target.value })}
+                    aria-label="بانک صادرکننده چک"
+                  >
+                    <option value="">— بانک —</option>
+                    {BANKS.map((b: string) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
                 </div>
                 <Button
                   type="button"

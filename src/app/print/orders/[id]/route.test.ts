@@ -109,7 +109,7 @@ describe("GET /print/orders/[id] — کدهای وضعیت HTTP (R-01)", () => {
     expect(html).toContain('dir="rtl"');
     expect(html).toContain("بارمان");
     expect(html).toContain("پنل سه‌بعدی");
-    expect(html).toContain("۱٬۱۰۰٬۰۰۰");
+    expect(html).toContain("110,000");
     // دکمه چاپ بدون hydration
     expect(html).toContain("window.print()");
   });
@@ -149,7 +149,7 @@ describe("GET /print/orders/[id] — کدهای وضعیت HTTP (R-01)", () => {
     const html = await res.text();
     expect(html).toContain("برای نقش شما مبالغ نمایش داده نمی‌شود");
     expect(html).not.toContain("مبلغ نهایی");
-    expect(html).not.toContain("۱٬۱۰۰٬۰۰۰");
+    expect(html).not.toContain("110,000");
   });
 
   it("۵۰۰: خطای غیرمنتظره با پیام فارسی", async () => {

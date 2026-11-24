@@ -67,6 +67,8 @@ export type ReceivablesResultNoMoney = {
 export type PayableRow = {
   chequeId?: string;
   sayad?: string;
+  /** بانک صادرکننده چک خرید (Demo: app/buy.js:231). */
+  bank?: string;
   status?: string;
   supplierId: string | null;
   supplierName: string | null;

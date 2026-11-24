@@ -16,7 +16,7 @@ import { Button, Card, DataTable } from "@components/ui";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, parseJalali } from "@core/calendar";
 import { usePayablesQuery } from "../hooks/useFinanceReports";
 import type {
@@ -86,7 +86,7 @@ export function PayablesView({ onNewExpense }: PayablesViewProps) {
         <Card title="جمع کل پرداختنی‌ها">
           <p className="stack gap-1" dir="ltr">
             <span className="text-muted">جمع کل:</span>
-            <span dir="ltr">{formatMoney(total)} ریال</span>
+            <span dir="ltr">{formatToman(total)} تومان</span>
           </p>
         </Card>
       ) : null}
@@ -100,7 +100,7 @@ export function PayablesView({ onNewExpense }: PayablesViewProps) {
             actions={
               canSeeMoney && "total" in g ? (
                 <span className="text-muted" dir="ltr">
-                  {formatMoney(g.total)} ریال
+                  {formatToman(g.total)} تومان
                 </span>
               ) : undefined
             }
@@ -125,6 +125,18 @@ export function PayablesView({ onNewExpense }: PayablesViewProps) {
                   ),
                 },
                 {
+                  key: "bank",
+                  header: "بانک",
+                  render: (row: Row) => {
+                    const r = row as PayableRow;
+                    return r.kind === "cheque" && r.bank ? (
+                      r.bank
+                    ) : (
+                      <span className="text-muted">—</span>
+                    );
+                  },
+                },
+                {
                   key: "buyId",
                   header: "خرید",
                   render: (row: Row) => {
@@ -143,7 +155,7 @@ export function PayablesView({ onNewExpense }: PayablesViewProps) {
                         header: "مبلغ",
                         render: (row: Row) =>
                           "amount" in row ? (
-                            <span dir="ltr">{formatMoney(row.amount)} ریال</span>
+                            <span dir="ltr">{formatToman(row.amount)} تومان</span>
                           ) : (
                             <span className="text-muted">—</span>
                           ),

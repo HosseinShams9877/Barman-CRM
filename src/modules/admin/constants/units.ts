@@ -13,8 +13,8 @@ export const PRODUCT_UNITS = [
 ] as const;
 
 export const MATERIAL_UNITS = [
-  "کیلو",
   "گرم",
+  "کیلو",
   "لیتر",
   "مترمربع",
   "عدد",

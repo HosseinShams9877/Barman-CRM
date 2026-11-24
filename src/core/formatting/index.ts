@@ -5,6 +5,17 @@
  * فاز ۳: نرمال‌سازی و نمایش فارسی شماره تلفن.
  */
 export { toFaDigits, toEnDigits, parseFaNumber } from "./digits";
-export { formatMoney, formatNumber } from "./money";
+export {
+  formatNumber,
+  formatToman,
+  formatTomanInput,
+  formatTomanTyping,
+  formatTomanWithUnit,
+  groupThousands,
+  parseTomanInput,
+  parseTomanInputToRial,
+  rialToToman,
+  tomanToRial,
+} from "./money";
 export { roundToStep, ROUND_STEP } from "./rnd";
 export { normalizePhone, isValidIranPhone, formatPhoneFa } from "./phone";

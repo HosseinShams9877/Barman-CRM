@@ -104,7 +104,7 @@ describe("TxnsView", () => {
     // نوع نمایشی در جدول و در منوی فیلتر هر دو وجود دارند
     expect(screen.getAllByText("هزینه: اجاره")).toHaveLength(2); // toDisplayKind
     expect(screen.getAllByText("پرداخت")).toHaveLength(2); //chip + گزینه جهت
-    expect(screen.getByText(/۴۰٬۰۰۰/)).toBeInTheDocument();
+    expect(screen.getByText(/4,000/)).toBeInTheDocument();
     expect(screen.getByText("مالک")).toBeInTheDocument();
     expect(screen.getByText("علی")).toBeInTheDocument();
     expect(screen.getByText(/۱۴۰۵\/۰۹\/۰۱/)).toBeInTheDocument();

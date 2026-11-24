@@ -10,7 +10,8 @@ import {
   createAccountSchema,
   updateAccountSchema,
 } from "../schemas/account.schema";
-import { ACCOUNT_KINDS, kindRequiresName } from "../constants/account-kinds";
+import { ACCOUNT_KINDS } from "../constants/account-kinds";
+import { useAccountTypeOptionsQuery } from "../hooks/useAccountTypes";
 import {
   ContactEditor,
   emptyContact,
@@ -26,6 +27,8 @@ export type AccountFormProps = {
   onClose: () => void;
   /** حساب موجود برای ویرایش — `null` یعنی ایجاد. */
   account: AccountDetail | null;
+  /** پس از ایجاد موفق حساب (مثلاً انتخاب خودکار در فرم پیش‌فاکتور). */
+  onCreated?: (account: AccountDetail) => void;
 };
 
 type FormState = {
@@ -33,6 +36,12 @@ type FormState = {
   kind: string;
   active: boolean;
   address: string;
+  /** شهر — app/admin.js:92 */
+  city: string;
+  /** ایمیل — app/admin.js:92 */
+  email: string;
+  /** کد / شناسه ملی — app/admin.js:92 */
+  nid: string;
   note: string;
   phones: PhoneDraft[];
   contacts: ContactDraft[];
@@ -45,6 +54,9 @@ function toForm(account: AccountDetail | null): FormState {
       kind: "customer",
       active: true,
       address: "",
+      city: "",
+      email: "",
+      nid: "",
       note: "",
       phones: [emptyPhone()],
       contacts: [],
@@ -55,6 +67,9 @@ function toForm(account: AccountDetail | null): FormState {
     kind: account.kind,
     active: account.active,
     address: account.address,
+    city: account.city,
+    email: account.email,
+    nid: account.nid,
     note: account.note,
     phones: account.phones.map((p) => ({
       key: p.id,
@@ -76,8 +91,20 @@ function toForm(account: AccountDetail | null): FormState {
  * اعتبارسنجی با همان Zod سمت سرور (R-13) — قبل از ارسال، خطاهای هر فیلد
  * به کاربر نمایش داده می‌شوند. نرمال‌سازی تلفن در همین فرم نمایشی است.
  */
-export function AccountForm({ open, onClose, account }: AccountFormProps) {
+export function AccountForm({ open, onClose, account, onCreated }: AccountFormProps) {
   const isEdit = account !== null;
+  // انواع داینامیک (فاز ۱۰) — تا بارگذاری، همان چهار نوع اولیه فاز ۳.
+  const typesQuery = useAccountTypeOptionsQuery();
+  const typeOptions =
+    typesQuery.data?.items ??
+    ACCOUNT_KINDS.map((k, i) => ({
+      key: k.key,
+      label: k.label,
+      sort: i + 1,
+      requiresName: k.key !== "unknown",
+      system: k.key === "unknown",
+      usageCount: 0,
+    }));
   const [form, setForm] = useState<FormState>(() => toForm(account));
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [phoneErrors, setPhoneErrors] = useState<Record<string, string>>({});
@@ -92,6 +119,9 @@ export function AccountForm({ open, onClose, account }: AccountFormProps) {
     kind: form.kind as CreateInput["kind"],
     active: form.active,
     address: form.address.trim(),
+    city: form.city.trim(),
+    email: form.email.trim(),
+    nid: form.nid.trim(),
     note: form.note.trim(),
     phones: form.phones
       .filter((p) => p.number.trim().length > 0)
@@ -148,13 +178,23 @@ export function AccountForm({ open, onClose, account }: AccountFormProps) {
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
+    // نام فقط برای انواعی اجباری است که requiresName دارند (فاز ۱۰).
+    if (requiresName && form.name.trim().length === 0) {
+      setFieldErrors({ name: "نام حساب برای این نوع اجباری است." });
+      return;
+    }
     if (!validate()) return;
 
     const payload = buildPayload();
     if (isEdit && account) {
       updateMutation.mutate({ id: account.id, data: payload }, { onSuccess: () => onClose() });
     } else {
-      createMutation.mutate(payload, { onSuccess: () => onClose() });
+      createMutation.mutate(payload, {
+        onSuccess: (created) => {
+          onCreated?.(created);
+          onClose();
+        },
+      });
     }
   };
 
@@ -166,7 +206,8 @@ export function AccountForm({ open, onClose, account }: AccountFormProps) {
     return null;
   }, [mutation.error]);
 
-  const requiresName = kindRequiresName(form.kind);
+  const requiresName =
+    typeOptions.find((t) => t.key === form.kind)?.requiresName ?? form.kind !== "unknown";
 
   return (
     <Dialog
@@ -220,13 +261,45 @@ export function AccountForm({ open, onClose, account }: AccountFormProps) {
               onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}
               disabled={mutation.isPending}
             >
-              {ACCOUNT_KINDS.map((k) => (
-                <option key={k.key} value={k.key}>
-                  {k.label}
+              {typeOptions.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.label}
                 </option>
               ))}
             </select>
           </div>
+        </div>
+
+        <div className="repeat-row">
+          <Input
+            id="account-city"
+            name="city"
+            label="شهر"
+            value={form.city}
+            onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
+            disabled={mutation.isPending}
+            placeholder="مثلاً تهران"
+          />
+          <Input
+            id="account-email"
+            name="email"
+            label="ایمیل"
+            type="email"
+            dir="ltr"
+            value={form.email}
+            onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+            disabled={mutation.isPending}
+            placeholder="info@example.com"
+          />
+          <Input
+            id="account-nid"
+            name="nid"
+            label="کد / شناسه ملی"
+            dir="ltr"
+            value={form.nid}
+            onChange={(e) => setForm((f) => ({ ...f, nid: e.target.value }))}
+            disabled={mutation.isPending}
+          />
         </div>
 
         <div className="repeat-row">

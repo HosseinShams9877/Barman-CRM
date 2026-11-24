@@ -1,28 +1,33 @@
 /**
- * BuyFormDialog — فرم ثبت/ویرایش درخواست خرید (PHASE_06 §۶/§۷).
+ * BuyFormDialog — فرم ثبت/ویرایش درخواست خرید (PHASE_06 §۶/§۷ + فاز ۹).
  *
  * ویرایش فقط در وضعیت `req` مجاز است (در سرویس بررسی می‌شود — ۴۰۰).
- * اقلام: ماده خام از کاتالوگ + مقدار + قیمت واحد. قیمت فقط برای نقش‌های
- * دارای `money.view` قابل ورود است (R-32 — فیلتر سمت سرور، پنهان‌سازی
- * ورودی فقط UX). حداقل یک قلم لازم است (app/buy.js:۱۳۸).
+ * نوع خرید (app/buy.js:13/91):
+ *   raw    → اقلام از کاتالوگ مواد خام؛ ورود به انبار مواد.
+ *   agency → اقلام از محصولات نمایندگی؛ ورود به انبار دپو.
+ * قیمت پیش‌فرض کالای نمایندگی ۷۵٪ قیمت فروش است (app/buy.js:281 —
+ * Math.round(p.price * 0.75)). قیمت فقط برای نقش‌های دارای money.view
+ * قابل ورود است (R-32 — فیلتر سمت سرور، پنهان‌سازی ورودی فقط UX).
+ * حداقل یک قلم لازم است (app/buy.js:۱۳۸).
  */
 "use client";
 
 import { useState } from "react";
-import { Button, Dialog } from "@components/ui";
+import { Button, Dialog, MoneyInput } from "@components/ui";
 import { ErrorState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { useCatalogMaterialsQuery } from "@modules/inventory/hooks/useCatalog";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { useCatalogMaterialsQuery, useCatalogProductsQuery } from "@modules/inventory/hooks/useCatalog";
+import { formatToman, formatTomanInput, parseTomanInputToRial, toFaDigits } from "@core/formatting";
 import { useSuppliersQuery } from "../hooks/useSuppliers";
 import { useCreateBuyMutation, useUpdateBuyMutation } from "../hooks/useBuyMutations";
+import { BUY_KIND_LABELS, type BuyKind } from "../constants";
 import type { BuyDetail, BuyDetailNoMoney } from "../types/buy.types";
 import type { CreateBuyInput } from "../schemas/buy.schema";
 
-/** شکل محلی یک قلم در حالت ویرایش. */
+/** شکل محلی یک قلم در حالت ویرایش — materialId یا productId. */
 type ItemDraft = {
   key: string;
-  materialId: string;
+  itemId: string;
   qty: string;
   price: string;
 };
@@ -38,14 +43,14 @@ export type BuyFormDialogProps = {
 function itemsToDraft(buy: BuyDetail | BuyDetailNoMoney): ItemDraft[] {
   return buy.items.map((it) => ({
     key: it.id,
-    materialId: it.materialId,
+    itemId: it.materialId ?? it.productId ?? "",
     qty: String(it.qty),
     price: "price" in it ? String(it.price) : "",
   }));
 }
 
 let draftSeq = 0;
-/** شناسه یکتا برای هر ردیف پیش‌نویس (کلیوا کلید لیست). */
+/** شناسه یکتا برای هر ردیف پیش‌نویس (کلید لیست). */
 function nextKey(): string {
   draftSeq += 1;
   return `draft-${draftSeq}`;
@@ -58,6 +63,7 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
 
   const suppliers = useSuppliersQuery();
   const catalog = useCatalogMaterialsQuery();
+  const productsCatalog = useCatalogProductsQuery();
   const createMutation = useCreateBuyMutation();
   const updateMutation = useUpdateBuyMutation();
 
@@ -65,10 +71,11 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
 
   // والد دیالوگ را فقط هنگام باز بودن mount می‌کند، پس مقداردهی اولیه
   // state از `buy` همان reset در هر بار open است (جای useEffect).
+  const [kind, setKind] = useState<BuyKind>(() => (buy?.kind ?? "raw") as BuyKind);
   const [supplierId, setSupplierId] = useState<string>(() => buy?.supplierId ?? "");
   const [note, setNote] = useState<string>(() => buy?.note ?? "");
   const [items, setItems] = useState<ItemDraft[]>(() =>
-    isEdit ? itemsToDraft(buy!) : [{ key: nextKey(), materialId: "", qty: "", price: "" }],
+    isEdit ? itemsToDraft(buy!) : [{ key: nextKey(), itemId: "", qty: "", price: "" }],
   );
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -76,7 +83,7 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
   const isSubmitting = mutation.isPending;
 
   const addRow = (): void => {
-    setItems((prev) => [...prev, { key: nextKey(), materialId: "", qty: "", price: "" }]);
+    setItems((prev) => [...prev, { key: nextKey(), itemId: "", qty: "", price: "" }]);
   };
 
   const removeRow = (key: string): void => {
@@ -87,6 +94,27 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
     setItems((prev) => prev.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   };
 
+  /** تغییر نوع خرید — دکمه‌های رادیویی فرم Demo (app/buy.js:95). */
+  const changeKind = (next: BuyKind): void => {
+    if (next === kind) return;
+    setKind(next);
+    setSupplierId("");
+    setItems([{ key: nextKey(), itemId: "", qty: "", price: "" }]);
+  };
+
+  /**
+   * قیمت پیش‌فرض هنگام انتخاب قلم (app/buy.js:281):
+   * مواد خام price کاتالوگ؛ محصول نمایندگی round(price × 0.75).
+   */
+  const defaultPriceOf = (itemId: string): string => {
+    if (kind === "raw") {
+      const m = catalog.data?.items.find((x) => x.id === itemId);
+      return m ? String(m.price) : "";
+    }
+    const p = productsCatalog.data?.items.find((x) => x.id === itemId);
+    return p && typeof p.price === "number" ? String(Math.round(p.price * 0.75)) : "";
+  };
+
   /** جمع اقلام — فقط نمایش؛ اعتبارسنجی نهایی در سرویس/Zod. */
   const total = items.reduce((sum, row) => {
     const qty = Number(row.qty);
@@ -95,18 +123,27 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
     return sum + Math.round(qty * price);
   }, 0);
 
+  const itemOptions =
+    kind === "raw"
+      ? (catalog.data?.items ?? []).map((m) => ({ id: m.id, label: `${m.name} (${m.code})` }))
+      : (productsCatalog.data?.items ?? [])
+          .filter((p) => p.line === "agency")
+          .map((p) => ({ id: p.id, label: `${p.name} (${p.code})` }));
+
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
     setFormError(null);
 
     const payload: CreateBuyInput = {
+      kind,
       items: items
-        .map((row) => ({
-          materialId: row.materialId,
-          qty: Number(row.qty),
-          price: Number(row.price),
-        }))
-        .filter((it) => it.materialId.length > 0),
+        .filter((row) => row.itemId.length > 0)
+        .map((row) =>
+          kind === "raw"
+            ? // قیمت مواد اولیه را سرور از آخرین قیمت خرید پر می‌کند (فاز ۱۰).
+              { materialId: row.itemId, qty: Number(row.qty) }
+            : { productId: row.itemId, qty: Number(row.qty), price: Number(row.price) },
+        ),
       note: note.trim().length > 0 ? note.trim() : undefined,
     };
     if (supplierId.length > 0) payload.supplierId = supplierId;
@@ -127,12 +164,7 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
     }
   };
 
-  const materialLabel = (id: string): string => {
-    const m = catalog.data?.items.find((x) => x.id === id);
-    return m ? `${m.name} (${m.code})` : "";
-  };
-
-  const materialOptions = catalog.data?.items ?? [];
+  const suppliersOfKind = (suppliers.data ?? []).filter((s) => s.kind === kind);
 
   return (
     <Dialog
@@ -150,6 +182,27 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
           />
         ) : null}
 
+        {/* چه می‌خرید؟ — app/buy.js:95 */}
+        <div className="field">
+          <span className="field-label" id="buy-kind-label">
+            چه می‌خرید؟
+          </span>
+          <div className="pd-chips" role="radiogroup" aria-labelledby="buy-kind-label">
+            {(["raw", "agency"] as const).map((k) => (
+              <label key={k} className="ld-radio">
+                <input
+                  type="radio"
+                  name="buy-kind"
+                  value={k}
+                  checked={kind === k}
+                  onChange={() => changeKind(k)}
+                />{" "}
+                {k === "raw" ? "مواد اولیه (برای کارگاه تولید)" : "کالای نمایندگی (برای انبار دپو)"}
+              </label>
+            ))}
+          </div>
+        </div>
+
         <div className="field">
           <label className="field-label" htmlFor="buy-supplier">
             تأمین‌کننده
@@ -162,7 +215,7 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
             disabled={suppliers.isLoading}
           >
             <option value="">— بدون تأمین‌کننده —</option>
-            {(suppliers.data ?? []).map((s) => (
+            {suppliersOfKind.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -172,7 +225,7 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
 
         <div>
           <div className="page-head">
-            <h2 className="h3">اقلام خرید</h2>
+            <h2 className="h3">اقلام خرید ({BUY_KIND_LABELS[kind]})</h2>
             <Button type="button" size="sm" variant="ghost" onClick={addRow}>
               افزودن قلم
             </Button>
@@ -182,20 +235,22 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
             {items.map((row) => (
               <div key={row.key} className="flex flex-wrap gap-2 items-end" data-buy-item>
                 <div className="field grow-2">
-                  <label className="sr-only" htmlFor={`mat-${row.key}`}>
-                    ماده خام
+                  <label className="sr-only" htmlFor={`item-${row.key}`}>
+                    {kind === "raw" ? "ماده خام" : "محصول نمایندگی"}
                   </label>
                   <select
-                    id={`mat-${row.key}`}
+                    id={`item-${row.key}`}
                     className="select"
-                    value={row.materialId}
-                    onChange={(e) => updateRow(row.key, { materialId: e.target.value })}
-                    aria-label="ماده خام"
+                    value={row.itemId}
+                    onChange={(e) =>
+                      updateRow(row.key, { itemId: e.target.value, price: defaultPriceOf(e.target.value) })
+                    }
+                    aria-label={kind === "raw" ? "ماده خام" : "محصول نمایندگی"}
                   >
-                    <option value="">انتخاب ماده…</option>
-                    {materialOptions.map((m) => (
+                    <option value="">{kind === "raw" ? "انتخاب ماده…" : "انتخاب محصول…"}</option>
+                    {itemOptions.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} ({m.code})
+                        {m.label}
                       </option>
                     ))}
                   </select>
@@ -218,23 +273,19 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
                   />
                 </div>
                 {canSeeMoney ? (
-                  <div className="field grow">
-                    <label className="sr-only" htmlFor={`price-${row.key}`}>
-                      قیمت واحد (ریال)
-                    </label>
-                    <input
-                      id={`price-${row.key}`}
-                      className="input"
-                      type="number"
-                      min="0"
-                      step="1"
-                      inputMode="numeric"
-                      value={row.price}
-                      onChange={(e) => updateRow(row.key, { price: e.target.value })}
-                      aria-label="قیمت واحد به ریال"
-                      placeholder="قیمت واحد"
-                    />
-                  </div>
+                  <MoneyInput
+                    id={`price-${row.key}`}
+                    value={formatTomanInput(row.price)}
+                    onChange={(formatted) =>
+                      updateRow(row.key, { price: String(parseTomanInputToRial(formatted) || 0) })
+                    }
+                    aria-label={
+                      kind === "raw" ? "قیمت خودکار از آخرین خرید" : "قیمت واحد به تومان"
+                    }
+                    placeholder={kind === "raw" ? "قیمت خودکار" : "قیمت واحد (تومان)"}
+                    readOnly={kind === "raw"}
+                    className="grow"
+                  />
                 ) : null}
                 <Button
                   type="button"
@@ -269,7 +320,13 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
 
         {canSeeMoney ? (
           <p className="text-muted" dir="ltr">
-            مبلغ کل: {formatMoney(total)} ریال
+            مبلغ کل: {formatToman(total)} تومان
+          </p>
+        ) : null}
+        {kind === "raw" ? (
+          <p className="field-hint">
+            قیمت مواد اولیه دستی وارد نمی‌شود؛ سرور از آخرین قیمت خرید ثبت‌شده استفاده می‌کند
+            و پس از این خرید، قیمت کاتالوگ هم خودکار به‌روز می‌شود.
           </p>
         ) : null}
 
@@ -286,11 +343,12 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
             انصراف
           </Button>
         </div>
-        {!isEdit && materialOptions.length === 0 && !catalog.isLoading ? (
-          <p className="text-muted">ابتدا در کاتالوگ مواد اولیه ثبت کنید.</p>
-        ) : null}
-        {isEdit && materialOptions.length > 0 && items.some((r) => r.materialId) ? (
-          <p className="sr-only">{materialLabel(items.find((r) => r.materialId)?.materialId ?? "")}</p>
+        {!isEdit && itemOptions.length === 0 && !catalog.isLoading ? (
+          <p className="text-muted">
+            {kind === "raw"
+              ? "ابتدا در کاتالوگ مواد اولیه ثبت کنید."
+              : "محصول نمایندگی‌ای در کاتالوگ وجود ندارد."}
+          </p>
         ) : null}
       </form>
     </Dialog>

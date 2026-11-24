@@ -146,8 +146,8 @@ describe("ستون‌های پولی (R-32)", () => {
     await screen.findByText("شرکت نمونه");
     expect(screen.getByText("مبلغ")).toBeInTheDocument();
     expect(screen.queryByText("مانده")).not.toBeInTheDocument();
-    expect(screen.getByText(/۲٬۲۰۰٬۰۰۰/)).toBeInTheDocument();
-    expect(screen.queryByText(/۱٬۲۰۰٬۰۰۰/)).not.toBeInTheDocument();
+    expect(screen.getByText(/220,000/)).toBeInTheDocument();
+    expect(screen.queryByText(/120,000/)).not.toBeInTheDocument();
   });
 
   it("نقش بدون money.view → بدون ستون‌های پولی", async () => {

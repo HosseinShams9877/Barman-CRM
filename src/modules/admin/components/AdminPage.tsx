@@ -15,10 +15,12 @@ import { UserManager } from "./UserManager";
 import { ListsEditor } from "./ListsEditor";
 import { SettingsPanel } from "./SettingsPanel";
 import { LeadColsPanel } from "./LeadColsPanel";
+import { AccountTypesPanel } from "./AccountTypesPanel";
 
 const TAB_ICONS: Readonly<Record<AdminTabKey, IconName>> = {
   products: "box", materials: "flask", bom: "clipboard", customers: "users",
-  suppliers: "store", users: "user", lists: "list", leadcols: "grid", settings: "gear",
+  suppliers: "store", users: "user", lists: "list", leadcols: "grid",
+  accounttypes: "tag", settings: "gear",
 };
 
 /**
@@ -73,6 +75,7 @@ export function AdminPage({ initialTab = "products" }: { initialTab?: AdminTabKe
         {current.key === "users" ? <UserManager canEdit={canEdit} /> : null}
         {current.key === "lists" ? <ListsEditor canEdit={canEdit} /> : null}
         {current.key === "leadcols" ? <LeadColsPanel canEdit={canEdit} /> : null}
+        {current.key === "accounttypes" ? <AccountTypesPanel canEdit={canEdit} /> : null}
         {current.key === "settings" ? <SettingsPanel canEdit={canEdit} /> : null}
       </section>
     </div>

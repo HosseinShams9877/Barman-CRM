@@ -19,6 +19,7 @@ export type AdminTabKey =
   | "users"
   | "lists"
   | "leadcols"
+  | "accounttypes"
   | "settings";
 
 export type AdminTab = {
@@ -50,5 +51,6 @@ export const ADMIN_TABS: readonly AdminTab[] = [
   { key: "users", label: "کاربران و دسترسی", read: "admin.users", write: "admin.users" },
   { key: "lists", label: "فهرست‌ها", read: "admin.lists", write: "admin.lists" },
   { key: "leadcols", label: "ستون‌های بورد سرنخ", read: "admin.lists", write: "admin.lists" },
+  { key: "accounttypes", label: "انواع حساب", read: "admin.settings", write: "admin.settings" },
   { key: "settings", label: "تنظیمات عمومی", read: "admin.settings", write: "admin.settings" },
 ];

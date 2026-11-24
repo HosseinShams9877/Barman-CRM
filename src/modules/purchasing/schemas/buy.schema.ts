@@ -27,16 +27,46 @@ const qtyInput = z
   .positive({ message: "مقدار باید بیشتر از صفر باشد." })
   .max(1_000_000, { message: "مقدار نمی‌تواند بیشتر از یک میلیون باشد." });
 
-/** قلم خرید — ماده خام + مقدار + قیمت واحد. */
-export const buyItemSchema = z.object({
-  /** شناسه ماده خام در کاتالوگ (cuid) */
-  materialId: z
-    .string({ message: "قلم خرید الزامی است." })
-    .min(1, { message: "قلم خرید الزامی است." })
-    .max(64, { message: "شناسه قلم بسیار طولانی است." }),
-  qty: qtyInput,
-  price: priceInput,
+/** نوع خرید — app/buy.js:13/91: raw (مواد اولیه) | agency (کالای نمایندگی). */
+export const buyKindSchema = z.enum(["raw", "agency"], {
+  message: "نوع خرید نامعتبر است (مواد اولیه یا نمایندگی).",
 });
+
+/**
+ * قلم خرید — polymorphic مطابق Demo (app/buy.js:91):
+ * `kind = "raw"` → `materialId` (کاتالوگ مواد خام)؛
+ * `kind = "agency"` → `productId` (محصول‌های نمایندگی).
+ * دقیقاً یکی از دو فیلد باید پر باشد.
+ */
+export const buyItemSchema = z
+  .object({
+    /** شناسه ماده خام در کاتالوگ (cuid) — فقط kind = "raw" */
+    materialId: z
+      .string({ message: "قلم خرید الزامی است." })
+      .min(1, { message: "قلم خرید الزامی است." })
+      .max(64, { message: "شناسه قلم بسیار طولانی است." })
+      .optional(),
+    /** شناسه محصول نمایندگی — فقط kind = "agency" */
+    productId: z
+      .string({ message: "قلم خرید الزامی است." })
+      .min(1, { message: "قلم خرید الزامی است." })
+      .max(64, { message: "شناسه قلم بسیار طولانی است." })
+      .optional(),
+    qty: qtyInput,
+    /** قیمت واحد — برای مواد اولیه اختیاری (سرور از آخرین قیمت خرید پر می‌کند). */
+    price: priceInput.optional(),
+  })
+  .superRefine((val, ctx) => {
+    const hasMaterial = typeof val.materialId === "string" && val.materialId.length > 0;
+    const hasProduct = typeof val.productId === "string" && val.productId.length > 0;
+    if (hasMaterial === hasProduct) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["materialId"],
+        message: "هر قلم باید دقیقاً یک ماده اولیه یا یک محصول نمایندگی داشته باشد.",
+      });
+    }
+  });
 
 export type BuyItemInput = z.infer<typeof buyItemSchema>;
 
@@ -45,18 +75,52 @@ export type BuyItemInput = z.infer<typeof buyItemSchema>;
  *
  * خرید با وضعیت `req` ساخته می‌شود (PHASE_06 §۶). حداقل یک قلم لازم است.
  * `supplierId` اختیاری است (Demo امکان خرید بدون تأمین‌کننده را می‌دهد).
+ * `kind` نوع خرید را تعیین می‌کند (app/buy.js:91) — پیش‌فرض "raw".
  */
-export const createBuySchema = z.object({
-  supplierId: z
-    .string({ message: "شناسه تأمین‌کننده نامعتبر است." })
-    .max(64, { message: "شناسه تأمین‌کننده بسیار طولانی است." })
-    .optional(),
-  items: z
-    .array(buyItemSchema)
-    .min(1, { message: "حداقل یک قلم خرید لازم است." })
-    .max(100, { message: "نمی‌توان بیشتر از ۱۰۰ قلم در یک خرید ثبت کرد." }),
-  note: optionalTextSchema(500),
-});
+export const createBuySchema = z
+  .object({
+    supplierId: z
+      .string({ message: "شناسه تأمین‌کننده نامعتبر است." })
+      .max(64, { message: "شناسه تأمین‌کننده بسیار طولانی است." })
+      .optional(),
+    kind: buyKindSchema.default("raw"),
+    items: z
+      .array(buyItemSchema)
+      .min(1, { message: "حداقل یک قلم خرید لازم است." })
+      .max(100, { message: "نمی‌توان بیشتر از ۱۰۰ قلم در یک خرید ثبت کرد." }),
+    note: optionalTextSchema(500),
+  })
+  .superRefine((val, ctx) => {
+    // اقلام باید با نوع خرید همخوانی داشته باشند (app/buy.js:91 —
+    // فهرست اقلام بر اساس kind از materials یا products انتخاب می‌شود).
+    for (let i = 0; i < val.items.length; i++) {
+      const it = val.items[i];
+      if (!it) continue;
+      const hasMaterial = typeof it.materialId === "string" && it.materialId.length > 0;
+      if (val.kind === "raw" && !hasMaterial) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", i, "materialId"],
+          message: "خرید مواد اولیه باید ماده اولیه داشته باشد.",
+        });
+      }
+      if (val.kind === "agency" && hasMaterial) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", i, "productId"],
+          message: "خرید کالای نمایندگی باید محصول نمایندگی داشته باشد.",
+        });
+      }
+      // قیمت کالای نمایندگی دستی است؛ مواد اولیه قیمت خودکار دارند (فاز ۱۰).
+      if (val.kind === "agency" && !(typeof it.price === "number" && it.price > 0)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", i, "price"],
+          message: "قیمت واحد کالای نمایندگی الزامی است.",
+        });
+      }
+    }
+  });
 
 export type CreateBuyInput = z.infer<typeof createBuySchema>;
 
@@ -66,27 +130,53 @@ export type CreateBuyInput = z.infer<typeof createBuySchema>;
  * فقط در وضعیت `req` مجاز است (PHASE_06 §۷). همه فیلدها اختیاری‌اند؛
  * محدودیت وضعیت در سرویس بررسی می‌شود.
  */
-export const updateBuySchema = z.object({
-  // null = جداسازی تأمین‌کننده (schema Buy: supplierId nullable — disconnected)
-  supplierId: z
-    .string({ message: "شناسه تأمین‌کننده نامعتبر است." })
-    .max(64, { message: "شناسه تأمین‌کننده بسیار طولانی است." })
-    .nullish(),
-  items: z
-    .array(buyItemSchema)
-    .min(1, { message: "حداقل یک قلم خرید لازم است." })
-    .max(100, { message: "نمی‌توان بیشتر از ۱۰۰ قلم در یک خرید ثبت کرد." })
-    .optional(),
-  note: z.string().trim().max(500, { message: "یادداشت نمی‌تواند بیشتر از ۵۰۰ نویسه باشد." }).optional(),
-  /** همزمانی خوش‌بینانه (R-06 / PHASE_06 §۳) — الزامی */
-  rev: z.number().int().nonnegative({ message: "شماره بازنگری نامعتبر است." }),
-});
+export const updateBuySchema = z
+  .object({
+    // null = جداسازی تأمین‌کننده (schema Buy: supplierId nullable — disconnected)
+    supplierId: z
+      .string({ message: "شناسه تأمین‌کننده نامعتبر است." })
+      .max(64, { message: "شناسه تأمین‌کننده بسیار طولانی است." })
+      .nullish(),
+    kind: buyKindSchema.optional(),
+    items: z
+      .array(buyItemSchema)
+      .min(1, { message: "حداقل یک قلم خرید لازم است." })
+      .max(100, { message: "نمی‌توان بیشتر از ۱۰۰ قلم در یک خرید ثبت کرد." })
+      .optional(),
+    note: z.string().trim().max(500, { message: "یادداشت نمی‌تواند بیشتر از ۵۰۰ نویسه باشد." }).optional(),
+    /** همزمانی خوش‌بینانه (R-06 / PHASE_06 §۳) — الزامی */
+    rev: z.number().int().nonnegative({ message: "شماره بازنگری نامعتبر است." }),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.items) return;
+    for (let i = 0; i < val.items.length; i++) {
+      const it = val.items[i];
+      if (!it) continue;
+      const hasMaterial = typeof it.materialId === "string" && it.materialId.length > 0;
+      if (val.kind === "raw" && !hasMaterial) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", i, "materialId"],
+          message: "خرید مواد اولیه باید ماده اولیه داشته باشد.",
+        });
+      }
+      if (val.kind === "agency" && hasMaterial) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", i, "productId"],
+          message: "خرید کالای نمایندگی باید محصول نمایندگی داشته باشد.",
+        });
+      }
+    }
+  });
 
 export type UpdateBuyInput = z.infer<typeof updateBuySchema>;
 
 /** پارامترهای query لیست خریدها — GET /api/buys. */
 export const buyListQuerySchema = z.object({
   status: z.enum(BUY_STATUSES, { message: "وضعیت خرید نامعتبر است." }).optional(),
+  /** فیلتر نوع خرید — app/buy.js:40 (MY_KIND: production → raw، depot → agency) */
+  kind: buyKindSchema.optional(),
   supplierId: z
     .string({ message: "شناسه تأمین‌کننده نامعتبر است." })
     .max(64)

@@ -20,12 +20,19 @@
 import { prisma } from "@core/database/client";
 import { newMoveId, nextPrefixedId } from "@core/database";
 import { instantToJalaliIso } from "@core/calendar";
-import { badRequest, conflict, notFound } from "@core/errors";
+import { badRequest, conflict, forbidden, notFound } from "@core/errors";
 import type { Role } from "@core/permissions";
 import { Prisma } from "@prisma/client";
-import { BUY_STATUS_LABELS, isLegalTransition, type BuyStatus } from "../constants";
+import {
+  BUY_KIND_WAREHOUSE,
+  BUY_STATUS_LABELS,
+  isLegalTransition,
+  type BuyKind,
+  type BuyStatus,
+} from "../constants";
 import type {
   ApproveBuyInput,
+  BuyItemInput,
   BuyListQuery,
   CreateBuyInput,
   FinanceBuyInput,
@@ -85,7 +92,12 @@ export function calcDue(status: BuyStatus, total: number, paid: number): number 
 const BUY_INCLUDE = {
   supplier: { select: { name: true } },
   creator: { select: { name: true } },
-  items: { include: { material: { select: { name: true, code: true, unit: true } } } },
+  items: {
+    include: {
+      material: { select: { name: true, code: true, unit: true } },
+      product: { select: { name: true, code: true, unit: true } },
+    },
+  },
   cheques: { orderBy: [{ due: "asc" }, { id: "asc" }] as const },
   statusLog: {
     orderBy: [{ at: "desc" }] as const,
@@ -103,6 +115,7 @@ function toListItem(row: BuyRow): BuyListItem {
     status: row.status as BuyStatus,
     supplierId: row.supplierId,
     supplierName: row.supplier?.name ?? null,
+    kind: row.kind as BuyKind,
     itemCount: row.items.length,
     chequeCount: row.cheques.length,
     createdByName: row.creator?.name ?? null,
@@ -122,9 +135,12 @@ function toDetail(row: BuyRow): BuyDetail {
     items: row.items.map((it) => ({
       id: it.id,
       materialId: it.materialId,
-      materialName: it.material.name,
-      materialCode: it.material.code,
-      unit: it.material.unit,
+      materialName: it.material?.name ?? null,
+      materialCode: it.material?.code ?? null,
+      productId: it.productId,
+      productName: it.product?.name ?? null,
+      productCode: it.product?.code ?? null,
+      unit: (it.material ?? it.product)?.unit ?? "",
       qty: it.qty,
       price: it.price,
     })),
@@ -133,6 +149,7 @@ function toDetail(row: BuyRow): BuyDetail {
       amount: c.amount,
       due: c.due,
       sayad: c.sayad,
+      bank: c.bank,
       status: c.status as "issued" | "paid",
     })),
     statusLog: row.statusLog.map((l) => ({
@@ -193,6 +210,7 @@ export async function listBuys(
 ): Promise<BuyListResult | BuyListResultNoMoney> {
   const where: Prisma.BuyWhereInput = {};
   if (params.status !== null) where.status = params.status;
+  if (params.kind) where.kind = params.kind;
   if (params.supplierId !== null) where.supplierId = params.supplierId;
   if (params.q.length > 0) {
     where.OR = [
@@ -225,6 +243,93 @@ export async function getBuy(id: string, hideMoney: boolean): Promise<BuyDetail 
 // --- ایجاد و ویرایش ----------------------------------------------------------
 
 /**
+ * آخرین قیمت خرید هر ماده — فاز ۱۰.
+ *
+ * منبع: جدیدترین رکورد قلم خرید (BuyItem) برای همان ماده (به ترتیب
+ * تاریخ ایجاد خرید) و در نبود آن، قیمت کاتالوگ Material.price.
+ * قیمت مواد اولیه در فرم خرید دستی وارد نمی‌شود (دستور مالک).
+ */
+export async function resolveLatestMaterialPrices(
+  materialIds: string[],
+): Promise<Map<string, number>> {
+  const unique = [...new Set(materialIds)];
+  if (unique.length === 0) return new Map();
+  const [materials, latest] = await Promise.all([
+    prisma.material.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, price: true },
+    }),
+    prisma.buyItem.findMany({
+      where: { materialId: { in: unique } },
+      orderBy: { buy: { createdAt: "desc" } },
+      select: { materialId: true, price: true },
+    }),
+  ]);
+  const map = new Map(materials.map((m) => [m.id, m.price]));
+  const seen = new Set<string>();
+  for (const row of latest) {
+    if (!row.materialId || seen.has(row.materialId)) continue;
+    seen.add(row.materialId);
+    map.set(row.materialId, row.price);
+  }
+  return map;
+}
+
+/** قلم با قیمت قطعی — قیمت مواد اولیه از آخرین خرید، کالای نمایندگی دستی. */
+type PricedItem = {
+  materialId: string | null;
+  productId: string | null;
+  qty: number;
+  price: number;
+};
+
+/**
+ * تکمیل قیمت اقلام بر اساس نوع خرید (فاز ۱۰).
+ *
+ * raw    → قیمت خودکار از آخرین خرید؛ نبود قیمت مثبت → ۴۰۰.
+ * agency → قیمت دستی الزامی (کالای نمایندگی قیمت خرید ثابت کاتالوگ ندارد).
+ */
+async function priceItems(kind: BuyKind, items: BuyItemInput[]): Promise<PricedItem[]> {
+  if (kind === "agency") {
+    return items.map((it) => {
+      if (!(typeof it.price === "number" && it.price > 0)) {
+        throw badRequest("قیمت واحد کالای نمایندگی الزامی است.");
+      }
+      return { materialId: null, productId: it.productId ?? null, qty: it.qty, price: it.price };
+    });
+  }
+
+  const ids = items.map((it) => it.materialId).filter((x): x is string => typeof x === "string");
+  const [prices, materials] = await Promise.all([
+    resolveLatestMaterialPrices(ids),
+    prisma.material.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+  ]);
+  const nameById = new Map(materials.map((m) => [m.id, m.name]));
+  return items.map((it) => {
+    const materialId = it.materialId ?? null;
+    const price = materialId ? (prices.get(materialId) ?? 0) : 0;
+    if (!(price > 0)) {
+      throw badRequest(
+        `قیمت خرید «${materialId ? (nameById.get(materialId) ?? materialId) : ""}» ثبت نشده است؛ ابتدا از کاتالوگ مواد قیمت را وارد کنید.`,
+      );
+    }
+    return { materialId, productId: null, qty: it.qty, price };
+  });
+}
+
+/** به‌روزرسانی قیمت کاتالوگ مواد پس از ثبت خرید (فاز ۱۰). */
+async function syncMaterialPrices(
+  db: { material: { update: (args: { where: { id: string }; data: { price: number; updatedAt: number } }) => Promise<unknown> } },
+  items: PricedItem[],
+  now: number,
+): Promise<void> {
+  for (const it of items) {
+    if (!it.materialId) continue;
+    await db.material.update({ where: { id: it.materialId }, data: { price: it.price, updatedAt: now } });
+  }
+}
+
+/**
  * POST /api/buys — ثبت درخواست خرید با وضعیت `req` (PHASE_06 §۶).
  *
  * شناسه `BY-` از بزرگترین شماره موجود استخراج می‌شود (nextPrefixedId —
@@ -235,13 +340,30 @@ export async function createBuy(
   input: CreateBuyInput,
   actor: BuyActor,
 ): Promise<BuyDetail | BuyDetailNoMoney> {
-  const materialIds = input.items.map((it) => it.materialId);
-  const materials = await prisma.material.findMany({
-    where: { id: { in: materialIds } },
-    select: { id: true },
-  });
-  if (materials.length !== new Set(materialIds).size) {
-    throw badRequest("یک یا چند ماده اولیه پیدا نشد.");
+  const kind: BuyKind = input.kind;
+  if (kind === "agency") {
+    // خرید کالای نمایندگی — اقلام باید محصول باشند (app/buy.js:91)
+    const productIds = input.items
+      .map((it) => it.productId)
+      .filter((x): x is string => typeof x === "string");
+    const products = await prisma.product.findMany({
+      where: { id: { in: productIds }, line: "agency" },
+      select: { id: true },
+    });
+    if (products.length !== new Set(productIds).size) {
+      throw badRequest("یک یا چند محصول نمایندگی پیدا نشد.");
+    }
+  } else {
+    const materialIds = input.items
+      .map((it) => it.materialId)
+      .filter((x): x is string => typeof x === "string");
+    const materials = await prisma.material.findMany({
+      where: { id: { in: materialIds } },
+      select: { id: true },
+    });
+    if (materials.length !== new Set(materialIds).size) {
+      throw badRequest("یک یا چند ماده اولیه پیدا نشد.");
+    }
   }
   if (input.supplierId !== undefined) {
     const supplier = await prisma.supplier.findUnique({
@@ -251,16 +373,19 @@ export async function createBuy(
     if (!supplier) throw badRequest("تأمین‌کننده پیدا نشد.");
   }
 
+  // قیمت مواد اولیه خودکار از آخرین خرید (فاز ۱۰ — دستور مالک).
+  const priced = await priceItems(kind, input.items);
   const existing = await prisma.buy.findMany({ select: { id: true } });
   const id = nextPrefixedId("BY", existing.map((b) => b.id));
   const now = Date.now();
-  const total = calcBuyTotal(input.items);
+  const total = calcBuyTotal(priced);
 
   await prisma.$transaction(async (tx) => {
     await tx.buy.create({
       data: {
         id,
         supplierId: input.supplierId ?? null,
+        kind,
         status: "req",
         total,
         note: input.note ?? null,
@@ -269,8 +394,9 @@ export async function createBuy(
         updatedAt: now,
         rev: 0,
         items: {
-          create: input.items.map((it) => ({
+          create: priced.map((it) => ({
             materialId: it.materialId,
+            productId: it.productId,
             qty: it.qty,
             price: it.price,
           })),
@@ -287,6 +413,7 @@ export async function createBuy(
         note: "ثبت درخواست خرید",
       },
     });
+    await syncMaterialPrices(tx as never, priced, now);
   });
 
   return getBuy(id, false);
@@ -326,27 +453,54 @@ export async function updateBuy(
   }
   if (input.note !== undefined) data.note = input.note;
 
+  let pendingMaterialPrices: PricedItem[] | null = null;
   if (input.items !== undefined) {
-    const materialIds = input.items.map((it) => it.materialId);
-    const materials = await prisma.material.findMany({
-      where: { id: { in: materialIds } },
-      select: { id: true },
-    });
-    if (materials.length !== new Set(materialIds).size) {
-      throw badRequest("یک یا چند ماده اولیه پیدا نشد.");
+    const kind: BuyKind = input.kind ?? (row.kind as BuyKind);
+    if (kind === "agency") {
+      const productIds = input.items
+        .map((it) => it.productId)
+        .filter((x): x is string => typeof x === "string");
+      const products = await prisma.product.findMany({
+        where: { id: { in: productIds }, line: "agency" },
+        select: { id: true },
+      });
+      if (products.length !== new Set(productIds).size) {
+        throw badRequest("یک یا چند محصول نمایندگی پیدا نشد.");
+      }
+    } else {
+      const materialIds = input.items
+        .map((it) => it.materialId)
+        .filter((x): x is string => typeof x === "string");
+      const materials = await prisma.material.findMany({
+        where: { id: { in: materialIds } },
+        select: { id: true },
+      });
+      if (materials.length !== new Set(materialIds).size) {
+        throw badRequest("یک یا چند ماده اولیه پیدا نشد.");
+      }
     }
-    data.total = calcBuyTotal(input.items);
+    if (input.kind !== undefined) data.kind = input.kind;
+    // قیمت مواد اولیه خودکار از آخرین خرید (فاز ۱۰).
+    const priced = await priceItems(kind, input.items);
+    data.total = calcBuyTotal(priced);
     data.items = {
       deleteMany: {},
-      create: input.items.map((it) => ({
+      create: priced.map((it) => ({
         materialId: it.materialId,
+        productId: it.productId,
         qty: it.qty,
         price: it.price,
       })),
     };
+    pendingMaterialPrices = priced;
+  } else if (input.kind !== undefined) {
+    data.kind = input.kind;
   }
 
   await prisma.buy.update({ where: { id }, data });
+  if (pendingMaterialPrices) {
+    await syncMaterialPrices(prisma as never, pendingMaterialPrices, Date.now());
+  }
   return getBuy(id, hideMoney);
 }
 
@@ -437,6 +591,7 @@ export async function financeBuy(
           amount: c.amount,
           due: c.due,
           sayad: c.sayad ?? null,
+          bank: c.bank,
           status: "issued",
         })),
       });
@@ -487,6 +642,12 @@ export async function receiveBuy(
   }
   assertRev(row, input.rev);
 
+  // نقش production فقط خرید مواد اولیه را دریافت می‌کند (app/buy.js:13 —
+  // MY_KIND.production = "raw"؛ ورود کالای نمایندگی با انبار دپو است).
+  const canFullMove = actor.roles.some((r) => r === "management" || r === "admin" || r === "depot");
+  if (actor.roles.includes("production") && !canFullMove && row.kind !== "raw") {
+    throw forbidden("دریافت کالای نمایندگی برای نقش تولید مجاز نیست.");
+  }
   // محافظ تکرار (idempotency) — جستجوی حرکت قبلی با همین مرجع
   const dup = await prisma.move.findFirst({
     where: { kind: "buy", ref: id },
@@ -496,17 +657,22 @@ export async function receiveBuy(
     throw conflict("این خرید قبلاً وارد انبار شده است.");
   }
 
+  // انبار مقصد بر اساس نوع خرید (app/fin-core.js:42 — b.kind):
+  // raw → انبار مواد اولیه؛ agency → انبار دپو.
+  const targetWh = BUY_KIND_WAREHOUSE[row.kind as BuyKind];
   const now = Date.now();
   await prisma.$transaction(async (tx) => {
     // app/fin-core.js:43 — برای هر قلم با qty > 0 یک حرکت ورود خرید
     for (const it of row.items) {
       const qty = round3(it.qty);
       if (!(qty > 0)) continue;
+      const itemId = it.materialId ?? it.productId;
+      if (!itemId) continue;
       await tx.move.create({
         data: {
           id: newMoveId(),
-          wh: "raw",
-          item: it.materialId,
+          wh: targetWh,
+          item: itemId,
           qty,
           kind: "buy",
           ref: id,
@@ -527,7 +693,10 @@ export async function receiveBuy(
         toStatus: "recv",
         at: now,
         byUserId: actor.userId,
-        note: "رسید انبار — ورود مواد به انبار مواد",
+        note:
+        targetWh === "depot"
+          ? "رسید انبار — ورود کالای نمایندگی به انبار دپو"
+          : "رسید انبار — ورود مواد به انبار مواد",
       },
     });
   });
@@ -589,6 +758,7 @@ export async function payBuyCheque(
 export function toListParams(query: BuyListQuery): BuyListParams {
   return {
     status: query.status ?? null,
+    kind: query.kind ?? undefined,
     supplierId: query.supplierId ?? null,
     q: query.q,
     page: query.page,

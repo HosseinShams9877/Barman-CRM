@@ -7,6 +7,8 @@ import { Icon } from "@components/ui/Icon";
 import { LoadingState } from "@components/feedback";
 import { ROLE_LABELS } from "@core/permissions";
 import { useLogoutMutation, useMeQuery } from "@modules/auth/hooks/useAuth";
+import { apiFetch } from "@core/api";
+import type { OrderListItem, OrderListItemNoMoney } from "@modules/orders/types/order.types";
 import { useSummaryQuery } from "@modules/home/hooks/useSummary";
 
 export type NavbarProps = {
@@ -86,13 +88,29 @@ export function Navbar({ onOpenSidebar, sidebarOpen = false }: NavbarProps) {
   const title = pathname === "/orders" && user?.roles[0] === "sales" ? "سفارش‌های من" : pageTitle(pathname);
   const crumb = pathname.startsWith("/admin") ? "تعاریف" : pathname.startsWith("/stock") ? "انبار" : pathname.startsWith("/buys") ? "خرید" : title;
 
-  function handleSearch(event: React.FormEvent<HTMLFormElement>): void {
+  /**
+   * جستجوی سراسری — مطابق Demo (app/core.js:522-530):
+   * اولین سفارشی که شناسه یا نام مشتری‌اش منطبق باشد باز می‌شود؛
+   * اگر چیزی پیدا نشد، جستجو در سرنخ‌ها ادامه می‌یابد.
+   */
+  async function handleSearch(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const q = new FormData(event.currentTarget).get("q");
     const value = typeof q === "string" ? q.trim() : "";
     if (value.length === 0) return;
-    // جستجوی سراسری — هدایت به سفارش‌ها (core.js:524)
-    router.push(`/orders?q=${encodeURIComponent(value)}`);
+    try {
+      const res = await apiFetch<{ items: Array<OrderListItem | OrderListItemNoMoney>; total: number }>(
+        `/api/orders?q=${encodeURIComponent(value)}&pageSize=1`,
+      );
+      const first = res.items[0];
+      if (first) {
+        router.push(`/orders/${first.id}`);
+        return;
+      }
+    } catch {
+      // خطای شبکه/مجوز — همان مسیر جستجوی لیست استفاده می‌شود
+    }
+    router.push(`/leads?q=${encodeURIComponent(value)}`);
   }
 
   function handleLogout(): void {

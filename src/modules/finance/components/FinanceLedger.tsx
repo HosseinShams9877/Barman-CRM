@@ -6,7 +6,7 @@ import { Button, DataTable } from "@components/ui";
 import { JalaliDateInput, EmptyState } from "@components/shared";
 import { LoadingState, ErrorState, useToast } from "@components/feedback";
 import { instantToJalaliIso } from "@core/calendar";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { useReceivablesQuery, usePayablesQuery, useFinanceChequesQuery } from "../hooks/useFinanceReports";
 import { useSummaryQuery } from "@modules/home/hooks/useSummary";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
@@ -58,7 +58,7 @@ export function FinanceLedger({ direction, chequesOnly = false, pastDue = false 
     ...(chequesOnly ? [] : [{ key: "due", header: "سررسید", render: (r: Row) => <b className="ltr">{toFaDigits(r.due ?? "بدون سررسید")}</b> }]),
     { key: "name", header: direction === "rec" ? "مشتری" : "فروشنده", render: (r: Row) => <b>{r.name}</b> },
     ...(chequesOnly ? [{ key: "document", header: "سند", render: (r: Row) => <Link className="link ltr" href={href(r)}>{r.documentId}</Link> }] : [{ key: "kind", header: "نوع", render: (r: Row) => r.kind === "cheque" ? "چک" : "مانده (نسیه)" }]),
-    ...(money ? [{ key: "amount", header: "مبلغ", render: (r: Row) => <b>{formatMoney(r.amount ?? 0)} ریال</b> }] : []),
+    ...(money ? [{ key: "amount", header: "مبلغ", render: (r: Row) => <b>{formatToman(r.amount ?? 0)} تومان</b> }] : []),
     ...(chequesOnly ? [
       { key: "sayad", header: "صیادی", render: (r: Row) => <span className="ltr">{toFaDigits(r.sayad || "ناقص")}</span> },
       { key: "bank", header: "بانک", render: (r: Row) => r.bank || "—" },
@@ -76,12 +76,12 @@ export function FinanceLedger({ direction, chequesOnly = false, pastDue = false 
   ];
   return <div className="stack gap-4">
     {!chequesOnly ? <section className="card panel-stats">
-      <div><b>{money ? formatMoney(sum(rows)) : toFaDigits(rows.length)}</b><span>{pastDue ? "کل بدهی سررسیدگذشته" : `${label} در بازه`} · {toFaDigits(rows.length)} مورد</span></div>
-      <div><b>{pastDue ? toFaDigits(groups.length) : money ? formatMoney(sum(eligible.filter((r) => r.due && r.due >= today && r.due <= instantToJalaliIso(now + 7 * 86400000)))) : "—"}</b><span>{pastDue ? direction === "rec" ? "مشتری بدهکار" : "فروشنده طلبکار" : "۷ روز آینده"}</span></div>
-      <div><b>{pastDue ? toFaDigits(rows.find((r) => r.due)?.due ?? "—") : money ? formatMoney(sum(eligible)) : toFaDigits(eligible.length)}</b><span>{pastDue ? "قدیمی‌ترین سررسید" : "کل سررسیدهای آینده"}</span></div>
+      <div><b>{money ? formatToman(sum(rows)) : toFaDigits(rows.length)}</b><span>{pastDue ? "کل بدهی سررسیدگذشته" : `${label} در بازه`} · {toFaDigits(rows.length)} مورد</span></div>
+      <div><b>{pastDue ? toFaDigits(groups.length) : money ? formatToman(sum(eligible.filter((r) => r.due && r.due >= today && r.due <= instantToJalaliIso(now + 7 * 86400000)))) : "—"}</b><span>{pastDue ? direction === "rec" ? "مشتری بدهکار" : "فروشنده طلبکار" : "۷ روز آینده"}</span></div>
+      <div><b>{pastDue ? toFaDigits(rows.find((r) => r.due)?.due ?? "—") : money ? formatToman(sum(eligible)) : toFaDigits(eligible.length)}</b><span>{pastDue ? "قدیمی‌ترین سررسید" : "کل سررسیدهای آینده"}</span></div>
     </section> : null}
     {!pastDue ? <section className="card"><div className="toolbar"><span>بازه:</span>{[["7", "۷ روز آینده"], ["30", "۳۰ روز آینده"], ["90", "۳ ماه آینده"], ["all", "همه"], ["custom", "بازه دلخواه"]].map(([value, text]) => <Button key={value} variant={range === value ? "primary" : "ghost"} size="sm" aria-pressed={range === value} onClick={() => setRange(value!)}>{text}</Button>)}{range === "custom" ? <><JalaliDateInput label="از" value={from} onChange={setFrom} /><JalaliDateInput label="تا" value={to} onChange={setTo} /></> : null}</div>
       {rows.length ? <DataTable caption={label} rows={rows} rowKey={(r) => r.key} columns={columns} /> : <EmptyState title="در این بازه سررسیدی نیست." />}
-    </section> : rows.length ? groups.map((g) => <section className="card" key={g.id}><div className="pv-h"><h3>{g.name}</h3><b className="text-danger">{money ? formatMoney(sum(g.rows)) + " ریال" : toFaDigits(g.rows.length) + " مورد"}</b></div><DataTable caption={`بدهی ${g.name}`} rows={g.rows} rowKey={(r) => r.key} columns={columns} /></section>) : <EmptyState title="بدهی سررسیدگذشته‌ای وجود ندارد." />}
+    </section> : rows.length ? groups.map((g) => <section className="card" key={g.id}><div className="pv-h"><h3>{g.name}</h3><b className="text-danger">{money ? formatToman(sum(g.rows)) + " تومان" : toFaDigits(g.rows.length) + " مورد"}</b></div><DataTable caption={`بدهی ${g.name}`} rows={g.rows} rowKey={(r) => r.key} columns={columns} /></section>) : <EmptyState title="بدهی سررسیدگذشته‌ای وجود ندارد." />}
   </div>;
 }

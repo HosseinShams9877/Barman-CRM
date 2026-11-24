@@ -45,9 +45,12 @@ describe("ایجاد حساب", () => {
     const { onClose } = renderForm(null);
     submitForm();
 
-    expect(screen.getByText("نام حساب برای نوع غیر از unknown اجباری است.")).toBeInTheDocument();
+    expect(screen.getByText("نام حساب برای این نوع اجباری است.")).toBeInTheDocument();
     expect((document.getElementById("account-name") as HTMLElement).getAttribute("aria-invalid")).toBe("true");
-    expect(apiFetch).not.toHaveBeenCalled();
+    const posts = vi
+      .mocked(apiFetch)
+      .mock.calls.filter(([u, init]) => u === "/api/customers" && (init as { method?: string })?.method === "POST");
+    expect(posts).toHaveLength(0);
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -61,7 +64,7 @@ describe("ایجاد حساب", () => {
     submitForm();
 
     await waitFor(() => expect(apiFetch).toHaveBeenCalled());
-    const call = vi.mocked(apiFetch).mock.calls[0];
+    const call = vi.mocked(apiFetch).mock.calls.find(([u]) => u === "/api/customers");
     expect(call?.[0]).toBe("/api/customers");
     const json = (call?.[1] as { json: { name: string; kind: string } }).json;
     expect(json.name).toBe("");
@@ -89,6 +92,9 @@ describe("ایجاد حساب", () => {
         kind: "customer",
         active: true,
         address: "",
+        city: "",
+        email: "",
+        nid: "",
         note: "",
         phones: [{ kind: "mobile", number: "09121234567" }],
         contacts: [],
@@ -118,13 +124,18 @@ describe("ویرایش حساب", () => {
     id: "AC-101",
     name: "شرکت نمونه",
     kind: "customer",
+    kindLabel: "مشتری",
     active: true,
     address: "تهران",
+    city: "تهران",
+    email: "",
+    nid: "",
     note: "یادداشت",
     phones: [{ id: "p1", kind: "mobile", number: "09121234567" }],
     contacts: [],
     contactCount: 0,
     leadCount: 0,
+    orderCount: 2,
     createdAt: 1,
   };
 

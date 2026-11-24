@@ -1,10 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { Fragment } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
+import { useSummaryQuery } from "@modules/home/hooks/useSummary";
 import { useUrlHash } from "@core/utils/useUrlHash";
 import type { Permission, Role } from "@core/permissions";
+import { ROLE_TASKS } from "@modules/home/constants/tasks";
+import { toFaDigits } from "@core/formatting";
 import { Icon, type IconName } from "@components/ui/Icon";
 
 export type SidebarProps = { open: boolean; onClose: () => void };
@@ -12,7 +16,7 @@ type NavItem = { label: string; href: string; icon: IconName; permission?: Permi
 type NavGroup = { caption?: string; items: readonly NavItem[] };
 const item = (label: string, href: string, icon: IconName, permission?: Permission): NavItem => ({ label, href, icon, permission });
 const home = item("میز کار", "/", "grid");
-const newOrder = item("پیش‌فاکتور جدید", "/orders?new=1", "filePlus", "orders.create");
+const newOrder = item("پیش‌فاکتور جدید", "/orders/new", "filePlus", "orders.create");
 const products = item("محصولات", "/admin/products", "box", "catalog.products.read");
 const customers = item("مشتریان", "/admin/customers", "users", "customers.view");
 const maturities: NavGroup = { caption: "سررسیدها و بدهکاری‌ها", items: [
@@ -24,7 +28,16 @@ const salesInfo: NavGroup = { caption: "اطلاعات", items: [
   item("محصولات و قیمت‌ها", "/admin/products", "box", "catalog.products.read"), customers,
 ] };
 
-/** Demo app/core.js:447–489, with the explicitly deferred task/badge group removed. */
+/**
+ * Demo app/core.js:447–489، با گروه «کارهای من» (core.js:253-289 — TASKS).
+ *
+ * هر نقش (به جز admin) پس از لینک میز کار، گروه «کارهای من» را می‌بیند:
+ * یک لینک به ازای هر وظیفه با نشان تعداد (badge) — استخراج از صف‌های
+ * داشبورد (workspace.queues). وظایف اطلاعاتی (info) نشان خاکستری
+ * می‌گیرند (navLink(..., x.t.info ? "gray" : "")). کلیک هر لینک به
+ * `/orders?task=<key>` می‌رود و لیست سفارش‌ها را با همان فیلتر نشان
+ * می‌دهد (orders.html?task= در Demo).
+ */
 export const NAV_BY_ROLE: Readonly<Record<Role, readonly NavGroup[]>> = {
   management: [
     { items: [home, item("تأیید خریدها", "/buys?status=req", "cart", "purchasing.view")] },
@@ -40,17 +53,23 @@ export const NAV_BY_ROLE: Readonly<Record<Role, readonly NavGroup[]>> = {
     item("فرمول تولید", "/admin/bom", "clipboard", "catalog.bom.read"), customers,
     item("تأمین‌کننده‌ها و نمایندگی‌ها", "/admin/suppliers", "store", "catalog.suppliers.read"),
     item("کاربران و دسترسی‌ها", "/admin/users", "user", "admin.users"),
+    item("انواع حساب", "/admin/accounttypes", "tag", "admin.settings"),
     item("فهرست‌ها (منبع سرنخ، سمت‌ها …)", "/admin/lists", "list", "admin.lists"),
     item("ستون‌های بورد سرنخ", "/admin/leadcols", "grid", "admin.lists"),
     item("تنظیمات عمومی", "/admin/settings", "gear", "admin.settings"),
   ] }],
   sales: [
     { items: [home, item("پیگیری سرنخ‌ها", "/leads", "phone", "leads.view")] },
-    { caption: "فروش", items: [newOrder, item("سفارش‌های من", "/orders", "layers", "orders.view")] }, salesInfo,
+    { caption: "فروش", items: [
+      newOrder,
+      // دو نمای متفاوت (فاز ۱۰): پیش‌فاکتورها (مراحل ۱–۳) و کارهای من.
+      item("پیش‌فاکتورهای من", "/orders?bucket=pf", "fileCheck", "orders.view"),
+      item("سفارش‌های من", "/orders?bucket=mine", "layers", "orders.view"),
+    ] }, salesInfo,
   ],
   salesManager: [
     { items: [home, item("پیگیری سرنخ‌ها", "/leads", "phone", "leads.view")] },
-    { caption: "فروش", items: [newOrder, item("مسیر سفارش‌ها", "/orders", "layers", "orders.view"), item("گزارش سرنخ و فروش", "/reports#leads", "chart", "reports.view")] }, salesInfo,
+    { caption: "فروش", items: [newOrder, item("پیش‌فاکتورها", "/orders?bucket=pf", "fileCheck", "orders.view"), item("مسیر سفارش‌ها", "/orders", "layers", "orders.view"), item("گزارش سرنخ و فروش", "/reports#leads", "chart", "reports.view")] }, salesInfo,
   ],
   finance: [
     { items: [home, item("پرداخت خریدها", "/buys?status=ok", "cart", "purchasing.view")] }, maturities,
@@ -76,12 +95,14 @@ export const NAV_BY_ROLE: Readonly<Record<Role, readonly NavGroup[]>> = {
 
 export function Sidebar({ open, onClose }: SidebarProps) {
   const me = useMeQuery();
+  const summary = useSummaryQuery(Boolean(me.data));
   const pathname = usePathname();
   const search = useSearchParams();
   const hash = useUrlHash();
   const permissions = new Set(me.data?.permissions ?? []);
   const role = me.data?.roles[0];
   const groups = role ? NAV_BY_ROLE[role] : [];
+  const queues = summary.data?.workspace?.queues ?? [];
   const isCurrent = (href: string): boolean => {
     const url = new URL(href, "http://barman.local");
     const base = url.pathname === "/admin" && pathname === "/admin/products" ? "/admin/products" : url.pathname;
@@ -89,7 +110,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     if (currentPath !== base) return false;
     if (url.hash) return hash === url.hash;
     if (url.search) return [...url.searchParams].every(([key, value]) => search.get(key) === value) && !hash;
-    return !hash && !search.has("new") && !search.has("status");
+    return !hash && !search.has("new") && !search.has("status") && !search.has("task");
   };
   return (
     <aside id="app-sidebar" className="sidebar" data-open={open ? "true" : "false"} aria-label="منوی پنل">
@@ -104,12 +125,48 @@ export function Sidebar({ open, onClose }: SidebarProps) {
       <nav className="side-nav" aria-label="صفحات">
         {groups.map((group, index) => {
           const visible = group.items.filter((nav) => !nav.permission || permissions.has(nav.permission));
-          return visible.length ? <div key={group.caption ?? index} className="side-group">
-            {group.caption ? <p className="side-cap">{group.caption}</p> : null}
-            {visible.map((nav) => <Link key={nav.href} href={nav.href} className="side-link" aria-current={isCurrent(nav.href) ? "page" : undefined} onClick={onClose}>
-              <Icon name={nav.icon} /><span>{nav.label}</span>
-            </Link>)}
-          </div> : null;
+          const isFirst = index === 0;
+          const head = isFirst ? visible[0] : undefined;
+          const rest = isFirst ? visible.slice(1) : visible;
+          return (
+            <Fragment key={group.caption ?? index}>
+              {head ? (
+                <div key={`head-${index}`} className="side-group">
+                  <Link href={head.href} className="side-link" aria-current={isCurrent(head.href) ? "page" : undefined} onClick={onClose}>
+                    <Icon name={head.icon} /><span>{head.label}</span>
+                  </Link>
+                </div>
+              ) : null}
+              {/* کارهای من — گروه نشان‌دار (app/core.js:253-289) */}
+              {isFirst && role && ROLE_TASKS[role].length > 0 ? (
+                <div key="my-tasks" className="side-group">
+                  <p className="side-cap">کارهای من</p>
+                  {ROLE_TASKS[role].map((task) => {
+                    const queue = queues.find((q) => q.task.key === task.key);
+                    const count = queue?.items.length ?? 0;
+                    return (
+                      <Link
+                        key={`task-${task.key}`}
+                        href={`/orders?task=${task.key}`}
+                        className="side-link side-task"
+                        aria-current={search.get("task") === task.key && pathname === "/orders" ? "page" : undefined}
+                        onClick={onClose}
+                      >
+                        <Icon name={task.icon} /><span>{task.name}</span>
+                        <b className="side-badge" data-tone={count === 0 ? "empty" : task.info ? "info" : "active"} aria-label={`${toFaDigits(count)} پرونده`}>{toFaDigits(count)}</b>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {rest.length ? <div key={group.caption ?? index} className="side-group">
+                {group.caption ? <p className="side-cap">{group.caption}</p> : null}
+                {rest.map((nav) => <Link key={nav.href} href={nav.href} className="side-link" aria-current={isCurrent(nav.href) ? "page" : undefined} onClick={onClose}>
+                  <Icon name={nav.icon} /><span>{nav.label}</span>
+                </Link>)}
+              </div> : null}
+            </Fragment>
+          );
         })}
       </nav>
       <div className="side-foot"><span className="live-dot" aria-hidden="true" /> متصل به سرور — تغییرات پس از ذخیره به‌روز می‌شود.</div>

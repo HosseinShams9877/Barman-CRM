@@ -117,10 +117,10 @@ describe("CashflowReport", () => {
     expect(screen.getByText("پرداخت‌ها")).toBeInTheDocument();
     expect(screen.getByText("خالص جریان نقدی")).toBeInTheDocument();
     expect(screen.getByText("خلاصه ماهانه")).toBeInTheDocument();
-    // ۱۰۰٬۰۰۰: کارت جمع + خلاصه ماهانه + ردیف رویداد
-    expect(screen.getAllByText(/۱۰۰٬۰۰۰/)).toHaveLength(3);
-    // ۶۰٬۰۰۰: کارت جمع + خلاصه ماهانه
-    expect(screen.getAllByText(/۶۰٬۰۰۰/)).toHaveLength(2);
+    // ۱۰۰٬۰۰۰ ریال → ۱۰٬۰۰۰ تومان: کارت جمع + خلاصه ماهانه + ردیف رویداد
+    expect(screen.getAllByText(/10,000/)).toHaveLength(3);
+    // ۶۰٬۰۰۰ ریال → ۶٬۰۰۰ تومان: کارت جمع + خلاصه ماهانه
+    expect(screen.getAllByText(/6,000/)).toHaveLength(2);
   });
 
   it("فیلتر ماه پارامتر month را در کوئری قرار می‌دهد و دکمه همه ماه‌ها ظاهر می‌شود", async () => {

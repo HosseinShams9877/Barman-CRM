@@ -30,13 +30,9 @@ describe("createAccountSchema", () => {
     }
   });
 
-  it("kind=customer بدون نام → نامعتبر با پیام قانون کسب‌وکار", () => {
-    const parsed = createAccountSchema.safeParse({ kind: "customer" });
-    expect(parsed.success).toBe(false);
-    if (!parsed.success) {
-      const issue = parsed.error.issues.find((i) => i.path.join(".") === "name");
-      expect(issue?.message).toBe("نام حساب برای نوع غیر از unknown اجباری است.");
-    }
+  it("kind=customer بدون نام → اسکیما می‌پذیرد (الزام نام داینامیک در سرویس است)", () => {
+    // فاز ۱۰: الزام نام بر اساس AccountType.requiresName در سرویس اجرا می‌شود.
+    expect(createAccountSchema.safeParse({ kind: "customer" }).success).toBe(true);
   });
 
   it("kind=unknown بدون نام → معتبر (سرنخ بدون حساب شناخته‌شده)", () => {
@@ -110,12 +106,8 @@ describe("updateAccountSchema", () => {
     expect(updateAccountSchema.safeParse({}).success).toBe(true);
   });
 
-  it("تغییر kind به customer بدون name → نامعتبر", () => {
-    const parsed = updateAccountSchema.safeParse({ kind: "customer" });
-    expect(parsed.success).toBe(false);
-    if (!parsed.success) {
-      expect(parsed.error.issues.some((i) => i.path.join(".") === "name")).toBe(true);
-    }
+  it("تغییر kind به customer بدون name → اسکیما می‌پذیرد (بررسی در سرویس)", () => {
+    expect(updateAccountSchema.safeParse({ kind: "customer" }).success).toBe(true);
   });
 
   it("تغییر kind به unknown بدون name → معتبر", () => {
@@ -147,8 +139,9 @@ describe("listAccountsQuerySchema", () => {
     if (parsed.success) expect(parsed.data.includeInactive).toBe(true);
   });
 
-  it("kind خارج از لیست → نامعتبر", () => {
-    expect(accountKindSchema.safeParse("vip").success).toBe(false);
+  it("kind داینامیک → هر کلید غیرخالی معتبر است (فاز ۱۰)", () => {
+    expect(accountKindSchema.safeParse("vip").success).toBe(true);
     expect(accountKindSchema.safeParse("customer").success).toBe(true);
+    expect(accountKindSchema.safeParse("").success).toBe(false);
   });
 });

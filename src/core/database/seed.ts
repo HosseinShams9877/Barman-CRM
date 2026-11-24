@@ -52,6 +52,14 @@ export const SEED_LIST_KEYS = [
   "waste",
 ] as const;
 
+/** چهار نوع حساب اولیه (فاز ۱۰) — قابل ویرایش/حذف؛ unknown سیستمی. */
+export const SEED_ACCOUNT_TYPES = [
+  { key: "customer", label: "مشتری", sort: 1, requiresName: true, system: false },
+  { key: "supplier", label: "تأمین‌کننده", sort: 2, requiresName: true, system: false },
+  { key: "partner", label: "شریک", sort: 3, requiresName: true, system: false },
+  { key: "unknown", label: "ناشناخته", sort: 9, requiresName: false, system: true },
+] as const;
+
 const ADMIN_NAME = process.env["SEED_ADMIN_NAME"] ?? "admin";
 const ADMIN_PASSWORD =
   process.env["SEED_ADMIN_PASSWORD"] ?? "barman-admin-1405";
@@ -107,6 +115,14 @@ export async function seed(): Promise<void> {
     update: {},
     create: { key: "global", value: 0, updatedAt: now },
   });
+
+  for (const t of SEED_ACCOUNT_TYPES) {
+    await prisma.accountType.upsert({
+      where: { key: t.key },
+      update: {},
+      create: { ...t, createdAt: now, updatedAt: now },
+    });
+  }
 
   for (const key of SEED_LIST_KEYS) {
     await prisma.list.upsert({

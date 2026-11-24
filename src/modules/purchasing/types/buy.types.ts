@@ -8,19 +8,31 @@
  * نقش‌های بدون `money.view` نسخه‌های بدون فیلد پولی دریافت می‌کنند
  * (R-32/noMoney — فیلتر سمت سرور، طبق رسم فاز ۴/۵).
  */
-import type { BuyStatus, ChequeStatus } from "../constants";
+import type { BuyKind, BuyStatus, ChequeStatus } from "../constants";
 
 // --- اقلام -------------------------------------------------------------
 
-/** قلم خرید — نسخه کامل (با فیلدهای پولی). */
+/**
+ * قلم خرید — نسخه کامل (با فیلدهای پولی).
+ *
+ * `kind = "raw"` → `materialId` پر است؛ `kind = "agency"` → `productId`.
+ * دقیقاً یکی از آن‌ها مقدار دارد (app/buy.js:91).
+ */
 export type BuyItemRow = {
   id: string;
-  materialId: string;
+  /** ماده خام — فقط برای kind = "raw" */
+  materialId: string | null;
   /** نام ماده خام — سرویس از کاتالوگ پر می‌کند. */
-  materialName: string;
+  materialName: string | null;
   /** کد ماده (مثلاً RM-101). */
-  materialCode: string;
-  /** واحد شمارش (مثلاً «کیلو»). */
+  materialCode: string | null;
+  /** محصول نمایندگی — فقط برای kind = "agency" */
+  productId: string | null;
+  /** نام محصول — سرویس از کاتالوگ پر می‌کند. */
+  productName: string | null;
+  /** کد محصول (مثلاً BR-101). */
+  productCode: string | null;
+  /** واحد شمارش (مثلاً «کیلو» یا «مترمربع»). */
   unit: string;
   qty: number;
   /** قیمت واحد به ریال — عدد صحیح (CD-13). */
@@ -40,6 +52,8 @@ export type BuyChequeRow = {
   due: string;
   /** شماره صیادی (اختیاری). */
   sayad: string | null;
+  /** بانک صادرکننده چک (Demo: app/buy.js:231) */
+  bank: string;
   status: ChequeStatus;
 };
 
@@ -78,6 +92,8 @@ export type BuyListItem = {
   status: BuyStatus;
   supplierId: string | null;
   supplierName: string | null;
+  /** نوع خرید: "raw" (مواد اولیه) | "agency" (کالای نمایندگی) — app/buy.js:13 */
+  kind: BuyKind;
   /** تعداد اقلام — فیلد غیرپولی. */
   itemCount: number;
   createdByName: string | null;
@@ -98,6 +114,8 @@ export type BuyDetail = {
   status: BuyStatus;
   supplierId: string | null;
   supplierName: string | null;
+  /** نوع خرید: "raw" (مواد اولیه) | "agency" (کالای نمایندگی) — app/buy.js:13 */
+  kind: BuyKind;
   note: string | null;
   createdByName: string | null;
   /** تاریخ ایجاد — `YYYY/MM/DD` ارقام ASCII. */
@@ -123,6 +141,8 @@ export type BuyDetailNoMoney = Omit<
 
 export type BuyListParams = {
   status: BuyStatus | null;
+  /** فیلتر نوع خرید (app/buy.js:40 — MY_KIND) — null = همه. */
+  kind?: BuyKind | null;
   supplierId: string | null;
   q: string;
   page: number;

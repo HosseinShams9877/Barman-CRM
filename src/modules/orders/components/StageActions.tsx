@@ -26,7 +26,8 @@ import { Button, Card, Input } from "@components/ui";
 import { JalaliDateInput } from "@components/shared";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { faErrorMap } from "@core/validation";
-import { formatMoney } from "@core/formatting";
+import { formatToman, toEnDigits, toFaDigits } from "@core/formatting";
+import { useStockQuery } from "@modules/inventory/hooks/useMoves";
 import { useAccountsQuery } from "@modules/customers/hooks/useAccounts";
 import {
   AGREED_HOW,
@@ -39,6 +40,9 @@ import {
 import type { AgreedHowKey, SendVia } from "../constants";
 import { stageActionSchema, type StageAction } from "../schemas/order.schema";
 import { useStageActionMutation } from "../hooks/useOrderMutations";
+import { useToast } from "@components/feedback";
+import { PAYMENT_KIND_LABELS, PAYMENT_PRESETS, getStageByStep, presetLabel } from "../constants";
+import { generatePlan, presetToParams, type PlanParams } from "../services/planGenerator";
 import type { OrderDetail, OrderDetailNoMoney } from "../types/order.types";
 
 /** کلیدهای چک‌لیست کیفیت/آماده‌سازی — همان ماشین مقداری Demo (order.js). */
@@ -85,12 +89,7 @@ export function StageActions({ order }: StageActionsProps) {
       return <SubmitPanel order={order} />;
     case 2:
     case 3:
-      return (
-        <div className="flex flex-col gap-4">
-          <ApprovePanel order={order} />
-          <ReturnPanel order={order} />
-        </div>
-      );
+      return <ReviewBar order={order} />;
     case 4:
       return <SendPanel order={order} />;
     case 5:
@@ -126,10 +125,67 @@ type PanelProps = {
 /** رابط مشترک همه‌ی پنل‌ها: ارسال اقدام + خطای سرور + خطای هر فیلد. */
 function useStageAction(orderId: string) {
   const action = useStageActionMutation();
+  const toast = useToast();
   const run = (payload: StageAction): void => {
-    action.mutate({ id: orderId, data: payload });
+    action.mutate(
+      { id: orderId, data: payload },
+      {
+        onSuccess: (updated) => {
+          // بازخورد پیشرفت مرحله (فاز ۱۰) — مرحله بعدی به‌وضوح اعلام می‌شود.
+          const label =
+            updated.status === "done"
+              ? "تحویل شد"
+              : updated.status === "cancelled"
+                ? "لغو شد"
+                : (getStageByStep(updated.stage)?.label ?? `مرحله ${updated.stage}`);
+          toast.push(`مرحله بعدی: ${label}`, "success");
+        },
+      },
+    );
   };
   return { run, pending: action.isPending, error: action.error?.message ?? null };
+}
+
+/** برنامه پرداخت پیشنهادی سفارش — برای نمایش در تأیید مدیریت (فاز ۱۰). */
+function planOf(order: OrderDetail | OrderDetailNoMoney) {
+  if (!("calc" in order)) return null;
+  if (order.preset) {
+    const preset = PAYMENT_PRESETS.find((p) => p.key === order.preset);
+    if (preset) return { label: presetLabel(preset.key), ...generatePlan(presetToParams(preset), order.calc.total) };
+  }
+  if (order.planBuilder) {
+    return { label: "برنامه دلخواه", ...generatePlan(order.planBuilder as PlanParams, order.calc.total) };
+  }
+  return null;
+}
+
+/**
+ * خلاصه شرایط پرداخت پیشنهادی — شرایطی که کارشناس/مدیر فروش تعیین کرده
+ * و مدیریت باید تأیید کند (فاز ۱۰).
+ */
+function PaymentSummary({ order }: PanelProps) {
+  const plan = planOf(order);
+  if (!plan) {
+    return <p className="field-hint">شرایط پرداخت هنوز تعیین نشده است (در مرحله ۱ یا مالی قابل تنظیم است).</p>;
+  }
+  return (
+    <div className="card" aria-label="شرایط پرداخت پیشنهادی">
+      <p className="field-hint">
+        شرایط پرداخت: <b>{plan.label}</b> — جمع برنامه:{" "}
+        <span dir="ltr">{formatToman(plan.sum)} تومان</span>
+      </p>
+      <ul className="stack gap-1">
+        {plan.rows.map((r, i) => (
+          <li key={i} className="flex flex-wrap items-center gap-2">
+            <span className="pf-k">{toFaDigits(i + 1)}</span>
+            <b>{PAYMENT_KIND_LABELS[r.kind] ?? r.kind}</b>
+            <span dir="ltr">{formatToman(r.amount)} تومان</span>
+            <span className="field-hint">{r.due ?? "—"}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /** بدنه‌ی مشترک پنل: عنوان، خطای سرور و فرم. */
@@ -249,15 +305,20 @@ function SubmitPanel({ order }: PanelProps) {
   );
 }
 
-// --- مراحل ۲/۳: تأیید ----------------------------------------------------
+// --- مراحل ۲/۳: نوار بررسی فشرده -----------------------------------------
 
-function ApprovePanel({ order }: PanelProps) {
+/**
+ * نوار بررسی مدیر فروش/مدیریت — تأیید و بازگشت در یک نوار کوچک
+ * (فاز ۱۰: دکمه‌های بزرگ قبلی فضای زیادی می‌گرفتند).
+ */
+function ReviewBar({ order }: PanelProps) {
   const { run, pending, error } = useStageAction(order.id);
   const [note, setNote] = useState("");
+  const [reason, setReason] = useState("");
+  const [returning, setReturning] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
 
-  const handleSubmit = (e: React.FormEvent): void => {
-    e.preventDefault();
+  const approve = (): void => {
     setFields({});
     const payload: StageAction = { action: "approve", note: note.trim() };
     const bad = validate(payload);
@@ -268,36 +329,7 @@ function ApprovePanel({ order }: PanelProps) {
     run(payload);
   };
 
-  return (
-    <PanelShell
-      title="تأیید پیش‌فاکتور"
-      description={
-        order.stage === 2
-          ? "تأیید شما به‌عنوان مدیر فروش ثبت می‌شود و پیش‌فاکتور به مدیریت می‌رود."
-          : "تأیید شما به‌عنوان مدیریت ثبت می‌شود و پیش‌فاکتور برای ارسال آماده می‌شود."
-      }
-      error={error}
-    >
-      <form className="stack gap-3" onSubmit={handleSubmit} noValidate>
-        <NoteField value={note} onChange={setNote} disabled={pending} error={fields.note} />
-        <Button type="submit" isLoading={pending}>
-          تأیید پیش‌فاکتور
-        </Button>
-      </form>
-    </PanelShell>
-  );
-}
-
-// --- مراحل ۲/۳: بازگشت ---------------------------------------------------
-
-function ReturnPanel({ order }: PanelProps) {
-  const { run, pending, error } = useStageAction(order.id);
-  const [reason, setReason] = useState("");
-  const [note, setNote] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
-
-  const handleSubmit = (e: React.FormEvent): void => {
-    e.preventDefault();
+  const doReturn = (): void => {
     setFields({});
     const payload: StageAction = {
       action: "return",
@@ -313,57 +345,81 @@ function ReturnPanel({ order }: PanelProps) {
   };
 
   return (
-    <PanelShell
-      title="بازگشت برای اصلاح"
-      description="پیش‌فاکتور به مرحله‌ی ۱ بازمی‌گردد و باید دوباره ارسال شود."
-      error={error}
-    >
-      <form className="stack gap-3" onSubmit={handleSubmit} noValidate>
-        <div className="field">
-          <label className="field-label" htmlFor="return-reason">
-            دلیل بازگشت
-          </label>
-          <select
-            id="return-reason"
-            className="select"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            disabled={pending}
-          >
-            <option value="">— دلایل آماده —</option>
-            {BACK_REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+    <Card>
+      <div className="flex flex-col gap-3">
+        <div>
+          <h2 className="h3">
+            {order.stage === 2 ? "بررسی مدیر فروش" : "تأیید مدیریت"}
+          </h2>
+          <p className="field-hint">
+            {order.stage === 2
+              ? "تأیید شما پیش‌فاکتور را برای تأیید مدیریت می‌فرستد؛ برگشت، آن را برای اصلاح به کارشناس برمی‌گرداند."
+              : "تأیید شما پیش‌فاکتور را برای ارسال به مشتری آماده می‌کند."}
+          </p>
         </div>
+        {error ? (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <PaymentSummary order={order} />
         <div className="field">
-          <label className="field-label" htmlFor="return-note">
-            یادداشت بازگشت
+          <label className="field-label" htmlFor="review-note">
+            یادداشت (اختیاری)
           </label>
-          <textarea
-            id="return-note"
-            className="textarea"
-            rows={2}
+          <input
+            id="review-note"
+            className="input"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             disabled={pending}
-            required
           />
-          {fields.note ? (
-            <p className="field-error" role="alert">
-              {fields.note}
-            </p>
-          ) : (
-            <p className="field-hint">یادداشت بازگشت اجباری است.</p>
-          )}
         </div>
-        <Button type="submit" variant="danger" isLoading={pending}>
-          بازگرداندن پیش‌فاکتور
-        </Button>
-      </form>
-    </PanelShell>
+        {returning ? (
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="field grow">
+              <label className="field-label" htmlFor="return-reason">
+                دلیل بازگشت
+              </label>
+              <select
+                id="return-reason"
+                className="select"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                disabled={pending}
+              >
+                <option value="">— دلایل آماده —</option>
+                {BACK_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button type="button" size="sm" variant="danger" isLoading={pending} onClick={doReturn}>
+              بازگرداندن برای اصلاح
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setReturning(false)} disabled={pending}>
+              انصراف
+            </Button>
+          </div>
+        ) : null}
+        <div className="toolbar" aria-label="تصمیم بررسی">
+          <Button type="button" size="sm" isLoading={pending} onClick={approve}>
+            {order.stage === 2 ? "تأیید و ارسال به مدیریت" : "تأیید و آماده ارسال"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setReturning((v) => !v)}
+            disabled={pending}
+          >
+            برگشت برای اصلاح
+          </Button>
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -433,8 +489,19 @@ function FinalizePanel({ order }: PanelProps) {
   const [how, setHow] = useState("");
   const [agreedNote, setAgreedNote] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
+  const plan = planOf(order);
+  const chequeRows = plan?.rows.filter((r) => r.kind === "cheque") ?? [];
+  const [cheques, setCheques] = useState<{ sayad: string; bank: string; due: string }[]>([]);
+  const cashTotal = plan?.rows.filter((r) => r.kind === "cash").reduce((a, r) => a + r.amount, 0) ?? 0;
 
-  const total = "calc" in order ? order.calc.total : null;
+  const chequeAt = (i: number) => cheques[i] ?? { sayad: "", bank: "", due: "" };
+  const setCheque = (i: number, patch: Partial<{ sayad: string; bank: string; due: string }>): void => {
+    setCheques((prev) => {
+      const next = [...prev];
+      next[i] = { ...chequeAt(i), ...patch };
+      return next;
+    });
+  };
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
@@ -447,6 +514,18 @@ function FinalizePanel({ order }: PanelProps) {
       action: "finalize",
       agreedHow: how as AgreedHowKey,
       agreedNote: agreedNote.trim(),
+      ...(chequeRows.length > 0
+        ? {
+            cheques: chequeRows.map((_r, i) => {
+              const c = chequeAt(i);
+              return {
+                ...(c.due.trim() ? { due: c.due.trim() } : {}),
+                ...(c.sayad.trim() ? { sayad: toEnDigits(c.sayad.trim()) } : {}),
+                ...(c.bank.trim() ? { bank: c.bank.trim() } : {}),
+              };
+            }),
+          }
+        : {}),
     };
     const bad = validate(payload);
     if (bad) {
@@ -463,12 +542,57 @@ function FinalizePanel({ order }: PanelProps) {
       error={error}
     >
       <form className="stack gap-3" onSubmit={handleSubmit} noValidate>
-        {total !== null ? (
+        {plan ? (
+          <>
+            <PaymentSummary order={order} />
+            <p className="field-hint">
+              پرداخت نقدی هنگام قطعی: <b dir="ltr">{formatToman(cashTotal)} تومان</b> —
+              چک‌ها تا وصول، پرداخت‌شده محسوب نمی‌شوند ({toFaDigits(chequeRows.length)} فقره).
+            </p>
+            {chequeRows.length > 0 ? (
+              <div className="stack gap-2">
+                <p className="field-label">جزئیات چک‌ها (اختیاری — بعداً هم قابل تکمیل است)</p>
+                {chequeRows.map((r, i) => (
+                  <div key={i} className="flex flex-wrap items-end gap-2">
+                    <span className="pf-k">{toFaDigits(i + 1)}</span>
+                    <span dir="ltr" className="text-muted">
+                      {formatToman(r.amount)} تومان
+                    </span>
+                    <Input
+                      id={`fin-chq-sayad-${i}`}
+                      label="شماره صیادی"
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={chequeAt(i).sayad}
+                      onChange={(e) => setCheque(i, { sayad: e.target.value })}
+                      disabled={pending}
+                    />
+                    <Input
+                      id={`fin-chq-bank-${i}`}
+                      label="بانک"
+                      value={chequeAt(i).bank}
+                      onChange={(e) => setCheque(i, { bank: e.target.value })}
+                      disabled={pending}
+                    />
+                    <Input
+                      id={`fin-chq-due-${i}`}
+                      label="سررسید (YYYY/MM/DD)"
+                      dir="ltr"
+                      value={chequeAt(i).due}
+                      onChange={(e) => setCheque(i, { due: e.target.value })}
+                      disabled={pending}
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </>
+        ) : (
           <p className="field-hint">
-            مبلغ نهایی: <span dir="ltr">{formatMoney(total)} ریال</span> — برنامه‌ی پرداخت باید
-            با این مبلغ تسویه شود (اختلاف حداکثر ۱ ریال).
+            برنامه پرداخت هنوز تعیین نشده است. ابتدا در کارت «برنامه پرداخت» یک پیش‌تنظیم یا برنامه
+            دلخواه بسازید؛ سپس قطعی‌سازی کنید.
           </p>
-        ) : null}
+        )}
         <div className="field">
           <label className="field-label" htmlFor="finalize-how">
             نحوه‌ی توافق مشتری
@@ -777,10 +901,35 @@ function ReceivePanel({ order }: PanelProps) {
   );
 }
 
+/**
+ * قبول در انبار دپو — ۹→۱۰ (daccept — order.js:536-561).
+ *
+ * جدول اقلام (itemsStock — order.js:557): مقدار سفارش، رزرو برای این
+ * سفارش (o.resv) و موجودی آزاد دپو. اگر قلمی کامل رزرو نشده باشد و
+ * موجودی آزاد هم کافی نباشد، هشدار کسری نشان داده می‌شود و دکمه
+ * غیرفعال می‌شود (data-daccept با lack — order.js:548) — سرویس هم در
+ * صورت کسری ۴۰۰ برمی‌گرداند.
+ */
 function DacceptPanel({ order }: PanelProps) {
   const { run, pending, error } = useStageAction(order.id);
   const [note, setNote] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
+
+  // موجودی آزاد دپو برای اقلام این سفارش (app/core.js:213)
+  const stock = useStockQuery("depot");
+  const stockOf = (productId: string): number | null => {
+    const row = stock.data?.find((r) => r.itemId === productId);
+    return row && "free" in row ? row.free : null;
+  };
+
+  const resv = order.resv ?? {};
+  const lack: string[] = [];
+  for (const it of order.items) {
+    const reserved = resv[it.productId] ?? 0;
+    if (reserved >= it.qty) continue;
+    const free = stockOf(it.productId) ?? 0;
+    if (free + reserved < it.qty) lack.push(`${it.productName} (${toFaDigits(it.qty - reserved - free)} کم)`);
+  }
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
@@ -801,8 +950,45 @@ function DacceptPanel({ order }: PanelProps) {
       error={error}
     >
       <form className="stack gap-3" onSubmit={handleSubmit} noValidate>
+        <div className="table-wrap">
+          <table className="tbl">
+            <caption className="sr-only">اقلام سفارش و رزرو</caption>
+            <thead>
+              <tr>
+                <th scope="col">محصول</th>
+                <th scope="col">مقدار سفارش</th>
+                <th scope="col">رزرو برای این سفارش</th>
+                <th scope="col">موجودی آزاد دپو</th>
+              </tr>
+            </thead>
+            <tbody>
+              {order.items.map((it) => (
+                <tr key={it.id}>
+                  <td><b>{it.productName}</b><small className="ltr">{it.productCode}</small></td>
+                  <td><span dir="ltr">{toFaDigits(it.qty)} {it.unit}</span></td>
+                  <td><span dir="ltr">{toFaDigits(resv[it.productId] ?? 0)} {it.unit}</span></td>
+                  <td><span dir="ltr">{stockOf(it.productId) !== null ? toFaDigits(stockOf(it.productId) as number) : "—"}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {lack.length ? (
+          <p className="field-error" role="alert">
+            هنوز همه اقلام در انبار نیست — {lack.join("، ")}
+          </p>
+        ) : null}
+        {order.agencyShort && order.agencyShort.length > 0 ? (
+          <p className="text-muted">
+            کسری کالای نمایندگی باید خریده شود:{" "}
+            {order.agencyShort.map((a) => {
+              const p = order.items.find((x) => x.productId === a.productId);
+              return `${p?.productName ?? a.productId} (${toFaDigits(a.qty)})`;
+            }).join("، ")}
+          </p>
+        ) : null}
         <NoteField value={note} onChange={setNote} disabled={pending} error={fields.note} />
-        <Button type="submit" isLoading={pending}>
+        <Button type="submit" isLoading={pending} disabled={lack.length > 0}>
           تأیید دریافت → آماده‌سازی
         </Button>
       </form>

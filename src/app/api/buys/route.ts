@@ -34,6 +34,7 @@ export async function GET(req: Request): Promise<Response> {
       buyListQuerySchema,
       {
         status: url.searchParams.get("status") ?? undefined,
+        kind: url.searchParams.get("kind") ?? undefined,
         supplierId: url.searchParams.get("supplierId") ?? undefined,
         q: url.searchParams.get("q") ?? undefined,
         page: url.searchParams.get("page") ?? undefined,

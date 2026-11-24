@@ -5,14 +5,19 @@ import {
   useCatalogMaterialsQuery,
   useCatalogProductsQuery,
 } from "@modules/inventory/hooks/useCatalog";
-import { toFaDigits } from "@core/formatting";
-import { Button, DataTable, Dialog, Input } from "@components/ui";
+import {
+  formatToman,
+  formatTomanInput,
+  parseFaNumber,
+  parseTomanInputToRial,
+  toFaDigits,
+} from "@core/formatting";
+import { Button, DataTable, Dialog, Input, MoneyInput } from "@components/ui";
 import { Icon } from "@components/ui/Icon";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
-import { formatMoney, parseFaNumber } from "@core/formatting";
 import type { MaterialAdminRow } from "../services/catalog.service";
 import {
   useAdminMaterialsQuery,
@@ -43,7 +48,7 @@ function toForm(m: MaterialAdminRow): FormState {
     code: m.code,
     name: m.name,
     unit: m.unit,
-    price: String(m.price ?? 0),
+    price: formatTomanInput(m.price ?? 0),
     min: String(m.min),
   };
 }
@@ -87,7 +92,7 @@ export function MaterialCatalog({ canEdit }: Props) {
       code: form.code.trim(),
       name: form.name.trim(),
       unit: form.unit as (typeof MATERIAL_UNITS)[number],
-      price: parseFaNumber(form.price),
+      price: parseTomanInputToRial(form.price),
       min: parseFaNumber(form.min),
     };
 
@@ -168,13 +173,12 @@ export function MaterialCatalog({ canEdit }: Props) {
             ))}
           </select>
         </div>
-        <Input
-          label="قیمت خرید هر واحد"
+        <MoneyInput
+          label="قیمت خرید هر واحد (تومان)"
           name="mprice"
-          inputMode="numeric"
           value={form.price}
-          onChange={(e) => setForm((s) => ({ ...s, price: e.target.value }))}
-          hint="قیمت صفر مجاز است"
+          onChange={(price) => setForm((s) => ({ ...s, price }))}
+          hint="با هر خرید مواد، این قیمت خودکار به آخرین قیمت خرید به‌روزرسانی می‌شود"
         />
         <Input
           label="حداقل موجودی (هشدار)"
@@ -214,8 +218,7 @@ export function MaterialCatalog({ canEdit }: Props) {
     <div>
       <div className="admin-toolbar">
         <p className="hint">
-          مواد کیلویی/لیتری خریده می‌شوند؛ فرمول هر محصول می‌گوید هر واحد فروش چقدر از هر ماده مصرف
-          می‌کند.
+          واحد پیش‌فرض مواد «گرم» است (کیلو/لیتر/مترمربع/عدد/کیسه هم مجازند)؛ فرمول هر محصول می‌گوید هر واحد فروش چقدر از هر ماده مصرف می‌کند. قیمت خرید با هر خرید خودکار به‌روز می‌شود.
         </p>
         {canEdit ? (
           <Button
@@ -238,7 +241,7 @@ export function MaterialCatalog({ canEdit }: Props) {
           {
             key: "price",
             header: "آخرین قیمت خرید",
-            render: (m) => (m.price !== undefined ? formatMoney(m.price) : "—"),
+            render: (m) => (m.price !== undefined ? formatToman(m.price) : "—"),
           },
           { key: "min", header: "حداقل موجودی", render: (m) => m.min },
           {

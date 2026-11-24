@@ -17,6 +17,10 @@ vi.mock("@modules/auth/hooks/useAuth", () => ({
   useMeQuery: vi.fn(),
 }));
 
+vi.mock("@modules/home/hooks/useSummary", () => ({
+  useSummaryQuery: vi.fn(() => ({ data: null })),
+}));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
@@ -114,7 +118,14 @@ describe("Sidebar — رفع باگ ناوبری (هر آیتم <a> با href د
       name: "sales",
       title: null,
       roles: ["sales"],
-      permissions: ["leads.view", "customers.view", "orders.view", "inventory.view", "catalog.products.read"],
+      permissions: [
+        "leads.view",
+        "customers.view",
+        "orders.view",
+        "orders.create",
+        "inventory.view",
+        "catalog.products.read",
+      ],
       noMoney: true,
     });
     renderSidebar();
@@ -123,7 +134,13 @@ describe("Sidebar — رفع باگ ناوبری (هر آیتم <a> با href د
       screen.getByText(label).closest("a") as HTMLAnchorElement;
 
     expect(linkOf("پیگیری سرنخ‌ها").getAttribute("href")).toBe("/leads");
-    expect(linkOf("سفارش‌های من").getAttribute("href")).toBe("/orders");
+    // فاز ۱۰: «پیش‌فاکتور جدید» مستقیم فرم را باز می‌کند و دو نمای
+    // پیش‌فاکتورها/سفارش‌های من از هم جدا شده‌اند.
+    expect(linkOf("پیش‌فاکتور جدید").getAttribute("href")).toBe("/orders/new");
+    // برچسب «پیش‌فاکتورهای من» در گروه کارهای من هم هست؛ لینک نمای فهرست را بررسی می‌کنیم.
+    const pfLinks = screen.getAllByText("پیش‌فاکتورهای من").map((el) => el.closest("a")?.getAttribute("href"));
+    expect(pfLinks).toContain("/orders?bucket=pf");
+    expect(linkOf("سفارش‌های من").getAttribute("href")).toBe("/orders?bucket=mine");
     expect(linkOf("موجودی محصولات").getAttribute("href")).toBe("/stock");
     expect(linkOf("محصولات و قیمت‌ها").getAttribute("href")).toBe("/admin/products");
     expect(linkOf("مشتریان").getAttribute("href")).toBe("/admin/customers");
@@ -153,6 +170,13 @@ describe("Sidebar — رفع باگ ناوبری (هر آیتم <a> با href د
     renderSidebar();
     expect(screen.queryByText("پیگیری سرنخ‌ها")).not.toBeInTheDocument();
     expect(screen.queryByText("تنظیمات عمومی")).not.toBeInTheDocument();
+  });
+
+  it("هیچ لینک تودرتویی وجود ندارد (کلیک = یک ناوبری، فاز ۱۰)", () => {
+    setUser({ id: "u1", name: "admin", title: null, roles: ["admin"], permissions: ADMIN_PERMS, noMoney: false });
+    renderSidebar();
+    expect(document.querySelectorAll("a a").length).toBe(0);
+    expect(document.querySelectorAll("a button, button a").length).toBe(0);
   });
 
   it("رویداد onClose هنگام کلیک آیتم فراخوانی می‌شود", () => {

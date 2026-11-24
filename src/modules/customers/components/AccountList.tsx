@@ -8,42 +8,56 @@ import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { ApiError } from "@core/errors";
-import { formatPhoneFa, toFaDigits } from "@core/formatting";
+import { formatPhoneFa, formatToman, toFaDigits } from "@core/formatting";
 import type { AccountListItem } from "../types/account.types";
 import {
   useAccountsQuery,
   useDeactivateAccountMutation,
+  useUpdateAccountMutation,
 } from "../hooks/useAccounts";
-import { accountKindLabel } from "../constants/account-kinds";
+import { useAccountTypeOptionsQuery } from "../hooks/useAccountTypes";
 import { phoneKindLabel } from "../constants/phone-kinds";
 import { useAccountQuery } from "../hooks/useAccount";
 import { AccountForm } from "./AccountForm";
 
 const PAGE_SIZE = 20;
 
+/** تب فهرست: فعال‌ها یا غیرفعال‌ها (فاز ۱۰ — کاهش شلوغی). */
+type Tab = "active" | "inactive";
+
 /**
- * لیست حساب‌های مشتری — PHASE_03 §۳.۱.
+ * لیست حساب‌های مشتری — PHASE_03 §۳.۱ + فاز ۱۰.
  *
- * شامل: جستجو، نمایش حساب‌های غیرفعال، صفحه‌بندی، ایجاد/ویرایش/
- * غیرفعال‌سازی. همه حالت‌های query (loading/error/empty) پوشش داده
- * شده‌اند (CD-09). دکمه‌ها بر اساس مجوز کلاینت پنهان می‌شوند —
- * سرور همچنان منبع حقیقت است (R-02).
+ * حساب‌های غیرفعال در تب جدا («غیرفعال‌ها») نمایش داده می‌شوند تا فهرست
+ * اصلی شلوغ نشود. فیلتر نوع از جدول داینامیک AccountType خوانده می‌شود.
+ * همه حالت‌های query (loading/error/empty) پوشش داده شده‌اند (CD-09).
  */
 export function AccountList() {
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
   const canCreate = permissions.has("customers.create");
   const canEdit = permissions.has("customers.edit");
+  const canSeeMoney = permissions.has("money.view");
 
+  const [tab, setTab] = useState<Tab>("active");
   const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");
   const [page, setPage] = useState(1);
-  const [includeInactive, setIncludeInactive] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<AccountListItem | null>(null);
   const toast = useToast();
 
-  const query = useAccountsQuery({ q, page, pageSize: PAGE_SIZE, includeInactive });
+  const types = useAccountTypeOptionsQuery(Boolean(me.data));
+  const query = useAccountsQuery({
+    q,
+    page,
+    pageSize: PAGE_SIZE,
+    includeInactive: true,
+    active: tab === "active",
+    ...(kind ? { kind } : {}),
+  });
   const deactivate = useDeactivateAccountMutation();
+  const update = useUpdateAccountMutation();
 
   const openCreate = (): void => {
     setEditing(null);
@@ -55,14 +69,24 @@ export function AccountList() {
     setDialogOpen(true);
   };
 
+  const fail = (err: unknown): void =>
+    toast.push(err instanceof ApiError ? err.message : "خطای غیرمنتظره.", "danger");
+
   const handleDeactivate = (item: AccountListItem): void => {
     deactivate.mutate(item.id, {
       onSuccess: () => toast.push(`حساب «${item.name || item.id}» غیرفعال شد.`, "success"),
-      onError: (err) => {
-        const message = err instanceof ApiError ? err.message : "خطای غیرمنتظره.";
-        toast.push(message, "danger");
-      },
+      onError: fail,
     });
+  };
+
+  const handleActivate = (item: AccountListItem): void => {
+    update.mutate(
+      { id: item.id, data: { active: true } },
+      {
+        onSuccess: () => toast.push(`حساب «${item.name || item.id}» فعال شد.`, "success"),
+        onError: fail,
+      },
+    );
   };
 
   const onSearch = (e: React.FormEvent): void => {
@@ -75,7 +99,11 @@ export function AccountList() {
 
   return (
     <>
-      <PageHeader icon="users" title="مشتریان" description="اطلاعات مشتریان و مخاطبان؛ شماره‌های تماس و مشخصات هر حساب را اینجا نگه دارید.">
+      <PageHeader
+        icon="users"
+        title="مشتریان"
+        description="اطلاعات مشتریان و مخاطبان؛ شماره‌های تماس و مشخصات هر حساب را اینجا نگه دارید."
+      >
         {canCreate ? (
           <Button onClick={openCreate} leadingIcon={<span aria-hidden="true">+</span>}>
             حساب جدید
@@ -84,6 +112,28 @@ export function AccountList() {
       </PageHeader>
 
       <Card>
+        <nav className="seg-tabs" role="tablist" aria-label="وضعیت حساب‌ها">
+          {(
+            [
+              ["active", "فعال‌ها"],
+              ["inactive", "غیرفعال‌ها"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => {
+                setTab(key);
+                setPage(1);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
         <form className="toolbar" onSubmit={onSearch} role="search">
           <div className="field toolbar-field">
             <label className="field-label" htmlFor="account-q">
@@ -95,24 +145,28 @@ export function AccountList() {
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="نام، شماره تلفن یا نشانی"
+              placeholder="نام، شماره تلفن، شهر یا نشانی"
             />
           </div>
-          <div className="field">
-            <label className="field-label" htmlFor="account-inactive">
-              نمایش حساب‌های غیرفعال
+          <div className="field toolbar-field">
+            <label className="field-label" htmlFor="account-kind-filter">
+              نوع حساب
             </label>
             <select
-              id="account-inactive"
+              id="account-kind-filter"
               className="select"
-              value={includeInactive ? "1" : "0"}
+              value={kind}
               onChange={(e) => {
-                setIncludeInactive(e.target.value === "1");
+                setKind(e.target.value);
                 setPage(1);
               }}
             >
-              <option value="0">خیر</option>
-              <option value="1">بله</option>
+              <option value="">همه انواع</option>
+              {(types.data?.items ?? []).map((t) => (
+                <option key={t.key} value={t.key}>
+                  {t.label}
+                </option>
+              ))}
             </select>
           </div>
           <Button type="submit" variant="ghost" isLoading={query.isFetching}>
@@ -132,13 +186,19 @@ export function AccountList() {
         />
       ) : query.data && query.data.items.length === 0 ? (
         <EmptyState
-          title="حسابی وجود ندارد"
+          title={tab === "active" ? "حسابی وجود ندارد" : "حساب غیرفعالی وجود ندارد"}
           description={
-            q.length > 0
-              ? "نتیجه‌ای برای جستجوی شما پیدا نشد. عبارت دیگری را امتحان کنید."
-              : "هنوز حساب مشتری ثبت نشده است."
+            q.length > 0 || kind.length > 0
+              ? "نتیجه‌ای برای فیلترهای شما پیدا نشد. عبارت دیگری را امتحان کنید."
+              : tab === "active"
+                ? "هنوز حساب مشتری ثبت نشده است."
+                : "همه حساب‌ها فعال هستند."
           }
-          action={canCreate ? <Button onClick={openCreate}>ایجاد اولین حساب</Button> : undefined}
+          action={
+            canCreate && tab === "active" ? (
+              <Button onClick={openCreate}>ایجاد اولین حساب</Button>
+            ) : undefined
+          }
         />
       ) : (
         <>
@@ -155,12 +215,17 @@ export function AccountList() {
               {
                 key: "name",
                 header: "نام",
-                render: (row) => <strong>{row.name || "— بدون نام —"}</strong>,
+                render: (row) => (
+                  <>
+                    <strong>{row.name || "— بدون نام —"}</strong>
+                    <small>{row.kindLabel}</small>
+                  </>
+                ),
               },
               {
-                key: "kind",
-                header: "نوع",
-                render: (row) => accountKindLabel(row.kind),
+                key: "city",
+                header: "شهر",
+                render: (row) => row.city || <span className="text-muted">—</span>,
               },
               {
                 key: "phones",
@@ -185,22 +250,42 @@ export function AccountList() {
                 render: (row) => toFaDigits(row.contactCount),
               },
               {
-                key: "leadCount",
-                header: "سرنخ‌ها",
-                render: (row) => toFaDigits(row.leadCount),
+                key: "orderCount",
+                header: "سفارش‌ها",
+                render: (row) => toFaDigits(row.orderCount),
               },
+              ...(canSeeMoney
+                ? [
+                    {
+                      key: "purchaseTotal" as const,
+                      header: "مجموع خرید",
+                      render: (row: AccountListItem) =>
+                        "purchaseTotal" in row ? (
+                          <span dir="ltr">{formatToman(row.purchaseTotal)} تومان</span>
+                        ) : null,
+                    },
+                    {
+                      key: "balance" as const,
+                      header: "مانده بدهی",
+                      render: (row: AccountListItem) =>
+                        "balance" in row && row.balance ? (
+                          <b className="text-warning" dir="ltr">
+                            {formatToman(row.balance)} تومان
+                          </b>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        ),
+                    },
+                  ]
+                : []),
               {
                 key: "active",
                 header: "وضعیت",
                 render: (row) =>
                   row.active ? (
-                    <span className="tag-chip" data-tone="success">
-                      فعال
-                    </span>
+                    <span className="tag-chip" data-tone="success">فعال</span>
                   ) : (
-                    <span className="tag-chip" data-tone="danger">
-                      غیرفعال
-                    </span>
+                    <span className="tag-chip" data-tone="danger">غیرفعال</span>
                   ),
               },
               {
@@ -221,6 +306,16 @@ export function AccountList() {
                         isLoading={deactivate.isPending}
                       >
                         غیرفعال‌سازی
+                      </Button>
+                    ) : null}
+                    {canEdit && !row.active ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleActivate(row)}
+                        isLoading={update.isPending}
+                      >
+                        فعال‌سازی
                       </Button>
                     ) : null}
                   </div>
@@ -256,12 +351,14 @@ export function AccountList() {
 
       {dialogOpen ? (
         editing === null ? (
-          <AccountForm open={dialogOpen} onClose={() => setDialogOpen(false)} account={null} />
-        ) : (
-          <AccountDetailDialog
-            id={editing.id}
+          <AccountForm
+            open={dialogOpen}
             onClose={() => setDialogOpen(false)}
+            account={null}
+            onCreated={() => setDialogOpen(false)}
           />
+        ) : (
+          <AccountDetailDialog id={editing.id} onClose={() => setDialogOpen(false)} />
         )
       ) : null}
     </>

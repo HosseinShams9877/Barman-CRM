@@ -15,7 +15,7 @@ import { Button, Card, DataTable } from "@components/ui";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatMoney, toFaDigits } from "@core/formatting";
+import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, parseJalali } from "@core/calendar";
 import { EXPENSE_KIND_LABELS, toDisplayKind } from "../constants";
 import type { TxnDirection } from "../constants";
@@ -159,7 +159,7 @@ export function TxnsView() {
                       header: "مبلغ",
                       render: (row: Row) =>
                         "amount" in row ? (
-                          <span dir="ltr">{formatMoney(row.amount)} ریال</span>
+                          <span dir="ltr">{formatToman(row.amount)} تومان</span>
                         ) : (
                           <span className="text-muted">—</span>
                         ),

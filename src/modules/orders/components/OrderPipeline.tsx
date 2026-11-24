@@ -55,6 +55,11 @@ const WHO_LABELS: Readonly<Record<string, string>> = {
  */
 export function OrderPipeline({ stage, stageKey, status, skipped }: OrderPipelineProps) {
   const current = ORDER_STAGES.find((s) => s.key === stageKey);
+  const doneCount = ORDER_STAGES.filter(
+    (s) => stepState(s.step, stage, status, skipped) === "done",
+  ).length;
+  const progressPct = status === "done" ? 100 : Math.round((doneCount / ORDER_STAGES.length) * 100);
+  const nextStage = status === "open" ? ORDER_STAGES.find((s) => s.step === stage + 1) : undefined;
 
   return (
     <div className="card flex flex-col gap-4">
@@ -72,6 +77,27 @@ export function OrderPipeline({ stage, stageKey, status, skipped }: OrderPipelin
           <span className="tag-chip" data-tone="warning">
             مراحل پرش‌شده: {skipped.map((s) => toFaDigits(s)).join("، ")}
           </span>
+        ) : null}
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-3">
+          <div
+            className="pipeline-progress grow"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPct}
+            aria-label="پیشرفت سفارش"
+          >
+            <i style={{ width: `${progressPct}%` }} />
+          </div>
+          <span className="field-hint">{toFaDigits(progressPct)}٪</span>
+        </div>
+        {status === "open" && nextStage ? (
+          <p className="field-hint">
+            مرحله بعدی: <b>{nextStage.label}</b> — {WHO_LABELS[nextStage.who]}
+          </p>
         ) : null}
       </div>
 

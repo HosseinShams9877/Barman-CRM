@@ -52,12 +52,24 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
 
   beforeAll(() => {
     if (existsSync(DB_FILE)) rmSync(DB_FILE, { force: true });
-    execSync("npx prisma db push --skip-generate --accept-data-loss", {
+    // محیط آزمون همواره SQLite است (CD-01) ولی schema پروژه روی
+    // postgresql تولید قرار دارد — یک نسخه موقت با provider sqlite
+    // برای ساخت پایگاه داده تست استفاده می‌شود.
+    const tempSchema = join(tmpdir(), `barman-schema-${Date.now()}.prisma`);
+    writeFileSync(
+      tempSchema,
+      readFileSync(join(process.cwd(), "prisma", "schema.prisma"), "utf8").replace(
+        /provider = "postgresql"/,
+        'provider = "sqlite"',
+      ),
+    );
+    execSync(`npx prisma db push --skip-generate --accept-data-loss --schema "${tempSchema}"`, {
       env: { ...process.env, DATABASE_URL: DB_URL },
       stdio: "pipe",
       cwd: process.cwd(),
       timeout: 180_000,
     });
+    rmSync(tempSchema, { force: true });
     prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
     holder.client = prisma;
     tempDir = mkdtempSync(join(tmpdir(), "barman-mig-"));

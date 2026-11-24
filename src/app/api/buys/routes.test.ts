@@ -307,8 +307,19 @@ describe("POST /api/buys/[id]/receive — inventory.moves + اتصال انبا�
     expect(res.status).toBe(409);
   });
 
-  it("production → ۴۰۳ (inventory.moves ندارد)", async () => {
+  it("production → ۲۰۰ (دریافت مواد اولیه — app/buy.js:13 MY_KIND=raw)", async () => {
     seedSession(["production"]);
+    vi.mocked(buyService.receiveBuy).mockResolvedValue({ ...BUY_DETAIL, status: "recv" } as never);
+    const res = await receivePOST(
+      new Request("http://x/api/buys/BY-101/receive", { method: "POST", body: JSON.stringify({ rev: 1 }) }),
+      { params: Promise.resolve({ id: "BY-101" }) },
+    );
+    expect(res.status).toBe(200);
+    expect(buyService.receiveBuy).toHaveBeenCalled();
+  });
+
+  it("sales → ۴۰۳ (inventory.moves ندارد)", async () => {
+    seedSession(["sales"]);
     const res = await receivePOST(
       new Request("http://x/api/buys/BY-101/receive", { method: "POST", body: JSON.stringify({ rev: 1 }) }),
       { params: Promise.resolve({ id: "BY-101" }) },

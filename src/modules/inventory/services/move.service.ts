@@ -18,7 +18,7 @@
 import { instantToJalaliIso } from "@core/calendar";
 import { prisma } from "@core/database/client";
 import { newMoveId } from "@core/database";
-import { badRequest, notFound } from "@core/errors";
+import { badRequest, forbidden, notFound } from "@core/errors";
 import type { Role } from "@core/permissions";
 import { MOVE_KIND_LABELS, WAREHOUSE_LABELS } from "../constants";
 import { signedQty, isSystemKind } from "../lib/kinds";
@@ -162,6 +162,12 @@ async function assertFreeQty(
  * حرکت‌های سیستمی توسط order/job services ساخته می‌شوند.
  */
 export async function createMove(input: CreateMoveInput, actor: Actor): Promise<MoveRow> {
+  // نقش production فقط در انبار مواد اولیه حرکت دستی ثبت می‌کند
+  // (app/prod.js:88 — فرم «خروج و مصرف مواد» فقط مواد خام را فهرست می‌کند).
+  const canFullMove = actor.roles.some((r) => r === "management" || r === "admin" || r === "depot");
+  if (actor.roles.includes("production") && !canFullMove && input.wh !== "raw") {
+    throw forbidden("ثبت دستی حرکت در انبار دپو برای نقش تولید مجاز نیست.");
+  }
   await assertItemExists(input.wh, input.itemId);
   if (input.kind === "out") {
     await assertFreeQty(input.wh, input.itemId, Math.abs(input.qty));

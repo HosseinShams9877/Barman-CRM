@@ -65,7 +65,8 @@ export const PAYMENT_TOLERANCE = 1;
 /** قلم سفارش — مشخصات کامل. */
 export const orderItemSchema = z.object({
   productId: z.string().trim().min(1).max(64),
-  qty: positiveIntSchema.max(1_000_000),
+  /** تعداد/مقدار — اعشاری مجاز بر اساس واحد محصول (فاز ۱۰). */
+  qty: z.number({ message: "تعداد الزامی است." }).positive({ message: "تعداد باید بزرگ‌تر از ۰ باشد." }).max(1_000_000),
   /** قیمت واحد به ریال — مثبت (order.js:147 ok2). */
   price: positiveIntSchema,
   /** درصد تخفیف قلم — ۰..۱۰۰ (PHASE_04 §۶). */
@@ -141,7 +142,10 @@ export const createOrderSchema = z
     validDays: positiveIntSchema.max(365).default(3),
     note: z.string().trim().max(4096).default(""),
     preset: z.string().trim().max(32).default(""),
+    planBuilder: planBuilderSchema.optional(),
     ownerId: z.string().trim().min(1).max(64).optional(),
+    /** پس از ایجاد، بلافاصله برای تأیید ارسال شود (فاز ۱۰). */
+    submit: z.boolean().default(false),
   })
   .superRefine((val, ctx) => {
     // درصد تخفیف صفر با مبلغ تخفیف متناقض است — یادآوری ملایم (نه رد).
@@ -181,6 +185,13 @@ export const listOrdersQuerySchema = paginationSchema.extend({
   bucket: z.enum(["pf", "cust", "make", "depot", "deliv", "mine"]).optional(),
   overdue: z.enum(["0", "1"]).optional().transform((v) => v === "1"),
   incomplete: z.enum(["0", "1"]).optional().transform((v) => v === "1"),
+  /**
+   * فیلتر «کارهای من» — کلید یکی از TASKS نقش کاربر (app/core.js:253-289:
+   * draft | send | wait | review | late | approve | pay | nochq | paccept |
+   * make | qc | daccept | prep | deliver). سفارش‌های منطبق با آن وظیفه
+   * فیلتر می‌شوند (مانند orders.html?task= در Demo).
+   */
+  task: z.string().trim().min(1).max(32).optional(),
   stage: orderStageParamSchema.optional(),
   status: orderStatusSchema.optional(),
   ownerId: z.string().trim().min(1).max(64).optional(),
@@ -239,6 +250,20 @@ const finalizeActionSchema = z.object({
   action: z.literal("finalize"),
   agreedHow: z.enum(AGREED_HOW.map((a) => a.key) as [string, ...string[]]),
   agreedNote: z.string().trim().max(2048).default(""),
+  /**
+   * جزئیات چک‌های برنامه پرداخت (فاز ۱۰) — به ترتیب ردیف‌های چک.
+   * خالی/غایب یعنی چک ناقص (Q-06) که بعداً در پرونده تکمیل می‌شود.
+   */
+  cheques: z
+    .array(
+      z.object({
+        due: jalaliDateSchema.optional(),
+        sayad: z.string().trim().max(16).optional(),
+        bank: z.string().trim().max(64).optional(),
+      }),
+    )
+    .max(12)
+    .optional(),
 });
 
 /** پذیرش تولید — ۶→۷ با تاریخ شروع/پایان (order.js:719). */

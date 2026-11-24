@@ -174,9 +174,14 @@ export const PERMISSION_MATRIX: PermissionMatrix = {
   ],
   production: [
     "orders.view",
+    // پذیرش/تولید/کنترل کیفیت — app/core.js:182-189 (can: who === role)
+    "orders.status.change",
     "production.view",
     "production.edit",
     "inventory.view",
+    // ثبت دستی حرکت مواد اولیه — app/prod.js:88 (تب «خروج و مصرف مواد»).
+    // سرویس حرکت‌ها این نقش را به انبار raw محدود می‌کند.
+    "inventory.moves",
     // دید خرید/مالی بدون مبلغ (R-32 / PHASE_06 دروازه خروج ۶)
     "purchasing.view",
     "finance.view",
@@ -190,6 +195,8 @@ export const PERMISSION_MATRIX: PermissionMatrix = {
   ],
   depot: [
     "orders.view",
+    // قبول/آماده‌سازی/تحویل — app/core.js:182-189
+    "orders.status.change",
     "inventory.view",
     "inventory.moves",
     "purchasing.view",

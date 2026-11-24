@@ -1,13 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { Button, DataTable, Dialog, Input } from "@components/ui";
+import { Button, DataTable, Dialog, Input, MoneyInput } from "@components/ui";
 import { Icon } from "@components/ui/Icon";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { EmptyState } from "@components/shared";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
-import { formatMoney, parseFaNumber, toFaDigits } from "@core/formatting";
+import {
+  formatToman,
+  formatTomanInput,
+  parseFaNumber,
+  parseTomanInputToRial,
+  toFaDigits,
+} from "@core/formatting";
 import type { ProductAdminRow } from "../services/catalog.service";
 import {
   useAdminProductsQuery,
@@ -54,7 +60,7 @@ function toForm(p: ProductAdminRow): FormState {
     line: (p.line === "agency" ? "agency" : "prod") as "prod" | "agency",
     category: p.category,
     unit: p.unit,
-    price: toFaDigits(String(p.price ?? 0)),
+    price: formatTomanInput(p.price ?? 0),
     colors: p.colors.join("، "),
     days: toFaDigits(String(p.days)),
     active: p.active,
@@ -102,7 +108,7 @@ export function ProductCatalog({ canEdit }: Props) {
       line: form.line,
       category: form.category.trim(),
       unit: form.unit as (typeof PRODUCT_UNITS)[number],
-      price: parseFaNumber(form.price),
+      price: parseTomanInputToRial(form.price),
       colors: form.colors,
       days: parseFaNumber(form.days) || 2,
       active: form.active,
@@ -209,13 +215,13 @@ export function ProductCatalog({ canEdit }: Props) {
             ))}
           </select>
         </div>
-        <Input
-          label="قیمت فروش هر واحد (ریال)"
+        <MoneyInput
+          label="قیمت فروش هر واحد (تومان)"
           name="price"
-          inputMode="numeric"
           value={form.price}
-          onChange={(e) => setForm((s) => ({ ...s, price: e.target.value }))}
+          onChange={(price) => setForm((s) => ({ ...s, price }))}
           error={errors["price"]}
+          hint="مبلغ به تومان — با جداکننده هزارگان"
           required
         />
         <Input
@@ -330,7 +336,7 @@ export function ProductCatalog({ canEdit }: Props) {
           {
             key: "price",
             header: "قیمت فروش",
-            render: (p) => (p.price !== undefined ? <b>{formatMoney(p.price)}</b> : "—"),
+            render: (p) => (p.price !== undefined ? <b>{formatToman(p.price)}</b> : "—"),
           },
           {
             key: "colors",
@@ -343,7 +349,7 @@ export function ProductCatalog({ canEdit }: Props) {
             render: (p) =>
               p.line === "prod"
                 ? p.bom.length > 0 && p.bomCost !== undefined
-                  ? formatMoney(p.bomCost)
+                  ? formatToman(p.bomCost)
                   : "فرمول ندارد"
                 : "—",
           },

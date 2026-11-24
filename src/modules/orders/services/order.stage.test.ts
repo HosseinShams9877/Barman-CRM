@@ -38,6 +38,12 @@ vi.mock("@core/database/client", () => {
   const chequeUpdate = vi.fn();
   const handoffCreate = vi.fn();
   const moveCreate = vi.fn();
+  // رزرو — Q-04 (فاز ۹)
+  const reservationFindMany = vi.fn(async () => [{ orderId: "PF-1201", productId: "P1", qty: 10 }]);
+  const reservationGroupBy = vi.fn(async () => []);
+  const reservationDeleteMany = vi.fn();
+  const reservationUpsert = vi.fn();
+  const reservationCreate = vi.fn();
   const tx = {
     order: { create: orderCreate, update: orderUpdate },
     orderStageLog: { create: stageLogCreate },
@@ -45,6 +51,7 @@ vi.mock("@core/database/client", () => {
     orderCheque: { create: chequeCreate, update: chequeUpdate },
     orderHandoff: { create: handoffCreate },
     move: { create: moveCreate },
+    reservation: { deleteMany: reservationDeleteMany, upsert: reservationUpsert, create: reservationCreate, findUnique: vi.fn() },
   };
   return {
     prisma: {
@@ -58,8 +65,17 @@ vi.mock("@core/database/client", () => {
       product: { findMany: vi.fn(), count: vi.fn() },
       bomItem: { findMany: vi.fn() },
       material: { findMany: vi.fn() },
-      move: { findFirst: vi.fn() },
+      move: { findFirst: vi.fn(), groupBy: vi.fn(async () => []) },
       orderHandoff: { findUnique: vi.fn() },
+      // رزرو — Q-04 (فاز ۹)
+      reservation: {
+        findMany: reservationFindMany,
+        groupBy: reservationGroupBy,
+        findUnique: vi.fn(),
+        deleteMany: reservationDeleteMany,
+        upsert: reservationUpsert,
+        create: reservationCreate,
+      },
       setting: { findUnique: vi.fn(), upsert: vi.fn() },
       role: { upsert: vi.fn() },
       user: { findMany: vi.fn(), upsert: vi.fn() },

@@ -36,6 +36,7 @@ export {
   SAYAD_LENGTH,
   SEND_VIA_LABELS,
   SEND_VIAS,
+  BANKS,
 } from "./orderMeta";
 export type {
   AgreedHowKey,

@@ -35,13 +35,13 @@ const { apiFetch } = await import("@core/api");
 const mockedUseMeQuery = vi.mocked(useMeQuery);
 
 const SUPPLIERS = [
-  { id: "sup-1", name: "تأمین‌کننده آریا", phone: null, note: null },
-  { id: "sup-2", name: "پخش نگین", phone: null, note: null },
+  { id: "sup-1", name: "تأمین‌کننده آریا", kind: "raw", phone: null, note: null },
+  { id: "sup-2", name: "پخش نگین", kind: "raw", phone: null, note: null },
 ];
 const MATERIALS = {
   items: [
-    { id: "mat-1", name: "پودر کاکائو", code: "RAW-001", unit: "kg", stockQty: 10 },
-    { id: "mat-2", name: "شیر خشک", code: "RAW-002", unit: "kg", stockQty: 5 },
+    { id: "mat-1", name: "پودر کاکائو", code: "RAW-001", unit: "kg", price: 90000, stockQty: 10 },
+    { id: "mat-2", name: "شیر خشک", code: "RAW-002", unit: "kg", price: 12000, stockQty: 5 },
   ],
 };
 
@@ -112,14 +112,12 @@ function renderDialog(
   return onClose;
 }
 
-/** پر کردن قلم اول: ماده، مقدار و قیمت. */
+/** پر کردن قلم اول: ماده و مقدار — قیمت خودکار از کاتالوگ (فاز ۱۰). */
 function fillFirstItem(): void {
   const selects = screen.getAllByLabelText("ماده خام");
   fireEvent.change(selects[0]!, { target: { value: "mat-1" } });
   const qty = screen.getAllByLabelText("مقدار");
   fireEvent.change(qty[0]!, { target: { value: "5" } });
-  const price = screen.getAllByLabelText("قیمت واحد به ریال");
-  fireEvent.change(price[0]!, { target: { value: "90000" } });
 }
 
 /** ارسال فرم — دکمه submit بیرون از form در نوار ابزار است. */
@@ -157,13 +155,16 @@ describe("BuyFormDialog", () => {
     await screen.findByText("تأمین‌کننده آریا");
     fireEvent.change(screen.getByLabelText("تأمین‌کننده"), { target: { value: "sup-1" } });
     fillFirstItem();
+    // قیمت خودکار از کاتالوگ (۹۰٬۰۰۰ ریال) به تومان با کاما نمایش داده می‌شود.
+    expect(screen.getByLabelText("قیمت خودکار از آخرین خرید")).toHaveValue("9,000");
     fireEvent.change(screen.getByLabelText("یادداشت"), { target: { value: "خرید هفته" } });
     submitForm();
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(lastPost().json).toMatchObject({
       supplierId: "sup-1",
-      items: [{ materialId: "mat-1", qty: 5, price: 90000 }],
+      // قیمت مواد اولیه در payload نیست؛ سرور از آخرین خرید پر می‌کند.
+      items: [{ materialId: "mat-1", qty: 5 }],
       note: "خرید هفته",
     });
   });
@@ -186,13 +187,13 @@ describe("BuyFormDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "افزودن قلم" }));
     submitForm();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(lastPost().json).toMatchObject({ items: [{ materialId: "mat-1", qty: 5, price: 90000 }] });
+    expect(lastPost().json).toMatchObject({ items: [{ materialId: "mat-1", qty: 5 }] });
   });
 
   it("فیلد قیمت برای نقش noMoney پنهان می‌شود اما مقدار قابل ورود است (R-32)", async () => {
     renderDialog(["purchasing.edit"]);
     await screen.findByText("تأمین‌کننده آریا");
-    expect(screen.queryAllByLabelText("قیمت واحد به ریال")).toHaveLength(0);
+    expect(screen.queryAllByLabelText("قیمت خودکار از آخرین خرید")).toHaveLength(0);
     expect(screen.getAllByLabelText("مقدار")).toHaveLength(1);
     // مبلغ کل هم نمایش داده نمی‌شود
     expect(screen.queryByText(/مبلغ کل/)).not.toBeInTheDocument();
@@ -230,7 +231,7 @@ describe("BuyFormDialog", () => {
     expect(patch, "PATCH /api/buys/BY-1001 فراخوانی نشد").toBeDefined();
     expect(patch![1].json).toMatchObject({
       rev: 3,
-      items: [{ materialId: "mat-1", qty: 2, price: 90000 }],
+      items: [{ materialId: "mat-1", qty: 2 }],
     });
   });
 

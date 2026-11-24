@@ -395,6 +395,23 @@ svg.icon-xs {
   background: var(--color-sidebar-link-hover);
   color: var(--color-on-primary);
 }
+.side-task { padding-inline-start: 26px; }
+
+.side-badge {
+  margin-inline-start: auto;
+  min-width: 22px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--color-on-primary);
+  background: var(--color-primary);
+}
+.side-badge[data-tone="active"] { background: var(--color-primary); }
+.side-badge[data-tone="info"] { background: var(--color-sidebar-cap); opacity: 0.85; }
+.side-badge[data-tone="empty"] { background: transparent; color: var(--color-sidebar-cap); border: 1px solid var(--color-sidebar-border); }
+
 
 .side-link[aria-current="page"] {
   background: var(--color-sidebar-active);
@@ -703,3 +720,74 @@ svg.icon-xs {
 @media (max-width: 767px) { .kb-mobile-move { display: block; } }
 @media (max-width: 1100px) { .hm-grid { grid-template-columns: 1fr; } .hm-ph, .pv-board { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 640px) { .hm-ph, .pv-board { grid-template-columns: 1fr; } .hm-nb, .pv-hi { flex-wrap: wrap; } .hm-go { width: 100%; justify-content: center; } .panel-stats { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+
+/* --- فرم پیش‌فاکتور تب‌بندی‌شده (فاز ۱۰) ---------------------------------- */
+
+.os-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.os-qty small {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.pf-presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.pf-pc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: start;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.pf-pc:hover {
+  border-color: var(--color-primary);
+}
+.pf-pc[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary) inset;
+}
+.pf-k {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+/* نوار پیشرفت خط لوله سفارش (فاز ۱۰) */
+.pipeline-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  overflow: hidden;
+  min-width: 120px;
+}
+.pipeline-progress > i {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+  transition: width 0.3s ease;
+}
