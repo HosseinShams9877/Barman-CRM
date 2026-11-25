@@ -17,6 +17,7 @@ export {
   useUpdateBuyMutation,
   useApproveBuyMutation,
   useFinanceBuyMutation,
+  useReturnBuyMutation,
   useReceiveBuyMutation,
   usePayBuyChequeMutation,
 } from "./hooks/useBuyMutations";
@@ -30,6 +31,7 @@ export {
   buyTransitionSchema,
   approveBuySchema,
   financeBuySchema,
+  returnBuySchema,
   receiveBuySchema,
   buyItemSchema,
 } from "./schemas/buy.schema";
@@ -39,6 +41,7 @@ export type {
   BuyListQuery,
   ApproveBuyInput,
   FinanceBuyInput,
+  ReturnBuyInput,
   ReceiveBuyInput,
 } from "./schemas/buy.schema";
 export {
@@ -54,6 +57,7 @@ export {
   updateBuy,
   approveBuy,
   financeBuy,
+  returnBuyToManagement,
   receiveBuy,
   payBuyCheque,
   calcBuyTotal,

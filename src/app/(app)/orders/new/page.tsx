@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { OrderFormDialog } from "@modules/orders";
 
 /**
@@ -11,9 +11,15 @@ import { OrderFormDialog } from "@modules/orders";
  */
 export default function NewOrderPage() {
   const router = useRouter();
+  const search = useSearchParams();
   return (
     <div className="container-app py-8">
-      <OrderFormDialog open onClose={() => router.push("/orders")} />
+      <OrderFormDialog
+        open
+        onClose={() => router.push("/orders")}
+        leadId={search.get("lead")}
+        accountId={search.get("account")}
+      />
     </div>
   );
 }

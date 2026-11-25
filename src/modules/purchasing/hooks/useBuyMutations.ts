@@ -18,6 +18,7 @@ import type {
   CreateBuyInput,
   FinanceBuyInput,
   ReceiveBuyInput,
+  ReturnBuyInput,
   UpdateBuyInput,
 } from "../schemas/buy.schema";
 import { invalidateBuys } from "../queries/invalidations";
@@ -60,6 +61,16 @@ export function useFinanceBuyMutation() {
   return useMutation<BuyResponse, ApiError, { id: string; data: FinanceBuyInput }>({
     mutationFn: ({ id, data }) =>
       apiFetch<BuyResponse>(`/api/buys/${id}/finance`, { method: "POST", json: data }),
+    onSuccess: (buy) => invalidateBuys(queryClient, buy.id, { finance: true }),
+  });
+}
+
+/** POST /api/buys/[id]/return — بازگرداندن خرید از مالی به مدیریت. */
+export function useReturnBuyMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<BuyResponse, ApiError, { id: string; data: ReturnBuyInput }>({
+    mutationFn: ({ id, data }) =>
+      apiFetch<BuyResponse>(`/api/buys/${id}/return`, { method: "POST", json: data }),
     onSuccess: (buy) => invalidateBuys(queryClient, buy.id, { finance: true }),
   });
 }

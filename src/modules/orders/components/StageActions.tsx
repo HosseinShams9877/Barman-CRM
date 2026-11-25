@@ -22,7 +22,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Card, Input } from "@components/ui";
+import { Button, Input } from "@components/ui";
 import { JalaliDateInput } from "@components/shared";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { faErrorMap } from "@core/validation";
@@ -64,23 +64,23 @@ export function StageActions({ order }: StageActionsProps) {
 
   if (order.status === "done") {
     return (
-      <Card>
+      <section className="card os-sec">
         <p className="text-muted">این سفارش تسویه و بسته شده است؛ اقدامی ممکن نیست.</p>
-      </Card>
+      </section>
     );
   }
   if (order.status === "cancelled") {
     return (
-      <Card>
+      <section className="card os-sec">
         <p className="text-muted">این سفارش لغو شده است؛ اقدامی ممکن نیست.</p>
-      </Card>
+      </section>
     );
   }
   if (!canChange) {
     return (
-      <Card>
+      <section className="card os-sec">
         <p className="text-muted">شما مجوز تغییر مرحله‌ی این سفارش را ندارید.</p>
-      </Card>
+      </section>
     );
   }
 
@@ -201,7 +201,7 @@ function PanelShell({
   children: React.ReactNode;
 }) {
   return (
-    <Card>
+    <section className="card os-sec is-act">
       <div className="flex flex-col gap-3">
         <div>
           <h2 className="h3">{title}</h2>
@@ -214,7 +214,7 @@ function PanelShell({
         ) : null}
         {children}
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -345,7 +345,7 @@ function ReviewBar({ order }: PanelProps) {
   };
 
   return (
-    <Card>
+    <section className="card os-sec is-act">
       <div className="flex flex-col gap-3">
         <div>
           <h2 className="h3">
@@ -419,7 +419,7 @@ function ReviewBar({ order }: PanelProps) {
           </Button>
         </div>
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -491,11 +491,11 @@ function FinalizePanel({ order }: PanelProps) {
   const [fields, setFields] = useState<Record<string, string>>({});
   const plan = planOf(order);
   const chequeRows = plan?.rows.filter((r) => r.kind === "cheque") ?? [];
-  const [cheques, setCheques] = useState<{ sayad: string; bank: string; due: string }[]>([]);
+  const [cheques, setCheques] = useState<{ sayad: string; bank: string; due: string; owner: string }[]>([]);
   const cashTotal = plan?.rows.filter((r) => r.kind === "cash").reduce((a, r) => a + r.amount, 0) ?? 0;
 
-  const chequeAt = (i: number) => cheques[i] ?? { sayad: "", bank: "", due: "" };
-  const setCheque = (i: number, patch: Partial<{ sayad: string; bank: string; due: string }>): void => {
+  const chequeAt = (i: number) => cheques[i] ?? { sayad: "", bank: "", due: "", owner: "" };
+  const setCheque = (i: number, patch: Partial<{ sayad: string; bank: string; due: string; owner: string }>): void => {
     setCheques((prev) => {
       const next = [...prev];
       next[i] = { ...chequeAt(i), ...patch };
@@ -522,6 +522,7 @@ function FinalizePanel({ order }: PanelProps) {
                 ...(c.due.trim() ? { due: c.due.trim() } : {}),
                 ...(c.sayad.trim() ? { sayad: toEnDigits(c.sayad.trim()) } : {}),
                 ...(c.bank.trim() ? { bank: c.bank.trim() } : {}),
+                ...(c.owner.trim() ? { owner: c.owner.trim() } : {}),
               };
             }),
           }
@@ -580,6 +581,13 @@ function FinalizePanel({ order }: PanelProps) {
                       dir="ltr"
                       value={chequeAt(i).due}
                       onChange={(e) => setCheque(i, { due: e.target.value })}
+                      disabled={pending}
+                    />
+                    <Input
+                      id={`fin-chq-owner-${i}`}
+                      label="دارنده چک"
+                      value={chequeAt(i).owner}
+                      onChange={(e) => setCheque(i, { owner: e.target.value })}
                       disabled={pending}
                     />
                   </div>

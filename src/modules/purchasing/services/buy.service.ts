@@ -37,6 +37,7 @@ import type {
   CreateBuyInput,
   FinanceBuyInput,
   ReceiveBuyInput,
+  ReturnBuyInput,
   UpdateBuyInput,
 } from "../schemas/buy.schema";
 import type {
@@ -73,8 +74,30 @@ export function calcBuyTotal(items: { qty: number; price: number }[]): number {
  * مبلغ پرداخت‌شده — جمع چک‌های با وضعیت `paid` (fin-core.js:23 با تفسیر
  * دروازه خروج ۴ PHASE_06).
  */
-function paidOf(cheques: { status: string; amount: number }[]): number {
-  return cheques.filter((c) => c.status === "paid").reduce((a, c) => a + c.amount, 0);
+function paidOf(
+  cheques: { status: string; amount: number }[],
+  payments: { amount: number; void: boolean }[] = [],
+): number {
+  const chequePaid = cheques.filter((c) => c.status === "paid").reduce((a, c) => a + c.amount, 0);
+  const directPaid = payments.filter((p) => !p.void).reduce((a, p) => a + p.amount, 0);
+  return chequePaid + directPaid;
+}
+
+function sideCostsOf(value: Prisma.JsonValue): { title: string; amount: number }[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    if (
+      typeof entry === "object" && entry !== null && !Array.isArray(entry) &&
+      typeof entry.title === "string" && typeof entry.amount === "number" && entry.amount > 0
+    ) {
+      return [{ title: entry.title, amount: entry.amount }];
+    }
+    return [];
+  });
+}
+
+function sumSideCosts(costs: { amount: number }[]): number {
+  return costs.reduce((sum, cost) => sum + cost.amount, 0);
 }
 
 /**
@@ -98,6 +121,10 @@ const BUY_INCLUDE = {
       product: { select: { name: true, code: true, unit: true } },
     },
   },
+  payments: {
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }] as const,
+    include: { by: { select: { name: true } } },
+  },
   cheques: { orderBy: [{ due: "asc" }, { id: "asc" }] as const },
   statusLog: {
     orderBy: [{ at: "desc" }] as const,
@@ -109,7 +136,10 @@ type BuyRow = Prisma.BuyGetPayload<{ include: typeof BUY_INCLUDE }>;
 
 /** تبدیل رکورد Prisma به ردیف لیست (نسخه کامل). */
 function toListItem(row: BuyRow): BuyListItem {
-  const paid = paidOf(row.cheques);
+  const payments = row.payments ?? [];
+  const paid = paidOf(row.cheques, payments);
+  const itemsTotal = calcBuyTotal(row.items);
+  const sideCostsTotal = sumSideCosts(sideCostsOf(row.sideCosts ?? []));
   return {
     id: row.id,
     status: row.status as BuyStatus,
@@ -118,16 +148,21 @@ function toListItem(row: BuyRow): BuyListItem {
     kind: row.kind as BuyKind,
     itemCount: row.items.length,
     chequeCount: row.cheques.length,
+    paymentCount: payments.filter((payment) => !payment.void).length,
     createdByName: row.creator?.name ?? null,
     createdAt: isoFromUtc(Number(row.createdAt)),
     rev: row.rev,
-    calc: { total: row.total, paid, due: calcDue(row.status as BuyStatus, row.total, paid) },
+    calc: { total: row.total, itemsTotal, sideCostsTotal, paid, due: calcDue(row.status as BuyStatus, row.total, paid) },
   };
 }
 
 /** تبدیل رکورد Prisma به جزئیات (نسخه کامل). */
 function toDetail(row: BuyRow): BuyDetail {
-  const paid = paidOf(row.cheques);
+  const payments = row.payments ?? [];
+  const paid = paidOf(row.cheques, payments);
+  const sideCosts = sideCostsOf(row.sideCosts ?? []);
+  const itemsTotal = calcBuyTotal(row.items);
+  const sideCostsTotal = sumSideCosts(sideCosts);
   return {
     ...toListItem(row),
     note: row.note,
@@ -143,6 +178,19 @@ function toDetail(row: BuyRow): BuyDetail {
       unit: (it.material ?? it.product)?.unit ?? "",
       qty: it.qty,
       price: it.price,
+    })),
+    sideCosts,
+    payments: payments.map((payment) => ({
+      id: payment.id,
+      kind: payment.kind as "cash" | "transfer",
+      amount: payment.amount,
+      date: payment.date,
+      bank: payment.bank,
+      reference: payment.reference,
+      note: payment.note,
+      void: payment.void,
+      byName: payment.by?.name ?? null,
+      createdAt: Number(payment.createdAt),
     })),
     cheques: row.cheques.map((c) => ({
       id: c.id,
@@ -160,7 +208,7 @@ function toDetail(row: BuyRow): BuyDetail {
       byName: l.by?.name ?? null,
       note: l.note,
     })),
-    calc: { total: row.total, paid, due: calcDue(row.status as BuyStatus, row.total, paid) },
+    calc: { total: row.total, itemsTotal, sideCostsTotal, paid, due: calcDue(row.status as BuyStatus, row.total, paid) },
   };
 }
 
@@ -172,13 +220,21 @@ function stripListItem(item: BuyListItem): BuyListItemNoMoney {
 }
 
 function stripDetail(detail: BuyDetail): BuyDetailNoMoney {
-  const { calc, items, cheques, ...rest } = detail;
+  const { calc, items, sideCosts, payments, cheques, ...rest } = detail;
   void calc;
   return {
     ...rest,
     items: items.map(({ price, ...it }) => {
       void price;
       return it;
+    }),
+    sideCosts: sideCosts.map(({ amount, ...cost }) => {
+      void amount;
+      return cost;
+    }),
+    payments: payments.map(({ amount, ...payment }) => {
+      void amount;
+      return payment;
     }),
     cheques: cheques.map(({ amount, ...c }) => {
       void amount;
@@ -299,18 +355,14 @@ async function priceItems(kind: BuyKind, items: BuyItemInput[]): Promise<PricedI
     });
   }
 
-  const ids = items.map((it) => it.materialId).filter((x): x is string => typeof x === "string");
-  const [prices, materials] = await Promise.all([
-    resolveLatestMaterialPrices(ids),
-    prisma.material.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
-  ]);
-  const nameById = new Map(materials.map((m) => [m.id, m.name]));
+  const ids = items.map((it) => it.materialId).filter((id): id is string => Boolean(id));
+  const fallbackPrices = await resolveLatestMaterialPrices(ids);
   return items.map((it) => {
     const materialId = it.materialId ?? null;
-    const price = materialId ? (prices.get(materialId) ?? 0) : 0;
+    const price = it.price ?? (materialId ? (fallbackPrices.get(materialId) ?? 0) : 0);
     if (!(price > 0)) {
       throw badRequest(
-        `قیمت خرید «${materialId ? (nameById.get(materialId) ?? materialId) : ""}» ثبت نشده است؛ ابتدا از کاتالوگ مواد قیمت را وارد کنید.`,
+        `قیمت خرید «${materialId ?? ""}» ثبت نشده است.`,
       );
     }
     return { materialId, productId: null, qty: it.qty, price };
@@ -321,11 +373,16 @@ async function priceItems(kind: BuyKind, items: BuyItemInput[]): Promise<PricedI
 async function syncMaterialPrices(
   db: { material: { update: (args: { where: { id: string }; data: { price: number; updatedAt: number } }) => Promise<unknown> } },
   items: PricedItem[],
+  sideCostsTotal: number,
   now: number,
 ): Promise<void> {
+  const itemsTotal = calcBuyTotal(items);
   for (const it of items) {
     if (!it.materialId) continue;
-    await db.material.update({ where: { id: it.materialId }, data: { price: it.price, updatedAt: now } });
+    const lineTotal = Math.round(it.qty * it.price);
+    const allocated = itemsTotal > 0 ? (sideCostsTotal * lineTotal) / itemsTotal : 0;
+    const landedUnitPrice = Math.round(it.price + allocated / it.qty);
+    await db.material.update({ where: { id: it.materialId }, data: { price: landedUnitPrice, updatedAt: now } });
   }
 }
 
@@ -378,7 +435,9 @@ export async function createBuy(
   const existing = await prisma.buy.findMany({ select: { id: true } });
   const id = nextPrefixedId("BY", existing.map((b) => b.id));
   const now = Date.now();
-  const total = calcBuyTotal(priced);
+  const sideCosts = input.sideCosts ?? [];
+  const sideCostsTotal = sumSideCosts(sideCosts);
+  const total = calcBuyTotal(priced) + sideCostsTotal;
 
   await prisma.$transaction(async (tx) => {
     await tx.buy.create({
@@ -388,6 +447,7 @@ export async function createBuy(
         kind,
         status: "req",
         total,
+        sideCosts: sideCosts as Prisma.InputJsonValue,
         note: input.note ?? null,
         createdBy: actor.userId,
         createdAt: now,
@@ -413,7 +473,7 @@ export async function createBuy(
         note: "ثبت درخواست خرید",
       },
     });
-    await syncMaterialPrices(tx as never, priced, now);
+    await syncMaterialPrices(tx as never, priced, sideCostsTotal, now);
   });
 
   return getBuy(id, false);
@@ -452,6 +512,7 @@ export async function updateBuy(
       input.supplierId === null ? { disconnect: true } : { connect: { id: input.supplierId } };
   }
   if (input.note !== undefined) data.note = input.note;
+  if (input.sideCosts !== undefined) data.sideCosts = input.sideCosts as Prisma.InputJsonValue;
 
   let pendingMaterialPrices: PricedItem[] | null = null;
   if (input.items !== undefined) {
@@ -482,7 +543,8 @@ export async function updateBuy(
     if (input.kind !== undefined) data.kind = input.kind;
     // قیمت مواد اولیه خودکار از آخرین خرید (فاز ۱۰).
     const priced = await priceItems(kind, input.items);
-    data.total = calcBuyTotal(priced);
+    const costs = input.sideCosts ?? sideCostsOf(row.sideCosts);
+    data.total = calcBuyTotal(priced) + sumSideCosts(costs);
     data.items = {
       deleteMany: {},
       create: priced.map((it) => ({
@@ -496,10 +558,26 @@ export async function updateBuy(
   } else if (input.kind !== undefined) {
     data.kind = input.kind;
   }
+  if (input.items === undefined && input.sideCosts !== undefined) {
+    data.total = calcBuyTotal(row.items) + sumSideCosts(input.sideCosts);
+  }
 
   await prisma.buy.update({ where: { id }, data });
   if (pendingMaterialPrices) {
-    await syncMaterialPrices(prisma as never, pendingMaterialPrices, Date.now());
+    const costs = input.sideCosts ?? sideCostsOf(row.sideCosts);
+    await syncMaterialPrices(prisma as never, pendingMaterialPrices, sumSideCosts(costs), Date.now());
+  } else if (input.sideCosts !== undefined && row.kind === "raw") {
+    await syncMaterialPrices(
+      prisma as never,
+      row.items.map((item) => ({
+        materialId: item.materialId,
+        productId: item.productId,
+        qty: item.qty,
+        price: item.price,
+      })),
+      sumSideCosts(input.sideCosts),
+      Date.now(),
+    );
   }
   return getBuy(id, hideMoney);
 }
@@ -577,13 +655,30 @@ export async function financeBuy(
   assertRev(row, input.rev);
 
   const cheques = input.cheques ?? [];
+  const payments = input.payments ?? [];
   const chequeSum = cheques.reduce((a, c) => a + c.amount, 0);
-  if (chequeSum > row.total) {
-    throw badRequest("جمع مبالغ چک‌ها نمی‌تواند بیشتر از مبلغ کل خرید باشد.");
+  const paymentSum = payments.reduce((a, payment) => a + payment.amount, 0);
+  if (chequeSum + paymentSum > row.total) {
+    throw badRequest("جمع پرداخت‌های نقدی، حواله و چک‌ها نمی‌تواند بیشتر از مبلغ کل خرید باشد.");
   }
 
   const now = Date.now();
   await prisma.$transaction(async (tx) => {
+    if (payments.length > 0) {
+      await tx.buyPayment.createMany({
+        data: payments.map((payment) => ({
+          buyId: id,
+          kind: payment.kind,
+          amount: payment.amount,
+          date: payment.date,
+          bank: payment.bank,
+          reference: payment.reference,
+          note: payment.note,
+          byUserId: actor.userId,
+          createdAt: now,
+        })),
+      });
+    }
     if (cheques.length > 0) {
       await tx.buyCheque.createMany({
         data: cheques.map((c) => ({
@@ -607,14 +702,43 @@ export async function financeBuy(
         toStatus: "fin",
         at: now,
         byUserId: actor.userId,
-        note:
-          cheques.length > 0
-            ? `تأیید مالی با ${cheques.length} چک صادره`
-            : "تأیید مالی (بدون چک)",
+        note: `تأیید مالی با ${payments.length} پرداخت مستقیم و ${cheques.length} چک صادره`,
       },
     });
   });
 
+  return getBuy(id, hideMoney);
+}
+
+/** POST /api/buys/[id]/return — بازگرداندن خرید تأییدشده به مدیریت برای اصلاح. */
+export async function returnBuyToManagement(
+  id: string,
+  input: ReturnBuyInput,
+  actor: BuyActor,
+  hideMoney: boolean,
+): Promise<BuyDetail | BuyDetailNoMoney> {
+  const row = await loadBuyOr404(id);
+  if (row.status !== "ok") {
+    throw badRequest("فقط خرید تأییدشده و پرداخت‌نشده قابل برگشت به مدیریت است.");
+  }
+  assertRev(row, input.rev);
+  const now = Date.now();
+  await prisma.$transaction(async (tx) => {
+    await tx.buy.update({
+      where: { id },
+      data: { status: "req", updatedAt: now, rev: row.rev + 1 },
+    });
+    await tx.buyStatusLog.create({
+      data: {
+        buyId: id,
+        fromStatus: "ok",
+        toStatus: "req",
+        at: now,
+        byUserId: actor.userId,
+        note: `برگشت از مالی به مدیریت: ${input.reason}`,
+      },
+    });
+  });
   return getBuy(id, hideMoney);
 }
 

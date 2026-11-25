@@ -149,6 +149,37 @@ describe("Sidebar — رفع باگ ناوبری (هر آیتم <a> با href د
     expect(screen.queryByText("کاربران و دسترسی‌ها")).not.toBeInTheDocument();
   });
 
+  it("salesManager: منوی «فروش» دقیقاً مطابق Demo — بدون «پیش‌فاکتورها»", () => {
+    setUser({
+      id: "u4",
+      name: "مدیر فروش",
+      title: null,
+      roles: ["salesManager"],
+      permissions: [
+        "leads.view",
+        "customers.view",
+        "orders.view",
+        "orders.create",
+        "inventory.view",
+        "catalog.products.read",
+        "reports.view",
+      ],
+      noMoney: false,
+    });
+    renderSidebar();
+
+    const linkOf = (label: string): HTMLAnchorElement =>
+      screen.getByText(label).closest("a") as HTMLAnchorElement;
+
+    // Demo core.js:459-463: پیش‌فاکتور جدید، مسیر سفارش‌ها، گزارش سرنخ و فروش
+    expect(linkOf("پیش‌فاکتور جدید").getAttribute("href")).toBe("/orders/new");
+    expect(linkOf("مسیر سفارش‌ها").getAttribute("href")).toBe("/orders");
+    expect(linkOf("گزارش سرنخ و فروش").getAttribute("href")).toBe("/reports#leads");
+    // آیتم اضافی «پیش‌فاکتورها» (نمای فهرست) نباید در منوی مدیر فروش باشد.
+    // توجه: «پیش‌فاکتورهای من» در گروه «کارهای من» است و با این عبارت یکسان نیست.
+    expect(screen.queryByText("پیش‌فاکتورها")).not.toBeInTheDocument();
+  });
+
   it("آیتم بدون مجوز فیلتر می‌شود (CD-05)", () => {
     setUser({
       id: "u8",

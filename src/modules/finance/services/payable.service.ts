@@ -38,6 +38,7 @@ type BuyRow = Prisma.BuyGetPayload<{
   include: {
     supplier: { select: { name: true } };
     cheques: true;
+    payments: true;
   };
 }>;
 
@@ -54,15 +55,20 @@ export async function listPayables(
     include: {
       supplier: { select: { name: true } },
       cheques: true,
+      payments: true,
     },
     orderBy: [{ id: "asc" }],
   });
 
   const rows: PayableRow[] = [];
   for (const buy of buys) {
-    const paid = buy.cheques
+    const paidCheques = buy.cheques
       .filter((c) => c.status === "paid")
       .reduce((a, c) => a + c.amount, 0);
+    const paidDirect = (buy.payments ?? [])
+      .filter((payment) => !payment.void)
+      .reduce((sum, payment) => sum + payment.amount, 0);
+    const paid = paidCheques + paidDirect;
     const issuedSum = buy.cheques
       .filter((c) => c.status === "issued")
       .reduce((a, c) => a + c.amount, 0);

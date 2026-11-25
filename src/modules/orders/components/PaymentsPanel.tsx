@@ -29,6 +29,8 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
   const [kind, setKind] = useState<ReceiptKind>("cash");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
+  const [bank, setBank] = useState(order.paymentBank ?? "");
+  const [account, setAccount] = useState(order.paymentAccount ?? "");
   const [note, setNote] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
 
@@ -43,6 +45,8 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
       kind,
       amount: amount.trim().length === 0 ? Number.NaN : parseTomanInputToRial(amount),
       date,
+      bank: bank.trim(),
+      account: account.trim(),
       note: note.trim(),
     };
     const parsed = createPaymentSchema.safeParse(payload, { error: faErrorMap as never });
@@ -88,6 +92,7 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
                   <th scope="col">نوع</th>
                   <th scope="col">مبلغ</th>
                   <th scope="col">تاریخ</th>
+                  <th scope="col">بانک/حساب</th>
                   <th scope="col">ثبت‌کننده</th>
                   <th scope="col">وضعیت</th>
                 </tr>
@@ -102,6 +107,7 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
                     <td>
                       <span dir="ltr">{p.date}</span>
                     </td>
+                    <td>{[p.bank, p.account].filter(Boolean).join(" — ") || "—"}</td>
                     <td>{p.byName ?? "—"}</td>
                     <td>
                       {p.void ? (
@@ -168,6 +174,10 @@ export function PaymentsPanel({ order }: PaymentsPanelProps) {
               disabled={pending}
               required
             />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input id="pay-bank" label="بانک/صندوق" value={bank} onChange={(event) => setBank(event.target.value)} disabled={pending} />
+            <Input id="pay-account" label="شماره حساب، کارت یا شبا" value={account} onChange={(event) => setAccount(event.target.value)} disabled={pending} dir="ltr" />
           </div>
           <div className="field">
             <label className="field-label" htmlFor="pay-note">

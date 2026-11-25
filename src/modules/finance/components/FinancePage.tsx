@@ -29,7 +29,7 @@ export function FinancePage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const hash = useUrlHash().slice(1);
   const tab = hash.startsWith("pay") ? "pay" : "rec";
-  const sub = hash.endsWith("-d") ? "d" : hash.endsWith("-c") ? "c" : "";
+  const sub = hash.endsWith("-d") ? "d" : hash.endsWith("-c") ? "c" : hash.endsWith("-i") ? "i" : "";
   const openDialog = (): void => setDialogOpen(true);
 
   return (
@@ -43,7 +43,7 @@ export function FinancePage() {
       </PageHeader>
 
       <div className="seg-tabs panel-tabs card" role="tablist" aria-label="مالی"><Link role="tab" aria-selected={tab === "rec" && hash !== "txns" && hash !== "cashflow"} href="#rec"><Icon name="download" size="icon-sm" />دریافتنی‌ها</Link><Link role="tab" aria-selected={tab === "pay" && hash !== "txns" && hash !== "cashflow"} href="#pay"><Icon name="upload" size="icon-sm" />پرداختنی‌ها</Link><Link role="tab" aria-selected={hash === "txns"} href="#txns">دریافت و پرداخت‌ها</Link><Link role="tab" aria-selected={hash === "cashflow"} href="#cashflow">جریان نقدی</Link></div>
-      {hash !== "txns" && hash !== "cashflow" ? <nav className="fn-tabs" aria-label="زیربخش مالی">{[["", "سررسیدها"],["d",tab === "rec" ? "بدهکاران" : "بدهکاری‌های ما"],["c",tab === "rec" ? "چک‌های دریافتی" : "چک‌های صادره"]].map(([key,label]) => <Link key={key} href={`#${tab}${key ? "-"+key : ""}`} aria-current={sub === key ? "page" : undefined}>{label}</Link>)}</nav> : null}
+      {hash !== "txns" && hash !== "cashflow" ? <nav className="fn-tabs" aria-label="زیربخش مالی">{[["", "سررسیدها"],["d",tab === "rec" ? "بدهکاران" : "بدهکاری‌های ما"],["c",tab === "rec" ? "چک‌های دریافتی" : "چک‌های صادره"], ...(tab === "rec" ? [["i", "چک‌های ناقص"]] : [])].map(([key,label]) => <Link key={key} href={`#${tab}${key ? "-"+key : ""}`} aria-current={sub === key ? "page" : undefined}>{label}</Link>)}</nav> : null}
 
       <div className="stack gap-8">
         {hash === "txns" ? <section className="stack gap-4" aria-labelledby="finance-txns-head">
@@ -73,7 +73,7 @@ export function FinancePage() {
           </h2>
           <CashflowReport />
         </section> : null}
-        {hash !== "txns" && hash !== "cashflow" && sub !== "d" ? <FinanceLedger direction={tab} chequesOnly={sub === "c"} /> : null}
+        {hash !== "txns" && hash !== "cashflow" && sub !== "d" ? <FinanceLedger direction={tab} chequesOnly={sub === "c" || sub === "i"} incompleteOnly={sub === "i"} /> : null}
       </div>
 
       {canCreate && dialogOpen ? (

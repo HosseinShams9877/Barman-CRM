@@ -143,6 +143,8 @@ export const createOrderSchema = z
     note: z.string().trim().max(4096).default(""),
     preset: z.string().trim().max(32).default(""),
     planBuilder: planBuilderSchema.optional(),
+    paymentBank: z.string().trim().max(64).optional(),
+    paymentAccount: z.string().trim().max(128).optional(),
     ownerId: z.string().trim().min(1).max(64).optional(),
     /** پس از ایجاد، بلافاصله برای تأیید ارسال شود (فاز ۱۰). */
     submit: z.boolean().default(false),
@@ -176,6 +178,8 @@ export const updateOrderSchema = z.object({
   note: z.string().trim().max(4096).optional(),
   preset: z.string().trim().max(32).optional(),
   planBuilder: planBuilderSchema.optional(),
+  paymentBank: z.string().trim().max(64).optional(),
+  paymentAccount: z.string().trim().max(128).optional(),
 });
 
 // --- کوئری لیست -------------------------------------------------------------
@@ -260,6 +264,7 @@ const finalizeActionSchema = z.object({
         due: jalaliDateSchema.optional(),
         sayad: z.string().trim().max(16).optional(),
         bank: z.string().trim().max(64).optional(),
+        owner: z.string().trim().max(96).optional(),
       }),
     )
     .max(12)
@@ -415,6 +420,8 @@ export const createPaymentSchema = z.object({
   kind: z.enum(["cash", "card"]),
   amount: positiveIntSchema,
   date: jalaliDateSchema,
+  bank: z.string().trim().max(64).optional(),
+  account: z.string().trim().max(128).optional(),
   note: z.string().trim().max(2048).default(""),
 });
 
@@ -446,6 +453,8 @@ export const createChequeSchema = z.object({
 /** ویرایش چک — وضعیت و اطلاعات بانکی (fin). */
 export const updateChequeSchema = z.object({
   status: z.enum(CHEQUE_STATUSES).optional(),
+  sayad: z.string().trim().refine((v) => v === "" || /^\d{16}$/.test(v), { message: "شماره صیادی باید دقیقاً ۱۶ رقم باشد." }).optional(),
+  due: jalaliDateSchema.optional(),
   bank: z.string().trim().max(64).optional(),
   owner: z.string().trim().max(96).optional(),
   note: z.string().trim().max(2048).optional(),

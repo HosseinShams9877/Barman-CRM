@@ -450,6 +450,8 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
     install: row.install,
     discAmt: row.discAmt,
     preset: row.preset,
+    paymentBank: row.paymentBank,
+    paymentAccount: row.paymentAccount,
     planBuilder: asPlanBuilder(row.planBuilder),
     skipped: asNumberArray(row.skipped),
     backNote: asBackNote(row.backNote),
@@ -533,6 +535,8 @@ function toPaymentRow(p: OrderRow["payments"][number]): PaymentRow {
     kind: p.kind as "cash" | "card",
     amount: p.amount,
     date: p.date,
+    bank: p.bank,
+    account: p.account,
     void: p.void,
     note: p.note,
     byName: p.by?.name ?? null,
@@ -647,6 +651,8 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
         validDays: input.validDays,
         note: input.note,
         preset: input.preset,
+        paymentBank: input.paymentBank ?? "",
+        paymentAccount: input.paymentAccount ?? "",
         planBuilder: input.planBuilder as Prisma.InputJsonValue | undefined,
         ownerId: input.ownerId ?? actor.userId,
         createdById: actor.userId,
@@ -752,6 +758,8 @@ export async function updateOrder(
   if (input.note !== undefined) data.note = input.note;
   if (input.preset !== undefined) data.preset = input.preset;
   if (input.planBuilder !== undefined) data.planBuilder = input.planBuilder as Prisma.InputJsonValue;
+  if (input.paymentBank !== undefined) data.paymentBank = input.paymentBank;
+  if (input.paymentAccount !== undefined) data.paymentAccount = input.paymentAccount;
   data.updatedAt = Date.now();
 
   if (input.items !== undefined) {
@@ -1039,6 +1047,8 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
             kind: "cash",
             amount: r.amount,
             date: r.due ?? isoToday(),
+            bank: row.paymentBank,
+            account: row.paymentAccount,
             note: "پیش‌پرداخت (قطعی‌سازی)",
             byUserId: actor.userId,
             createdAt: now,
@@ -1055,7 +1065,7 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
             due: detail.due ?? r.due ?? isoToday(),
             status: "hand",
             bank: detail.bank ?? "",
-            owner: "",
+            owner: detail.owner ?? "",
             note: "چک برنامه پرداخت",
             createdAt: now,
             updatedAt: now,

@@ -69,7 +69,9 @@ export const NAV_BY_ROLE: Readonly<Record<Role, readonly NavGroup[]>> = {
   ],
   salesManager: [
     { items: [home, item("پیگیری سرنخ‌ها", "/leads", "phone", "leads.view")] },
-    { caption: "فروش", items: [newOrder, item("پیش‌فاکتورها", "/orders?bucket=pf", "fileCheck", "orders.view"), item("مسیر سفارش‌ها", "/orders", "layers", "orders.view"), item("گزارش سرنخ و فروش", "/reports#leads", "chart", "reports.view")] }, salesInfo,
+    // دقیقاً مطابق Demo (core.js:459-463): «پیش‌فاکتور جدید» + «مسیر سفارش‌ها» + «گزارش سرنخ و فروش».
+    // «پیش‌فاکتورها» فقط نمای کارشناس فروش است و در منوی مدیر فروش وجود ندارد.
+    { caption: "فروش", items: [newOrder, item("مسیر سفارش‌ها", "/orders", "layers", "orders.view"), item("گزارش سرنخ و فروش", "/reports#leads", "chart", "reports.view")] }, salesInfo,
   ],
   finance: [
     { items: [home, item("پرداخت خریدها", "/buys?status=ok", "cart", "purchasing.view")] }, maturities,

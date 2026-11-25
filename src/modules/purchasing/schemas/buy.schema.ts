@@ -10,7 +10,7 @@
  *    وضعیت در سرویس بررسی می‌شود.
  */
 import { z } from "zod";
-import { idParamSchema, optionalTextSchema } from "@core/validation";
+import { idParamSchema, jalaliDateSchema, optionalTextSchema } from "@core/validation";
 import { BUY_STATUSES, CHEQUE_STATUSES } from "../constants";
 import { createBuyChequeSchema } from "./buy-cheque.schema";
 
@@ -70,6 +70,13 @@ export const buyItemSchema = z
 
 export type BuyItemInput = z.infer<typeof buyItemSchema>;
 
+export const sideCostSchema = z.object({
+  title: z.string().trim().min(1, { message: "عنوان هزینه جانبی الزامی است." }).max(96),
+  amount: priceInput,
+});
+
+export type SideCostInput = z.infer<typeof sideCostSchema>;
+
 /**
  * ثبت خرید — POST /api/buys.
  *
@@ -88,6 +95,7 @@ export const createBuySchema = z
       .array(buyItemSchema)
       .min(1, { message: "حداقل یک قلم خرید لازم است." })
       .max(100, { message: "نمی‌توان بیشتر از ۱۰۰ قلم در یک خرید ثبت کرد." }),
+    sideCosts: z.array(sideCostSchema).max(30, { message: "حداکثر ۳۰ هزینه جانبی مجاز است." }).optional(),
     note: optionalTextSchema(500),
   })
   .superRefine((val, ctx) => {
@@ -111,12 +119,11 @@ export const createBuySchema = z
           message: "خرید کالای نمایندگی باید محصول نمایندگی داشته باشد.",
         });
       }
-      // قیمت کالای نمایندگی دستی است؛ مواد اولیه قیمت خودکار دارند (فاز ۱۰).
-      if (val.kind === "agency" && !(typeof it.price === "number" && it.price > 0)) {
+      if (!(typeof it.price === "number" && it.price > 0)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["items", i, "price"],
-          message: "قیمت واحد کالای نمایندگی الزامی است.",
+          message: "قیمت واحد خرید الزامی است.",
         });
       }
     }
@@ -143,6 +150,7 @@ export const updateBuySchema = z
       .min(1, { message: "حداقل یک قلم خرید لازم است." })
       .max(100, { message: "نمی‌توان بیشتر از ۱۰۰ قلم در یک خرید ثبت کرد." })
       .optional(),
+    sideCosts: z.array(sideCostSchema).max(30, { message: "حداکثر ۳۰ هزینه جانبی مجاز است." }).optional(),
     note: z.string().trim().max(500, { message: "یادداشت نمی‌تواند بیشتر از ۵۰۰ نویسه باشد." }).optional(),
     /** همزمانی خوش‌بینانه (R-06 / PHASE_06 §۳) — الزامی */
     rev: z.number().int().nonnegative({ message: "شماره بازنگری نامعتبر است." }),
@@ -165,6 +173,13 @@ export const updateBuySchema = z
           code: z.ZodIssueCode.custom,
           path: ["items", i, "productId"],
           message: "خرید کالای نمایندگی باید محصول نمایندگی داشته باشد.",
+        });
+      }
+      if (val.kind && !(typeof it.price === "number" && it.price > 0)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["items", i, "price"],
+          message: "قیمت واحد خرید الزامی است.",
         });
       }
     }
@@ -230,7 +245,17 @@ export type ApproveBuyInput = z.infer<typeof approveBuySchema>;
  * بردن بدون چک هم مجاز است (خرید نقدی/پرداخت در محل — Demo پرداخت‌ها را
  * بعداً هم می‌تواند ثبت کند، ولی در این فاز چک فقط اینجا ثبت می‌شود).
  */
+export const buyPaymentSchema = z.object({
+  kind: z.enum(["cash", "transfer"]),
+  amount: priceInput,
+  date: jalaliDateSchema,
+  bank: z.string().trim().max(64).default(""),
+  reference: z.string().trim().max(128).default(""),
+  note: z.string().trim().max(500).default(""),
+});
+
 export const financeBuySchema = z.object({
+  payments: z.array(buyPaymentSchema).max(30).optional(),
   cheques: z.array(createBuyChequeSchema).optional(),
   rev: z
     .number({ message: "شماره بازنگری الزامی است." })
@@ -239,6 +264,13 @@ export const financeBuySchema = z.object({
 });
 
 export type FinanceBuyInput = z.infer<typeof financeBuySchema>;
+
+export const returnBuySchema = z.object({
+  reason: z.string().trim().min(1, { message: "دلیل برگشت به مدیریت الزامی است." }).max(500),
+  rev: z.number().int().nonnegative(),
+});
+
+export type ReturnBuyInput = z.infer<typeof returnBuySchema>;
 
 /**
  * رسید انبار — POST /api/buys/[id]/receive (PHASE_06 §۷).

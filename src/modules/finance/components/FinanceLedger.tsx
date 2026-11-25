@@ -18,7 +18,7 @@ type Row = { key: string; partyId: string; name: string; documentId: string | nu
 const STATUS: Record<string, string> = { hand: "نزد ما", bank: "در بانک", clear: "وصول شد", bounce: "برگشتی", issued: "صادر شده", paid: "پاس شد" };
 
 /** Demo fin.js: future dues, overdue groups and complete cheque history. */
-export function FinanceLedger({ direction, chequesOnly = false, pastDue = false }: { direction: "rec" | "pay"; chequesOnly?: boolean; pastDue?: boolean }) {
+export function FinanceLedger({ direction, chequesOnly = false, pastDue = false, incompleteOnly = false }: { direction: "rec" | "pay"; chequesOnly?: boolean; pastDue?: boolean; incompleteOnly?: boolean }) {
   const rec = useReceivablesQuery();
   const pay = usePayablesQuery();
   const cheques = useFinanceChequesQuery(direction, chequesOnly);
@@ -41,7 +41,10 @@ export function FinanceLedger({ direction, chequesOnly = false, pastDue = false 
   const all: Row[] = chequesOnly ? (cheques.data?.items ?? []).map((c) => ({ key: c.id, partyId: c.documentId, name: c.party, documentId: c.documentId, kind: "cheque", due: c.due, chequeId: c.id, sayad: c.sayad, bank: c.bank, owner: c.owner, status: c.status, amount: c.amount })) : direction === "rec"
     ? (rec.data?.groups ?? []).flatMap((g) => g.rows.map((r, index) => ({ ...r, key: r.chequeId ?? `${g.accountId}-${r.orderId}-${index}`, partyId: g.accountId, name: g.accountName, documentId: r.orderId, amount: "amount" in r && typeof r.amount === "number" ? r.amount : undefined })))
     : (pay.data?.groups ?? []).flatMap((g) => g.rows.map((r, index) => ({ ...r, key: r.chequeId ?? `${g.supplierId}-${r.buyId}-${index}`, partyId: g.supplierId, name: g.supplierName, documentId: r.buyId, amount: "amount" in r && typeof r.amount === "number" ? r.amount : undefined })));
-  const eligible = all.filter((r) => chequesOnly || (pastDue ? !r.due || r.due < today : r.due && r.due >= today));
+  const visible = incompleteOnly
+    ? all.filter((r) => isIncompleteCheque({ sayad: r.sayad ?? "", bank: r.bank ?? "", owner: r.owner ?? "", due: r.due ?? "" }))
+    : all;
+  const eligible = visible.filter((r) => chequesOnly || (pastDue ? !r.due || r.due < today : r.due && r.due >= today));
   const rows = eligible.filter((r) => pastDue || range === "all" || (r.due && r.due >= (range === "custom" ? from : today) && r.due <= until)).sort((a, b) => (a.due ?? "").localeCompare(b.due ?? ""));
   const sum = (list: Row[]) => list.reduce((s, r) => s + (r.amount ?? 0), 0);
   const money = all.some((r) => r.amount !== undefined);
@@ -68,6 +71,7 @@ export function FinanceLedger({ direction, chequesOnly = false, pastDue = false 
     { key: "actions", header: "", render: (r: Row) => <div className="flex flex-wrap gap-2">
       {r.documentId ? <Link className="btn btn-sm" href={href(r)}>پرونده</Link> : null}
       {canEdit && r.chequeId && r.documentId ? direction === "rec" ? <>
+        {isIncompleteCheque({ sayad: r.sayad ?? "", bank: r.bank ?? "", owner: r.owner ?? "", due: r.due ?? "" }) ? <CompleteCheque row={r} /> : null}
         {r.status !== "bank" && r.status !== "clear" ? <Button size="sm" variant="ghost" disabled={updateCheque.isPending} onClick={() => changeStatus(r, "bank")}>به حساب</Button> : null}
         {r.status !== "clear" ? <Button size="sm" variant="ghost" disabled={updateCheque.isPending || isIncompleteCheque({ sayad: r.sayad ?? "", bank: r.bank ?? "", owner: r.owner ?? "", due: r.due ?? "" })} onClick={() => changeStatus(r, "clear")}>وصول شد</Button> : null}
         {r.status !== "bounce" && r.status !== "clear" ? <Button size="sm" variant="ghost" disabled={updateCheque.isPending} onClick={() => changeStatus(r, "bounce")}>برگشت</Button> : null}
@@ -83,5 +87,27 @@ export function FinanceLedger({ direction, chequesOnly = false, pastDue = false 
     {!pastDue ? <section className="card"><div className="toolbar"><span>بازه:</span>{[["7", "۷ روز آینده"], ["30", "۳۰ روز آینده"], ["90", "۳ ماه آینده"], ["all", "همه"], ["custom", "بازه دلخواه"]].map(([value, text]) => <Button key={value} variant={range === value ? "primary" : "ghost"} size="sm" aria-pressed={range === value} onClick={() => setRange(value!)}>{text}</Button>)}{range === "custom" ? <><JalaliDateInput label="از" value={from} onChange={setFrom} /><JalaliDateInput label="تا" value={to} onChange={setTo} /></> : null}</div>
       {rows.length ? <DataTable caption={label} rows={rows} rowKey={(r) => r.key} columns={columns} /> : <EmptyState title="در این بازه سررسیدی نیست." />}
     </section> : rows.length ? groups.map((g) => <section className="card" key={g.id}><div className="pv-h"><h3>{g.name}</h3><b className="text-danger">{money ? formatToman(sum(g.rows)) + " تومان" : toFaDigits(g.rows.length) + " مورد"}</b></div><DataTable caption={`بدهی ${g.name}`} rows={g.rows} rowKey={(r) => r.key} columns={columns} /></section>) : <EmptyState title="بدهی سررسیدگذشته‌ای وجود ندارد." />}
+  </div>;
+}
+
+function CompleteCheque({ row }: { row: Row }) {
+  const mutation = useUpdateChequeMutation();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [sayad, setSayad] = useState(row.sayad ?? "");
+  const [bank, setBank] = useState(row.bank ?? "");
+  const [owner, setOwner] = useState(row.owner ?? "");
+  const [due, setDue] = useState(row.due ?? "");
+  if (!row.documentId || !row.chequeId) return null;
+  if (!open) return <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>تکمیل اطلاعات</Button>;
+  return <div className="stack gap-2">
+    <input className="input ltr" aria-label="شماره صیادی" placeholder="شماره صیادی ۱۶ رقمی" value={sayad} onChange={(event) => setSayad(event.target.value)} />
+    <input className="input" aria-label="بانک چک" placeholder="بانک" value={bank} onChange={(event) => setBank(event.target.value)} />
+    <input className="input" aria-label="دارنده چک" placeholder="دارنده چک" value={owner} onChange={(event) => setOwner(event.target.value)} />
+    <input className="input ltr" aria-label="سررسید چک" placeholder="YYYY/MM/DD" value={due} onChange={(event) => setDue(event.target.value)} />
+    <div className="flex gap-2">
+      <Button size="sm" isLoading={mutation.isPending} onClick={() => mutation.mutate({ id: row.documentId!, cid: row.chequeId!, data: { sayad, bank, owner, due } }, { onSuccess: () => toast.push("اطلاعات چک تکمیل شد.", "success"), onError: (error) => toast.push(error.message, "danger") })}>ذخیره</Button>
+      <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>انصراف</Button>
+    </div>
   </div>;
 }

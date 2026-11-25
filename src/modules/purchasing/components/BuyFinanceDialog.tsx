@@ -12,8 +12,9 @@ import { useState } from "react";
 import { Button, Dialog, MoneyInput } from "@components/ui";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { toFaDigits, formatToman, parseTomanInputToRial } from "@core/formatting";
+import { instantToJalaliIso } from "@core/calendar";
 import { BANKS } from "@modules/orders/constants";
-import { useFinanceBuyMutation } from "../hooks/useBuyMutations";
+import { useFinanceBuyMutation, useReturnBuyMutation } from "../hooks/useBuyMutations";
 import type { BuyDetail, BuyDetailNoMoney } from "../types/buy.types";
 
 /** پیش‌نویس یک چک صادره. */
@@ -24,6 +25,15 @@ type ChequeDraft = {
   sayad: string;
   /** بانک صادرکننده چک (Demo: app/buy.js:231 — bank) */
   bank: string;
+};
+
+type PaymentDraft = {
+  key: string;
+  kind: "cash" | "transfer";
+  amount: string;
+  date: string;
+  bank: string;
+  reference: string;
 };
 
 let chequeSeq = 0;
@@ -42,12 +52,15 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
   const me = useMeQuery();
   const canSeeMoney = new Set(me.data?.permissions ?? []).has("money.view");
   const financeMutation = useFinanceBuyMutation();
+  const returnMutation = useReturnBuyMutation();
 
   // والد دیالوگ را فقط هنگام باز بودن mount می‌کند، پس مقداردهی اولیه
   // state همان reset در هر بار open است (جای useEffect — React Docs).
   const [cheques, setCheques] = useState<ChequeDraft[]>(() => [
     { key: nextKey(), amount: "", due: "", sayad: "", bank: "" },
   ]);
+  const [payments, setPayments] = useState<PaymentDraft[]>([]);
+  const [returnReason, setReturnReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
   const addRow = (): void => {
@@ -71,6 +84,16 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
     );
     const payload = {
       rev: buy.rev,
+      ...(payments.some((row) => row.amount.trim().length > 0) ? { payments: payments
+        .filter((row) => row.amount.trim().length > 0)
+        .map((row) => ({
+          kind: row.kind,
+          amount: parseTomanInputToRial(row.amount),
+          date: row.date.trim(),
+          bank: row.bank.trim(),
+          reference: row.reference.trim(),
+          note: "",
+        })) } : {}),
       cheques:
         valid.length > 0
           ? valid.map((row) => ({
@@ -91,6 +114,18 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
     );
   };
 
+  const handleReturn = (): void => {
+    setFormError(null);
+    if (!returnReason.trim()) {
+      setFormError("دلیل برگشت به مدیریت را وارد کنید.");
+      return;
+    }
+    returnMutation.mutate(
+      { id: buy.id, data: { rev: buy.rev, reason: returnReason.trim() } },
+      { onSuccess: onClose, onError: (err) => setFormError(err.message) },
+    );
+  };
+
   const total = "calc" in buy ? buy.calc.total : 0;
 
   return (
@@ -107,6 +142,45 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
             مبلغ کل خرید: {formatToman(total)} تومان
           </p>
         ) : null}
+
+        <div>
+          <div className="page-head">
+            <h2 className="h3">پرداخت نقدی یا حواله</h2>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => setPayments((rows) => [...rows, {
+                key: `pay-${nextKey()}`,
+                kind: "transfer",
+                amount: "",
+                date: instantToJalaliIso(Date.now()),
+                bank: "",
+                reference: "",
+              }])}
+            >
+              افزودن پرداخت
+            </Button>
+          </div>
+          <div className="stack gap-2">
+            {payments.map((row) => (
+              <div key={row.key} className="flex flex-wrap gap-2 items-end">
+                <select className="select grow" value={row.kind} aria-label="نوع پرداخت" onChange={(event) => setPayments((rows) => rows.map((item) => item.key === row.key ? { ...item, kind: event.target.value as PaymentDraft["kind"] } : item))}>
+                  <option value="cash">نقدی</option>
+                  <option value="transfer">حواله بانکی</option>
+                </select>
+                <MoneyInput className="grow" value={row.amount} aria-label="مبلغ پرداخت" placeholder="مبلغ (تومان)" onChange={(amount) => setPayments((rows) => rows.map((item) => item.key === row.key ? { ...item, amount } : item))} />
+                <input className="input grow" dir="ltr" value={row.date} aria-label="تاریخ پرداخت" placeholder="YYYY/MM/DD" onChange={(event) => setPayments((rows) => rows.map((item) => item.key === row.key ? { ...item, date: event.target.value } : item))} />
+                <select className="select grow" value={row.bank} aria-label="بانک پرداخت" onChange={(event) => setPayments((rows) => rows.map((item) => item.key === row.key ? { ...item, bank: event.target.value } : item))}>
+                  <option value="">— بانک/صندوق —</option>
+                  {BANKS.map((bank) => <option key={bank} value={bank}>{bank}</option>)}
+                </select>
+                <input className="input grow" value={row.reference} aria-label="شماره حساب یا پیگیری" placeholder="حساب/شماره پیگیری" onChange={(event) => setPayments((rows) => rows.map((item) => item.key === row.key ? { ...item, reference: event.target.value } : item))} />
+                <Button type="button" size="sm" variant="danger" onClick={() => setPayments((rows) => rows.filter((item) => item.key !== row.key))}>حذف</Button>
+              </div>
+            ))}
+          </div>
+        </div>
 
         <div>
           <div className="page-head">
@@ -193,9 +267,17 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
 
         {formError ? <p className="field-error" role="alert">{formError}</p> : null}
 
+        <div className="field">
+          <label className="field-label" htmlFor="buy-return-reason">دلیل برگشت به مدیریت</label>
+          <textarea id="buy-return-reason" className="input" rows={2} value={returnReason} onChange={(event) => setReturnReason(event.target.value)} placeholder="در صورت نیاز به اصلاح، دلیل را بنویسید." />
+        </div>
+
         <div className="toolbar" aria-label="عملیات تأیید مالی">
           <Button type="submit" isLoading={financeMutation.isPending}>
             تأیید مالی
+          </Button>
+          <Button type="button" variant="danger" isLoading={returnMutation.isPending} onClick={handleReturn}>
+            برگشت به مدیریت
           </Button>
           <Button
             type="button"

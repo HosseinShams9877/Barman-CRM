@@ -20,6 +20,7 @@ import { execSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
 
 const DEMO_DATA = join(process.cwd(), "پلتفرم نهایی تیم بارمان", "data");
@@ -52,17 +53,24 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
 
   beforeAll(() => {
     if (existsSync(DB_FILE)) rmSync(DB_FILE, { force: true });
+    tempDir = mkdtempSync(join(tmpdir(), "barman-mig-"));
     // محیط آزمون همواره SQLite است (CD-01) ولی schema پروژه روی
     // postgresql تولید قرار دارد — یک نسخه موقت با provider sqlite
     // برای ساخت پایگاه داده تست استفاده می‌شود.
-    const tempSchema = join(tmpdir(), `barman-schema-${Date.now()}.prisma`);
+    const tempSchema = join(process.cwd(), `.tmp-migration-schema-${Date.now()}.prisma`);
+    const clientOut = join(tempDir, "prisma-client").replaceAll("\\", "/");
     writeFileSync(
       tempSchema,
-      readFileSync(join(process.cwd(), "prisma", "schema.prisma"), "utf8").replace(
-        /provider = "postgresql"/,
-        'provider = "sqlite"',
-      ),
+      readFileSync(join(process.cwd(), "prisma", "schema.prisma"), "utf8")
+        .replace(/provider = "postgresql"/, 'provider = "sqlite"')
+        .replace('provider = "prisma-client-js"', `provider = "prisma-client-js"\n  output = "${clientOut}"`),
     );
+    execSync(`npx prisma generate --schema "${tempSchema}"`, {
+      env: { ...process.env, DATABASE_URL: DB_URL },
+      stdio: "pipe",
+      cwd: process.cwd(),
+      timeout: 180_000,
+    });
     execSync(`npx prisma db push --skip-generate --accept-data-loss --schema "${tempSchema}"`, {
       env: { ...process.env, DATABASE_URL: DB_URL },
       stdio: "pipe",
@@ -70,15 +78,23 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
       timeout: 180_000,
     });
     rmSync(tempSchema, { force: true });
-    prisma = new PrismaClient({ datasources: { db: { url: DB_URL } } });
+    const require = createRequire(import.meta.url);
+    const isolatedClient = require(join(clientOut, "index.js")) as { PrismaClient: typeof PrismaClient };
+    prisma = new isolatedClient.PrismaClient({ datasources: { db: { url: DB_URL } } });
     holder.client = prisma;
-    tempDir = mkdtempSync(join(tmpdir(), "barman-mig-"));
   }, 240_000);
 
   afterAll(async () => {
     await prisma?.$disconnect();
     rmSync(DB_FILE, { force: true });
-    if (tempDir) rmSync(tempDir, { recursive: true, force: true });
+    if (tempDir) {
+      try {
+        rmSync(tempDir, { recursive: true, force: true });
+      } catch (error) {
+        // Windows keeps the generated query-engine DLL loaded until the worker exits.
+        if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      }
+    }
   });
 
   it("استخراج: تمام اسناد Demo خوانده می‌شوند (accounts ۲۳، leads ۲۹، orders ۱۹، buys ۶، jobs ۱، moves ۷۰)", async () => {

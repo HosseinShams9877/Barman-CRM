@@ -27,7 +27,6 @@ import { useSummaryQuery } from "@modules/home/hooks/useSummary";
 import type { StageGroup } from "../constants";
 import type { OrderListItem, OrderListItemNoMoney } from "../types/order.types";
 import { useOrdersQuery } from "../hooks/useOrders";
-import { OrderFormDialog } from "./OrderFormDialog";
 
 const PAGE_SIZE = 20;
 
@@ -56,7 +55,6 @@ export function OrdersList() {
   const [stage, setStage] = useRouteDraft(search.get("stage") ?? "");
   const [status, setStatus] = useRouteDraft(search.get("status") ?? "open");
   const [page, setPage] = useState(1);
-  const [dialogOpen, setDialogOpen] = useRouteDraft(search.get("new") === "1");
 
   const task = search.get("task") ?? "";
   const query = useOrdersQuery({
@@ -102,9 +100,7 @@ export function OrdersList() {
     <>
       <PageHeader icon="layers" title={ordersTitle(me.data?.roles[0], search.get("bucket"))} description="همه سفارش‌ها؛ هر کدام کجاست و دست کیست.">
         {canCreate ? (
-          <Button onClick={() => setDialogOpen(true)} leadingIcon={<span aria-hidden="true">+</span>}>
-            پیش‌فاکتور جدید
-          </Button>
+          <Link role="button" className="btn btn-primary" href="/orders/new">+ پیش‌فاکتور جدید</Link>
         ) : null}
       </PageHeader>
 
@@ -208,7 +204,7 @@ export function OrdersList() {
           }
           action={
             canCreate ? (
-              <Button onClick={() => setDialogOpen(true)}>ایجاد اولین پیش‌فاکتور</Button>
+              <Link role="button" className="btn btn-primary" href="/orders/new">ایجاد اولین پیش‌فاکتور</Link>
             ) : undefined
           }
         />
@@ -254,9 +250,6 @@ export function OrdersList() {
         </>
       )}
 
-      {dialogOpen ? (
-        <OrderFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} order={null} leadId={search.get("lead")} accountId={search.get("account")} />
-      ) : null}
     </>
   );
 }

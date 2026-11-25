@@ -42,6 +42,28 @@ export type BuyItemRow = {
 /** قلم خرید — نسخه noMoney (بدون قیمت). */
 export type BuyItemRowNoMoney = Omit<BuyItemRow, "price">;
 
+export type BuySideCost = {
+  title: string;
+  amount: number;
+};
+
+export type BuySideCostNoMoney = Omit<BuySideCost, "amount">;
+
+export type BuyPaymentRow = {
+  id: string;
+  kind: "cash" | "transfer";
+  amount: number;
+  date: string;
+  bank: string;
+  reference: string;
+  note: string;
+  void: boolean;
+  byName: string | null;
+  createdAt: number;
+};
+
+export type BuyPaymentRowNoMoney = Omit<BuyPaymentRow, "amount">;
+
 // --- چک‌ها --------------------------------------------------------------
 
 export type BuyChequeRow = {
@@ -79,6 +101,8 @@ export type BuyStatusLogRow = {
 export type BuyCalc = {
   /** مبلغ کل خرید — مجموع qty × price اقلام (برابر با buys.total). */
   total: number;
+  itemsTotal?: number;
+  sideCostsTotal?: number;
   /** جمع مبالغ چک‌های ثبت‌شده. */
   paid: number;
   /**بدهی باقی‌مانده — max(0, total − paid) (fin-core.js:24). */
@@ -88,6 +112,7 @@ export type BuyCalc = {
 /** ردیف لیست خرید — نسخه کامل. */
 export type BuyListItem = {
   chequeCount?: number;
+  paymentCount?: number;
   id: string;
   status: BuyStatus;
   supplierId: string | null;
@@ -123,6 +148,8 @@ export type BuyDetail = {
   updatedAt: number;
   rev: number;
   items: BuyItemRow[];
+  sideCosts: BuySideCost[];
+  payments: BuyPaymentRow[];
   cheques: BuyChequeRow[];
   statusLog: BuyStatusLogRow[];
   calc: BuyCalc;
@@ -131,9 +158,11 @@ export type BuyDetail = {
 /** جزئیات خرید — نسخه noMoney. */
 export type BuyDetailNoMoney = Omit<
   BuyDetail,
-  "calc" | "items" | "cheques"
+  "calc" | "items" | "sideCosts" | "payments" | "cheques"
 > & {
   items: BuyItemRowNoMoney[];
+  sideCosts: BuySideCostNoMoney[];
+  payments: BuyPaymentRowNoMoney[];
   cheques: BuyChequeRowNoMoney[];
 };
 

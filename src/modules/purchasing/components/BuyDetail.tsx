@@ -173,6 +173,14 @@ export function BuyDetail({ id }: BuyDetailProps) {
               <dd dir="ltr">{formatToman(buy.calc.total)} تومان</dd>
             </div>
             <div>
+              <dt>جمع اقلام</dt>
+              <dd dir="ltr">{formatToman(buy.calc.itemsTotal ?? 0)} تومان</dd>
+            </div>
+            <div>
+              <dt>هزینه‌های جانبی</dt>
+              <dd dir="ltr">{formatToman(buy.calc.sideCostsTotal ?? 0)} تومان</dd>
+            </div>
+            <div>
               <dt>پرداخت‌شده</dt>
               <dd dir="ltr">{formatToman(buy.calc.paid)} تومان</dd>
             </div>
@@ -233,6 +241,47 @@ export function BuyDetail({ id }: BuyDetailProps) {
             ]}
           />
         </Card>
+
+        {(buy.sideCosts ?? []).length > 0 ? (
+          <Card>
+            <h2 className="h3">هزینه‌های جانبی</h2>
+            <DataTable
+              caption="هزینه‌های جانبی خرید"
+              rowKey={(row) => row.title}
+              rows={buy.sideCosts ?? []}
+              columns={[
+                { key: "title", header: "عنوان", render: (row) => row.title },
+                ...(canSeeMoney ? [{
+                  key: "amount" as const,
+                  header: "مبلغ",
+                  render: (row: (typeof buy.sideCosts)[number]) => "amount" in row ? <span dir="ltr">{formatToman(row.amount)} تومان</span> : null,
+                }] : []),
+              ]}
+            />
+          </Card>
+        ) : null}
+
+        {(buy.payments ?? []).length > 0 ? (
+          <Card>
+            <h2 className="h3">پرداخت‌های نقدی و حواله</h2>
+            <DataTable
+              caption="پرداخت‌های مستقیم خرید"
+              rowKey={(row) => row.id}
+              rows={(buy.payments ?? []).filter((payment) => !payment.void)}
+              columns={[
+                { key: "kind", header: "نوع", render: (row) => row.kind === "cash" ? "نقدی" : "حواله بانکی" },
+                { key: "date", header: "تاریخ", render: (row) => <span dir="ltr">{isoToFa(row.date) ?? row.date}</span> },
+                { key: "bank", header: "بانک/صندوق", render: (row) => row.bank || "—" },
+                { key: "reference", header: "پیگیری", render: (row) => row.reference || "—" },
+                ...(canSeeMoney ? [{
+                  key: "amount" as const,
+                  header: "مبلغ",
+                  render: (row: (typeof buy.payments)[number]) => "amount" in row ? <span dir="ltr">{formatToman(row.amount)} تومان</span> : null,
+                }] : []),
+              ]}
+            />
+          </Card>
+        ) : null}
 
         <Card>
           <h2 className="h3">چک‌های صادره</h2>

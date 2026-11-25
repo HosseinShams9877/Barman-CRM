@@ -4,6 +4,22 @@ import { useSyncExternalStore } from "react";
 
 const URL_CHANGE = "barman:urlchange";
 let historyObserved = false;
+let urlChangeQueued = false;
+
+/**
+ * Next/React may call history methods while committing router state.  Notifying
+ * useSyncExternalStore subscribers synchronously from that call can schedule a
+ * React update from useInsertionEffect.  Defer the notification to the next
+ * microtask and coalesce multiple history writes in the same commit.
+ */
+function scheduleUrlChange(): void {
+  if (urlChangeQueued) return;
+  urlChangeQueued = true;
+  queueMicrotask(() => {
+    urlChangeQueued = false;
+    window.dispatchEvent(new Event(URL_CHANGE));
+  });
+}
 
 /** pushState/replaceState (including Next Link) do not emit hashchange. */
 function observeHistory(): void {
@@ -13,11 +29,11 @@ function observeHistory(): void {
   const replace = window.history.replaceState.bind(window.history);
   window.history.pushState = (...args: Parameters<History["pushState"]>) => {
     push(...args);
-    window.dispatchEvent(new Event(URL_CHANGE));
+    scheduleUrlChange();
   };
   window.history.replaceState = (...args: Parameters<History["replaceState"]>) => {
     replace(...args);
-    window.dispatchEvent(new Event(URL_CHANGE));
+    scheduleUrlChange();
   };
 }
 

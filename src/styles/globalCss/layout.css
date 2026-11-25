@@ -791,3 +791,463 @@ svg.icon-xs {
   background: var(--color-primary);
   transition: width 0.3s ease;
 }
+
+/* پرونده سفارش — بازسازی چیدمان Demo (app/order.js + br.css .os-head/.os-steps/.tf).
+ * همه رنگ‌ها توکن معنایی (CD-03). پنل مرحله درون جریان صفحه است؛
+ * هیچ نوار شناور/چسبنده‌ای وجود ندارد تا با مدال اشتباه گرفته نشود. */
+.order-detail-shell {
+  padding-block-end: var(--space-6);
+}
+
+/* === سربرگ پرونده (Demo .os-head) === */
+.os-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 18px 20px;
+  border-inline-start: 5px solid var(--color-primary);
+}
+
+.os-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.os-file-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--color-primary-subtle);
+  color: var(--color-primary);
+  flex: none;
+}
+
+.os-h1 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  font-size: 1.3rem;
+  font-weight: 900;
+}
+
+.os-account {
+  color: var(--color-text-secondary);
+}
+
+.os-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 6px;
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+
+.os-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.os-sum {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.os-sum > div {
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  min-width: 110px;
+}
+
+.os-sum small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+.os-sum b {
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.os-sum b[data-tone="warning"] {
+  color: var(--color-warning-strong);
+}
+
+.os-sum b[data-tone="success"] {
+  color: var(--color-success-strong);
+}
+
+.os-sum em {
+  font-style: normal;
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+}
+
+.os-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* === نوار مراحل (Demo .br-step.os-steps) === */
+.br-step {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 8px;
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.br-step li {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 2px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.br-step li > span {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunken);
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+.br-step li b {
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.br-step li small {
+  font-size: 0.68rem;
+}
+
+.br-step li.done {
+  color: var(--color-success-strong);
+}
+
+.br-step li.done > span {
+  background: var(--color-success-subtle);
+  color: var(--color-success-strong);
+}
+
+.br-step li.on {
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-strong);
+}
+
+.br-step li.on > span {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+/* === کادر «کار شما در این مرحله» (Demo frame / .tf) === */
+.order-work {
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 2px solid var(--color-primary);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+
+.order-work-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  background: var(--color-next-background);
+}
+
+.order-work-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+  flex: none;
+}
+
+.order-work-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.order-work-title small {
+  color: var(--color-primary-strong);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.order-work-title h2 {
+  margin: 2px 0;
+  font-size: 1.2rem;
+  font-weight: 900;
+}
+
+.order-work-title p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+
+.order-work-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+  font-size: 0.82rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.order-work-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  padding: 10px 18px;
+  list-style: none;
+  background: var(--color-surface-sunken);
+  border-block: 1px solid var(--color-border-subtle);
+}
+
+.order-work-guide li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.order-work-guide li i {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-strong);
+  font-size: 0.7rem;
+  font-style: normal;
+}
+
+.order-work-body {
+  padding: 14px 18px;
+}
+
+.order-work-body > .os-sec,
+.order-work-body > .os-sec.is-act {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* دکمه‌های ارسال داخل فرم مثل Demo به‌اندازه متن، نه تمام‌عرض. */
+.order-work-body form > .btn {
+  align-self: flex-start;
+}
+
+/* عنوان پنل تکراری است — Demo هم h3 داخل .tf-b را پنهان می‌کند. */
+.order-work-body .os-sec h2 {
+  display: none;
+}
+
+.order-work-next {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 18px;
+  background: var(--color-surface-sunken);
+  border-block-start: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: 0.82rem;
+}
+
+/* === بخش‌های اطلاعاتی (Demo .os-sec) === */
+.os-sec {
+  padding: 16px 18px;
+}
+
+.os-sec > h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: 0.95rem;
+  font-weight: 900;
+}
+
+.os-sec > h2 .icon {
+  color: var(--color-primary);
+}
+
+.os-sec.is-act {
+  border: 2px solid var(--color-primary);
+  box-shadow: var(--shadow-lg);
+}
+
+.os-kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 24px;
+  margin: 0;
+}
+
+.os-kv > div {
+  min-width: 0;
+}
+
+.os-kv dt {
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+}
+
+.os-kv dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+}
+
+.os-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+  font-size: 0.86rem;
+}
+
+/* === جمع مبالغ (Demo .os-tot) === */
+.os-tot {
+  display: grid;
+  width: min(420px, 100%);
+  margin: 10px 0 0 auto;
+}
+
+.os-tot > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--color-border-subtle);
+  font-size: 0.86rem;
+}
+
+.os-tot > div:last-child {
+  border-bottom: 0;
+  font-size: 0.95rem;
+}
+
+.os-tot dt {
+  color: var(--color-text-secondary);
+}
+
+.os-tot dd {
+  margin: 0;
+  font-weight: 800;
+}
+
+.os-tot-strong {
+  font-weight: 900;
+}
+
+.os-wait {
+  margin: 0;
+}
+
+.os-backnote {
+  align-items: flex-start;
+}
+
+@media (max-width: 62.5rem) {
+  .br-step {
+    flex-wrap: wrap;
+  }
+
+  .br-step li {
+    flex: 1 1 90px;
+  }
+}
+
+@media (max-width: 48rem) {
+  .os-head {
+    padding: 14px;
+  }
+
+  .os-h1 {
+    font-size: 1.1rem;
+  }
+
+  .os-side {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .os-acts {
+    justify-content: flex-start;
+  }
+
+  .order-work-head {
+    padding: 12px;
+  }
+
+  .order-work-icon {
+    width: 38px;
+    height: 38px;
+  }
+
+  .order-work-title h2 {
+    font-size: 1.05rem;
+  }
+
+  .order-work-guide,
+  .order-work-body,
+  .order-work-next {
+    padding-inline: 12px;
+  }
+}
+

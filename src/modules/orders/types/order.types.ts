@@ -80,6 +80,8 @@ export type PaymentRow = {
   amount: number;
   /** تاریخ پرداخت — `YYYY/MM/DD` ارقام ASCII. */
   date: string;
+  bank: string;
+  account: string;
   void: boolean;
   note: string;
   byName: string | null;
@@ -215,6 +217,8 @@ export type OrderDetail = OrderListItem & {
   /** مبلغ تخفیف ثابت (calc(o)). */
   discAmt: number;
   preset: string;
+  paymentBank?: string;
+  paymentAccount?: string;
   /** پارامترهای برنامه پرداخت دلخواه (planBuilder — order.js:118-132). */
   planBuilder: import("../services/planGenerator").PlanParams | null;
   /** مراحل پرش‌شده ۶/۷/۸ (finalize — order.js:470-471). */

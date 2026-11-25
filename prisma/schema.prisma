@@ -60,17 +60,18 @@ model User {
   /// زمان آخرین تغییر به‌صورت UTC میلی‌ثانیه (CD-07 / R-06).
   updatedAt BigInt @default(0) @map("updated_at")
 
-  roles            UserRole[]
-  leads            Lead[]
-  ordersAsOwner    Order[]         @relation("OrderOwner")
-  ordersAsCreator  Order[]         @relation("OrderCreator")
-  orderPayments    OrderPayment[]
-  orderStageLog    OrderStageLog[]
-  moves            Move[]
-  jobsCreated      Job[]
-  buysCreated      Buy[]           @relation("BuyCreator")
-  buyStatusLog     BuyStatusLog[]
-  txnsCreated      Txn[]
+  roles           UserRole[]
+  leads           Lead[]
+  ordersAsOwner   Order[]         @relation("OrderOwner")
+  ordersAsCreator Order[]         @relation("OrderCreator")
+  orderPayments   OrderPayment[]
+  orderStageLog   OrderStageLog[]
+  moves           Move[]
+  jobsCreated     Job[]
+  buysCreated     Buy[]           @relation("BuyCreator")
+  buyPayments     BuyPayment[]
+  buyStatusLog    BuyStatusLog[]
+  txnsCreated     Txn[]
 
   @@map("users")
 }
@@ -181,12 +182,12 @@ model Product {
   updatedAt BigInt @default(0) @map("updated_at")
   rev       Int    @default(0)
 
-  bom      BomItem[]
-  supplier Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  interest LeadInterest[]
-  orderItems OrderItem[]
-  jobs      Job[]
-  buyItems  BuyItem[]
+  bom          BomItem[]
+  supplier     Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  interest     LeadInterest[]
+  orderItems   OrderItem[]
+  jobs         Job[]
+  buyItems     BuyItem[]
   reservations Reservation[]
 
   @@map("products")
@@ -214,7 +215,7 @@ model Material {
   updatedAt BigInt @default(0) @map("updated_at")
   rev       Int    @default(0)
 
-  bom BomItem[]
+  bom      BomItem[]
   buyItems BuyItem[]
 
   @@map("materials")
@@ -561,6 +562,12 @@ model Order {
   /// یادداشت آزاد
   note String @default("")
 
+  /// بانک پیشنهادی دریافت وجه در زمان ثبت پیش‌فاکتور
+  paymentBank String @default("") @map("payment_bank")
+
+  /// شماره حساب/کارت/شبا پیشنهادی دریافت وجه
+  paymentAccount String @default("") @map("payment_account")
+
   /// پیش‌تنظیم برنامه پرداخت استفاده‌شده: "full" | "half" | "3chq" | "deliv" | ""
   /// (PRESETS — order.js:109-114)
   preset String @default("")
@@ -623,17 +630,17 @@ model Order {
   /// زمان آخرین تغییر به UTC میلی‌ثانیه (CD-07 / R-06)
   updatedAt BigInt @default(0) @map("updated_at")
 
-  account   Account?       @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  account   Account?        @relation(fields: [accountId], references: [id], onDelete: SetNull)
   contact   AccountContact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  lead      Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  owner     User?          @relation("OrderOwner", fields: [ownerId], references: [id], onDelete: SetNull)
-  createdBy User?          @relation("OrderCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  lead      Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  owner     User?           @relation("OrderOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  createdBy User?           @relation("OrderCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
-  items    OrderItem[]
-  payments OrderPayment[]
-  cheques  OrderCheque[]
-  stageLog OrderStageLog[]
-  handoffs OrderHandoff[]
+  items        OrderItem[]
+  payments     OrderPayment[]
+  cheques      OrderCheque[]
+  stageLog     OrderStageLog[]
+  handoffs     OrderHandoff[]
   reservations Reservation[]
 
   @@index([accountId])
@@ -693,6 +700,12 @@ model OrderPayment {
 
   /// یادداشت
   note String @default("")
+
+  /// بانک مقصد دریافت وجه
+  bank String @default("")
+
+  /// شماره حساب/کارت/شبا مقصد دریافت وجه
+  account String @default("")
 
   /// ثبت‌کننده
   byUserId String? @map("by_user_id")
@@ -904,8 +917,8 @@ model Job {
   createdAt BigInt @map("created_at")
   updatedAt BigInt @map("updated_at")
 
-  product  Product @relation(fields: [productId], references: [id], onDelete: Restrict)
-  creator  User    @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  creator User    @relation(fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([status])
   @@index([productId])
@@ -940,6 +953,9 @@ model Buy {
   /// مبلغ کل خرید به ریال — مجموع qty × price اقلام
   total Int @default(0)
 
+  /// هزینه‌های جانبی خرید [{title, amount}]؛ total شامل این مبالغ است.
+  sideCosts Json @default("[]") @map("side_costs")
+
   /// یادداشت خرید
   note String?
 
@@ -952,15 +968,49 @@ model Buy {
   /// شماره بازنگری — همزمانی خوش‌بینانه (PHASE_06 §۳)
   rev Int @default(0)
 
-  supplier   Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  creator    User           @relation("BuyCreator", fields: [createdBy], references: [id], onDelete: Restrict)
-  items      BuyItem[]
-  cheques    BuyCheque[]
-  statusLog  BuyStatusLog[]
+  supplier  Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  creator   User           @relation("BuyCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  items     BuyItem[]
+  payments  BuyPayment[]
+  cheques   BuyCheque[]
+  statusLog BuyStatusLog[]
 
   @@index([status])
   @@index([supplierId])
   @@map("buys")
+}
+
+/// پرداخت نقدی/حواله خرید؛ چک‌ها در BuyCheque نگهداری می‌شوند.
+model BuyPayment {
+  id String @id @default(cuid())
+
+  buyId String @map("buy_id")
+
+  /// cash | transfer
+  kind String
+
+  /// مبلغ به ریال
+  amount Int
+
+  /// تاریخ پرداخت YYYY/MM/DD ASCII
+  date String
+
+  /// بانک مبدأ پرداخت
+  bank String @default("")
+
+  /// شماره حساب/کارت/شبا یا شماره پیگیری
+  reference String @default("")
+
+  note      String  @default("")
+  void      Boolean @default(false)
+  byUserId  String? @map("by_user_id")
+  createdAt BigInt  @default(0) @map("created_at")
+
+  buy Buy   @relation(fields: [buyId], references: [id], onDelete: Cascade)
+  by  User? @relation(fields: [byUserId], references: [id], onDelete: SetNull)
+
+  @@index([buyId])
+  @@map("buy_payments")
 }
 
 /// قلم خرید — منبع: buy.lines در Demo (app/buy.js:91).
@@ -1046,7 +1096,7 @@ model BuyStatusLog {
   /// یادداشت رویداد — متن ورودی log خرید در Demo (app/fin-core.js:35)
   note String?
 
-  buy Buy  @relation(fields: [buyId], references: [id], onDelete: Cascade)
+  buy Buy   @relation(fields: [buyId], references: [id], onDelete: Cascade)
   by  User? @relation(fields: [byUserId], references: [id], onDelete: SetNull)
 
   @@index([buyId])

@@ -102,6 +102,8 @@ export async function createPayment(
       kind: input.kind,
       amount: input.amount,
       date: input.date,
+      bank: input.bank ?? "",
+      account: input.account ?? "",
       note: input.note,
       byUserId: actor.userId,
       createdAt: Date.now(),
@@ -190,6 +192,8 @@ export async function updateCheque(
     where: { id: chequeId },
     data: {
       ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.sayad !== undefined ? { sayad: input.sayad } : {}),
+      ...(input.due !== undefined ? { due: input.due } : {}),
       ...(input.bank !== undefined ? { bank: input.bank } : {}),
       ...(input.owner !== undefined ? { owner: input.owner } : {}),
       ...(input.note !== undefined ? { note: input.note } : {}),

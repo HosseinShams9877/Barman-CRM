@@ -83,6 +83,8 @@ function buyBase(status: BuyDetail["status"]): BuyDetail {
         price: 90000,
       },
     ],
+    sideCosts: [],
+    payments: [],
     cheques: [{ id: "chq-1", amount: 500000, due: "1405/09/15", sayad: "12345", bank: "ملت", status: "issued" }],
     statusLog: [{ id: "log-1", fromStatus: null, toStatus: "req", at: AT_MS, byName: "علی", note: "ثبت درخواست" }],
     calc: { total: 450000, paid: 0, due: 450000 },

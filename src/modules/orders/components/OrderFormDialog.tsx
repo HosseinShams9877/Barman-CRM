@@ -66,6 +66,8 @@ type FormState = {
   validDays: string;
   note: string;
   preset: string;
+  paymentBank: string;
+  paymentAccount: string;
   noVat: boolean;
 };
 
@@ -97,6 +99,8 @@ const EMPTY_FORM: FormState = {
   validDays: "3",
   note: "",
   preset: "",
+  paymentBank: "",
+  paymentAccount: "",
   noVat: false,
 };
 
@@ -155,6 +159,8 @@ export function OrderFormDialog({
     validDays: String(order?.validDays ?? 3),
     note: order?.note ?? "",
     preset: order?.preset ?? "",
+    paymentBank: order?.paymentBank ?? "",
+    paymentAccount: order?.paymentAccount ?? "",
     noVat: order?.noVat ?? false,
   }));
   const [builder, setBuilder] = useState<BuilderForm>(() =>
@@ -284,6 +290,8 @@ export function OrderFormDialog({
         note: form.note.trim(),
         preset: customPlan ? "" : form.preset,
         ...(planBuilder ? { planBuilder } : {}),
+        paymentBank: form.paymentBank.trim(),
+        paymentAccount: form.paymentAccount.trim(),
       };
       const parsed = updateOrderSchema.safeParse(payload, { error: faErrorMap as never });
       if (!parsed.success) {
@@ -310,6 +318,8 @@ export function OrderFormDialog({
       note: form.note.trim(),
       preset: customPlan ? "" : form.preset,
       ...(planBuilder ? { planBuilder } : {}),
+      paymentBank: form.paymentBank.trim(),
+      paymentAccount: form.paymentAccount.trim(),
       submit,
     };
     const parsed = createOrderSchema.safeParse(payload, { error: faErrorMap as never });
@@ -787,6 +797,28 @@ export function OrderFormDialog({
               </div>
             </div>
           ) : null}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              id="order-payment-bank"
+              name="paymentBank"
+              label="بانک/صندوق دریافت وجه"
+              value={form.paymentBank}
+              onChange={(event) => setForm((state) => ({ ...state, paymentBank: event.target.value }))}
+              error={fieldErrors.paymentBank}
+              disabled={pending}
+            />
+            <Input
+              id="order-payment-account"
+              name="paymentAccount"
+              label="شماره حساب، کارت یا شبا"
+              value={form.paymentAccount}
+              onChange={(event) => setForm((state) => ({ ...state, paymentAccount: event.target.value }))}
+              error={fieldErrors.paymentAccount}
+              disabled={pending}
+              dir="ltr"
+            />
+          </div>
 
           <div className="card" aria-label="پیش‌نمایش برنامه پرداخت">
             {preview.isLoading ? (

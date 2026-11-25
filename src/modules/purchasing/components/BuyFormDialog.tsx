@@ -32,6 +32,8 @@ type ItemDraft = {
   price: string;
 };
 
+type SideCostDraft = { key: string; title: string; amount: string };
+
 export type BuyFormDialogProps = {
   open: boolean;
   onClose: () => void;
@@ -76,6 +78,15 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
   const [note, setNote] = useState<string>(() => buy?.note ?? "");
   const [items, setItems] = useState<ItemDraft[]>(() =>
     isEdit ? itemsToDraft(buy!) : [{ key: nextKey(), itemId: "", qty: "", price: "" }],
+  );
+  const [sideCosts, setSideCosts] = useState<SideCostDraft[]>(() =>
+    buy && "sideCosts" in buy
+      ? buy.sideCosts.map((cost) => ({
+          key: nextKey(),
+          title: cost.title,
+          amount: "amount" in cost ? String(cost.amount) : "",
+        }))
+      : [],
   );
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -122,6 +133,7 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
     if (!Number.isFinite(qty) || !Number.isFinite(price)) return sum;
     return sum + Math.round(qty * price);
   }, 0);
+  const sideCostsTotal = sideCosts.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
 
   const itemOptions =
     kind === "raw"
@@ -140,10 +152,12 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
         .filter((row) => row.itemId.length > 0)
         .map((row) =>
           kind === "raw"
-            ? // قیمت مواد اولیه را سرور از آخرین قیمت خرید پر می‌کند (فاز ۱۰).
-              { materialId: row.itemId, qty: Number(row.qty) }
+            ? { materialId: row.itemId, qty: Number(row.qty), price: Number(row.price) }
             : { productId: row.itemId, qty: Number(row.qty), price: Number(row.price) },
         ),
+      sideCosts: sideCosts
+        .filter((row) => row.title.trim().length > 0 || Number(row.amount) > 0)
+        .map((row) => ({ title: row.title.trim(), amount: Number(row.amount) })),
       note: note.trim().length > 0 ? note.trim() : undefined,
     };
     if (supplierId.length > 0) payload.supplierId = supplierId;
@@ -283,7 +297,6 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
                       kind === "raw" ? "قیمت خودکار از آخرین خرید" : "قیمت واحد به تومان"
                     }
                     placeholder={kind === "raw" ? "قیمت خودکار" : "قیمت واحد (تومان)"}
-                    readOnly={kind === "raw"}
                     className="grow"
                   />
                 ) : null}
@@ -304,6 +317,46 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
           ) : null}
         </div>
 
+        {canSeeMoney ? (
+          <div>
+            <div className="page-head">
+              <h2 className="h3">هزینه‌های جانبی</h2>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setSideCosts((rows) => [...rows, { key: nextKey(), title: "", amount: "" }])}
+              >
+                افزودن هزینه
+              </Button>
+            </div>
+            <div className="stack gap-2">
+              {sideCosts.map((cost) => (
+                <div key={cost.key} className="flex flex-wrap gap-2 items-end">
+                  <input
+                    className="input grow-2"
+                    value={cost.title}
+                    maxLength={96}
+                    placeholder="عنوان؛ مانند هزینه باربری"
+                    aria-label="عنوان هزینه جانبی"
+                    onChange={(event) => setSideCosts((rows) => rows.map((row) => row.key === cost.key ? { ...row, title: event.target.value } : row))}
+                  />
+                  <MoneyInput
+                    value={formatTomanInput(cost.amount)}
+                    onChange={(formatted) => setSideCosts((rows) => rows.map((row) => row.key === cost.key ? { ...row, amount: String(parseTomanInputToRial(formatted) || 0) } : row))}
+                    placeholder="مبلغ (تومان)"
+                    aria-label="مبلغ هزینه جانبی"
+                    className="grow"
+                  />
+                  <Button type="button" size="sm" variant="danger" onClick={() => setSideCosts((rows) => rows.filter((row) => row.key !== cost.key))}>
+                    حذف
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
         <div className="field">
           <label className="field-label" htmlFor="buy-note">
             یادداشت
@@ -320,13 +373,12 @@ export function BuyFormDialog({ open, onClose, buy = null }: BuyFormDialogProps)
 
         {canSeeMoney ? (
           <p className="text-muted" dir="ltr">
-            مبلغ کل: {formatToman(total)} تومان
+            جمع اقلام: {formatToman(total)} تومان — هزینه جانبی: {formatToman(sideCostsTotal)} تومان — مبلغ کل: {formatToman(total + sideCostsTotal)} تومان
           </p>
         ) : null}
         {kind === "raw" ? (
           <p className="field-hint">
-            قیمت مواد اولیه دستی وارد نمی‌شود؛ سرور از آخرین قیمت خرید ثبت‌شده استفاده می‌کند
-            و پس از این خرید، قیمت کاتالوگ هم خودکار به‌روز می‌شود.
+            قیمت خرید واقعی ماده را وارد کنید. هزینه‌های جانبی به نسبت ارزش اقلام توزیع می‌شوند و قیمت تمام‌شده کاتالوگ مواد را به‌روز می‌کنند.
           </p>
         ) : null}
 

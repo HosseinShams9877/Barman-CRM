@@ -1,9 +1,15 @@
 /**
- * OrderDetail — جزئیات سفارش/پیش‌فاکتور (PHASE_04 §۱۰).
+ * OrderDetail — پرونده سفارش/پیش‌فاکتور، هم‌شکل با Demo (app/order.js).
  *
- * بخش‌ها: خط لوله ۱۱ مرحله‌ای، خلاصه قرارداد، جدول اقلام، اقدامات مرحله،
- * بلوک مالی (برنامه پرداخت، رسیدها، چک‌ها — فقط با مجوز money.view، R-32)،
- * تاریخچه مرحله و سندهای تحویل، و لغو سفارش.
+ * ساختار صفحه از Demo بازسازی شده است:
+ *   - سربرگ `os-head` (شناسه، مشتری، چیپ وضعیت/مرحله، جعبه‌های جمع/دریافت/مانده، اقدام‌ها)
+ *   - نوار مراحل `br-step os-steps` (order.js:60-66 — stepsHtml)
+ *   - کادر «کار شما در این مرحله» (`.order-work`، معادل `frame()` در order.js:646-655)
+ *   - بخش‌های اطلاعاتی `os-sec` (اقلام، خلاصه، مبالغ، دریافت‌ها، تاریخچه)
+ *
+ * نکته مهم: پنل اقدام مرحله **درون جریان صفحه** رندر می‌شود، نه به‌صورت
+ * نوار شناور/مدال. هیچ دیالوگی خودکار باز نمی‌شود؛ دیالوگ‌ها فقط با
+ * کلیک کاربر باز می‌شوند (مثل دکمه ویرایش).
  *
  * سرور منبع حقیقت است (R-02): دکمه‌ها بر اساس مجوز کلاینت پنهان
  * می‌شوند ولی هر مسیر API مجدداً مجوز را بررسی می‌کند. نسخه noMoney
@@ -17,24 +23,22 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Button, Card } from "@components/ui";
+import { Button } from "@components/ui";
+import { Icon, type IconName } from "@components/ui/Icon";
 import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, instantToJalali, parseJalali } from "@core/calendar";
 import { faErrorMap } from "@core/validation";
-import { ORDER_STATUS_LABELS, getStageByStep } from "../constants";
+import { ORDER_STATUS_LABELS, getStageByStep, ORDER_STAGES } from "../constants";
 import { cancelOrderSchema } from "../schemas/order.schema";
 import { useOrderDetailQuery } from "../hooks/useOrders";
 import {
   useCancelOrderMutation,
   usePrintTokenMutation,
 } from "../hooks/useOrderMutations";
-import type {
-  OrderDetail as OrderDetailType,
-  OrderDetailNoMoney,
-} from "../types/order.types";
+import type { OrderStageKey, StageOwnerRole } from "../constants/orderStage";
 import { OrderPipeline } from "./OrderPipeline";
 import { StageActions } from "./StageActions";
 import { PaymentPlanBuilder } from "./PaymentPlanBuilder";
@@ -45,9 +49,6 @@ import { OrderFormDialog } from "./OrderFormDialog";
 export type OrderDetailProps = {
   id: string;
 };
-
-/** نوع سفارش — کامل یا noMoney (R-32). */
-type AnyOrder = OrderDetailType | OrderDetailNoMoney;
 
 /** برچسب نوع خط محصول (همان مقادیر leads LINE). */
 const LINE_LABELS: Readonly<Record<"prod" | "agency", string>> = {
@@ -62,6 +63,48 @@ const LOG_KIND_LABELS: Readonly<Record<string, string>> = {
   skip: "پرش مراحل تولید",
   cancel: "لغو سفارش",
   done: "اتمام سفارش",
+};
+
+/** آیکن هر مرحله — Demo core.js:156-168. */
+const STAGE_ICONS: Readonly<Record<OrderStageKey, IconName>> = {
+  draft: "filePlus",
+  smgr: "userSearch",
+  mgr: "shield",
+  send: "send",
+  pay: "card",
+  paccept: "calendar",
+  make: "factory",
+  qc: "checkCircle",
+  daccept: "clipboard",
+  prep: "box",
+  deliver: "truck",
+};
+
+/** برچسب نقش مسئول مرحله (core.js:156-168). */
+const WHO_LABELS: Readonly<Record<StageOwnerRole, string>> = {
+  sales: "کارشناس فروش",
+  salesManager: "مدیر فروش",
+  management: "مدیر",
+  finance: "مالی",
+  production: "تولید",
+  depot: "انبار",
+};
+
+/**
+ * راهنمای گام‌های مرحله — عیناً Demo (app/order.js:634-645 `GUIDE`).
+ * مراحل ۱ و ۴..۱۱ راهنما ندارند؛ برای ۱ فرم کامل خودش راهنماست.
+ */
+const STAGE_GUIDES: Readonly<Record<number, readonly string[]>> = {
+  2: ["اقلام و مبلغ", "شرایط پرداخت", "نکته‌های سیستم", "تأیید یا برگشت"],
+  3: ["اقلام و مبلغ", "شرایط پرداخت", "نکته‌های سیستم", "تأیید یا برگشت"],
+  4: ["دیدن پیش‌فاکتور", "انتخاب راه ارسال", "«ارسال شد»"],
+  5: ["شرایط قرار", "نحوه تأیید مشتری", "ثبت آنچه رسید", "قطعی کردن"],
+  6: ["اقلام تولید", "کنترل مواد اولیه", "زمان‌بندی", "قبول"],
+  7: ["اقلام تولید", "مواد اولیه", "شروع / پایان تولید"],
+  8: ["سالم و ضایعات", "کنترل‌ها", "ارسال به دپو یا مشتری"],
+  9: ["شمارش و تطبیق", "قبول"],
+  10: ["اقلام", "چک‌لیست", "تعداد بسته", "«آماده شد»"],
+  11: ["اقلام", "تحویل‌گیرنده", "«تحویل شد»"],
 };
 
 /** تاریخ خالص `YYYY/MM/DD` به نمایش فارسی — اگر نامعتبر بود خود رشته. */
@@ -82,6 +125,12 @@ function stageMove(from: number | null, to: number): string {
   if (from === null) return toLabel;
   const fromLabel = getStageByStep(from)?.label ?? `مرحله ${from}`;
   return `${fromLabel} ← ${toLabel}`;
+}
+
+/** مهلت مرحله (میلی‌ثانیه) به متن کوتاه فارسی. */
+function dueFa(dueMs: number): string {
+  const hours = Math.round(dueMs / 3_600_000);
+  return hours >= 24 ? `${toFaDigits(Math.round(hours / 24))} روز` : `${toFaDigits(hours)} ساعت`;
 }
 
 export function OrderDetail({ id }: OrderDetailProps) {
@@ -130,6 +179,11 @@ export function OrderDetail({ id }: OrderDetailProps) {
   /** ویرایش فقط در مرحله پیش از تولید. */
   const canEditHere = canEdit && isOpen && order.stage <= 5;
 
+  const currentStage = getStageByStep(order.stage);
+  const nextStage = ORDER_STAGES.find((s) => s.step === order.stage + 1);
+  const guide = STAGE_GUIDES[order.stage] ?? [];
+  const showsWorkspace = isOpen && canChange;
+
   const handlePrint = (): void => {
     printToken.mutate(
       { id },
@@ -163,207 +217,295 @@ export function OrderDetail({ id }: OrderDetailProps) {
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="page-head">
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap gap-3 items-center">
-            <h1 className="h1">پیش‌فاکتور {toFaDigits(order.id)}</h1>
-            <span className="tag-chip" data-tone="info">
-              {ORDER_STATUS_LABELS[order.status]}
-            </span>
-            <span className="tag-chip" data-tone="warning">
-              مرحله {toFaDigits(String(order.stage))} —{" "}
-              {getStageByStep(order.stage)?.label ?? ""}
-            </span>
+    <div className="order-detail-shell flex flex-col gap-4">
+      {/* سربرگ پرونده — Demo order.js:51-58 headHtml / br.css .os-head */}
+      <header className="card os-head">
+        <div className="os-title">
+          <span className="os-file-icon" aria-hidden="true">
+            <Icon name="file" />
+          </span>
+          <div className="os-title-main">
+            <h1 className="os-h1">
+              <span>پیش‌فاکتور {toFaDigits(order.id)}</span>
+              {order.accountName ? <span className="os-account"> — {order.accountName}</span> : null}
+            </h1>
+            <p className="os-meta">
+              <span
+                className="tag-chip"
+                data-tone={order.status === "done" ? "success" : order.status === "cancelled" ? "danger" : "info"}
+              >
+                {ORDER_STATUS_LABELS[order.status]}
+              </span>
+              <span className="tag-chip" data-tone="warning">
+                مرحله {toFaDigits(String(order.stage))} — {currentStage?.label ?? ""}
+              </span>
+              <span>{LINE_LABELS[order.line]}</span>
+              {order.contactName ? <span>{order.contactName}</span> : null}
+              <span>مسؤول: {order.ownerName ?? "—"}</span>
+            </p>
           </div>
-          <p className="field-hint">
-            {LINE_LABELS[order.line]}{" "}
-            {order.accountName ? `• ${order.accountName}` : ""}
-            {order.contactName ? ` • ${order.contactName}` : ""}• مسؤول:{" "}
-            {order.ownerName ?? "—"}
-          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="ghost"
-            onClick={handlePrint}
-            isLoading={printToken.isPending}
-          >
-            چاپ پیش‌فاکتور
-          </Button>
-          {canEditHere ? (
-            <Button variant="ghost" onClick={() => setEditOpen(true)}>
-              ویرایش
-            </Button>
+        <div className="os-side">
+          {hasMoney ? (
+            <div className="os-sum">
+              <div>
+                <small>جمع کل</small>
+                <b>
+                  {formatToman(order.calc.total)} <em>تومان</em>
+                </b>
+              </div>
+              {order.stage >= 5 || !isOpen ? (
+                <div>
+                  <small>دریافت‌شده</small>
+                  <b>{formatToman(order.paid)}</b>
+                </div>
+              ) : null}
+              {order.stage >= 5 || !isOpen ? (
+                <div>
+                  <small>مانده</small>
+                  <b data-tone={order.balance > 0 ? "warning" : "success"}>
+                    {formatToman(order.balance)}
+                  </b>
+                </div>
+              ) : null}
+            </div>
           ) : null}
-          <Link className="btn btn-ghost" href="/orders">
-            بازگشت به لیست
-          </Link>
+          <div className="os-acts">
+            <Button variant="ghost" size="sm" onClick={handlePrint} isLoading={printToken.isPending}>
+              چاپ پیش‌فاکتور
+            </Button>
+            {canEditHere ? (
+              <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
+                ویرایش
+              </Button>
+            ) : null}
+            <Link className="btn btn-ghost btn-sm" href="/orders">
+              بازگشت به لیست
+            </Link>
+          </div>
         </div>
-      </div>
+      </header>
 
       {order.backNote ? (
-        <Card>
-          <div className="flex flex-col gap-2">
+        <div className="alert alert-warning os-backnote">
+          <Icon name="alert" />
+          <div>
             <h2 className="h3">یادداشت بازگشت</h2>
             <p className="timeline-note">{order.backNote.text}</p>
             <p className="field-hint">
               {order.backNote.by} — {atFa(order.backNote.t)}
             </p>
           </div>
-        </Card>
+        </div>
       ) : null}
 
+      {/* نوار مراحل — Demo stepsHtml (order.js:60-66) */}
       <OrderPipeline
         stage={order.stage}
         stageKey={order.stageKey}
         status={order.status}
         skipped={order.skipped}
+        times={order.times}
       />
 
-      {/* اقدام مرحله فعلی در بالای صفحه — بررسی و تصمیم بدون اسکرول (فاز ۱۰) */}
-      <StageActions order={order} />
-
-      <Card>
-        <div className="flex flex-col gap-4">
-          <h2 className="h3">خلاصه سفارش</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-            <div>
-              <p className="field-label">سررسید نهایی</p>
-              <p>{isoToFa(order.dueDate) ?? "—"}</p>
+      {/* کادر کار مرحله یا هشدار انتظار — Demo frame/waitBox (order.js:628-656) */}
+      {showsWorkspace && currentStage ? (
+        <section className="order-work" aria-label={`کار مرحله ${currentStage.label}`}>
+          <header className="order-work-head">
+            <span className="order-work-icon" aria-hidden="true">
+              <Icon name={STAGE_ICONS[order.stageKey]} />
+            </span>
+            <div className="order-work-title">
+              <small>کار شما در این مرحله</small>
+              <h2>{currentStage.label}</h2>
+              <p>{currentStage.action}</p>
             </div>
-            <div>
-              <p className="field-label">تاریخ ثبت</p>
-              <p>{atFa(order.createdAt)}</p>
-            </div>
-            <div>
-              <p className="field-label">اعتبار پیش‌فاکتور</p>
-              <p>{toFaDigits(String(order.validDays))} روز</p>
-            </div>
-            <div>
-              <p className="field-label">تعداد اقلام</p>
-              <p>{toFaDigits(String(order.itemCount))}</p>
-            </div>
-            <div>
-              <p className="field-label">پیش‌تنظیم پرداخت</p>
-              <p>{order.preset.length > 0 ? order.preset : "—"}</p>
-            </div>
-            <div>
-              <p className="field-label">مالیات</p>
-              <p>{order.noVat ? "بدون مالیات" : "مشمول مالیات"}</p>
-            </div>
-          </div>
-          {order.note.length > 0 ? (
-            <div>
-              <p className="field-label">یادداشت</p>
-              <p className="timeline-note">{order.note}</p>
-            </div>
+            <span className="order-work-due">
+              <Icon name="clock" size="icon-sm" />
+              {dueFa(order.stageDue)}
+            </span>
+          </header>
+          {guide.length > 0 ? (
+            <ol className="order-work-guide">
+              {guide.map((text, i) => (
+                <li key={text}>
+                  <i>{toFaDigits(i + 1)}</i>
+                  {text}
+                </li>
+              ))}
+            </ol>
           ) : null}
-        </div>
-      </Card>
-
-      <Card>
-        <div className="flex flex-col gap-4">
-          <h2 className="h3">اقلام سفارش</h2>
-          <div className="tbl-wrap">
-            <table className="tbl">
-              <caption>اقلام پیش‌فاکتور</caption>
-              <thead>
-                <tr>
-                  <th scope="col">ردیف</th>
-                  <th scope="col">محصول</th>
-                  <th scope="col">رنگ</th>
-                  <th scope="col">تعداد</th>
-                  {hasMoney ? <th scope="col">قیمت واحد</th> : null}
-                  {hasMoney ? <th scope="col">تخفیف قلم</th> : null}
-                  {hasMoney ? <th scope="col">مبلغ قلم</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {order.items.map((item, i) => (
-                  <tr key={item.id}>
-                    <td>{toFaDigits(String(i + 1))}</td>
-                    <td>
-                      <div className="flex flex-col gap-1">
-                        <span>{item.productName.length > 0 ? item.productName : item.productId}</span>
-                        {item.productCode.length > 0 ? (
-                          <span className="field-hint" dir="ltr">
-                            {item.productCode} • {item.unit}
-                          </span>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td>{item.color.length > 0 ? item.color : "—"}</td>
-                    <td>
-                      <span dir="ltr">
-                        {toFaDigits(String(item.qty))} {item.unit}
-                      </span>
-                    </td>
-                    {hasMoney && "price" in item ? (
-                      <>
-                        <td>
-                          <span dir="ltr">{formatToman(item.price)} تومان</span>
-                        </td>
-                        <td>
-                          <span dir="ltr">{toFaDigits(String(item.discount))}٪</span>
-                        </td>
-                        <td>
-                          <span dir="ltr">
-                            {formatToman(
-                              Math.round(item.qty * item.price * (100 - item.discount)) /
-                                100,
-                            )}{" "} تومان
-                          </span>
-                        </td>
-                      </>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="order-work-body">
+            <StageActions order={order} />
           </div>
-        </div>
-      </Card>
-
-      {hasMoney ? (
-        <Card>
-          <div className="flex flex-col gap-4">
-            <h2 className="h3">محاسبه مبالغ</h2>
-            <div className="tbl-wrap">
-              <table className="tbl">
-                <caption>خلاصه مالی پیش‌فاکتور</caption>
-                <tbody>
-                  <SummaryRow label="جمع اقلام" value={order.calc.sub} />
-                  <SummaryRow
-                    label={`تخفیف کل (${toFaDigits(String(order.discPct))}٪)`}
-                    value={-order.calc.disc}
-                  />
-                  <SummaryRow
-                    label="هزینه‌های جانبی (حمل + نصب)"
-                    value={order.calc.extra}
-                  />
-                  <SummaryRow label="مبلغ خالص" value={order.calc.net} />
-                  <SummaryRow
-                    label="مالیات بر ارزش افزوده"
-                    value={order.calc.vat}
-                    muted={order.noVat}
-                  />
-                  <SummaryRow label="مبلغ نهایی" value={order.calc.total} strong />
-                  <SummaryRow label="پرداخت‌شده" value={order.paid} />
-                  <SummaryRow label="مانده" value={order.balance} strong />
-                </tbody>
-              </table>
-            </div>
-            <p className="field-hint">
-              مبالغ همیشه محاسبه می‌شوند و ذخیره نمی‌شوند (CD-29) — گردکردن
-              مبالغ به نزدیک‌ترین ۱۰٬۰۰۰ تومان فقط در مولد برنامه پرداخت (R-08).
+          {nextStage ? (
+            <p className="order-work-next">
+              <Icon name="left" size="icon-sm" />
+              بعد از این، پرونده می‌رود به <b>{nextStage.label}</b> ({WHO_LABELS[nextStage.who]})
             </p>
+          ) : null}
+        </section>
+      ) : isOpen && currentStage ? (
+        <div className="alert alert-info os-wait">
+          <Icon name="clock" />
+          <span>
+            <b>منتظر «{currentStage.label}»</b>
+            <br />
+            دست {WHO_LABELS[currentStage.who]} — {currentStage.action}
+          </span>
+        </div>
+      ) : null}
+
+      {order.status === "done" ? (
+        <div className="alert alert-info os-wait">
+          <Icon name="checkCircle" />
+          <span>
+            <b>سفارش تحویل شد و پرونده بسته است.</b>
+            {hasMoney && order.balance > 0
+              ? ` مانده حساب مشتری: ${formatToman(order.balance)} تومان (در دریافتنی‌ها)`
+              : null}
+          </span>
+        </div>
+      ) : null}
+      {order.status === "cancelled" ? (
+        <div className="alert alert-warning os-wait">
+          <Icon name="x" />
+          <span>
+            <b>لغو شده</b>
+            {order.cancelReason ?? ""}
+          </span>
+        </div>
+      ) : null}
+
+      {/* خلاصه سفارش */}
+      <section className="card os-sec">
+        <h2 className="h3">
+          <Icon name="fileCheck" size="icon-sm" /> خلاصه سفارش
+        </h2>
+        <dl className="os-kv">
+          <div>
+            <dt>سررسید نهایی</dt>
+            <dd>{isoToFa(order.dueDate) ?? "—"}</dd>
           </div>
-        </Card>
+          <div>
+            <dt>تاریخ ثبت</dt>
+            <dd>{atFa(order.createdAt)}</dd>
+          </div>
+          <div>
+            <dt>اعتبار پیش‌فاکتور</dt>
+            <dd>{toFaDigits(String(order.validDays))} روز</dd>
+          </div>
+          <div>
+            <dt>تعداد اقلام</dt>
+            <dd>{toFaDigits(String(order.itemCount))}</dd>
+          </div>
+          <div>
+            <dt>پیش‌تنظیم پرداخت</dt>
+            <dd>{order.preset.length > 0 ? order.preset : "—"}</dd>
+          </div>
+          <div>
+            <dt>مالیات</dt>
+            <dd>{order.noVat ? "بدون مالیات" : "مشمول مالیات"}</dd>
+          </div>
+        </dl>
+        {order.note.length > 0 ? (
+          <p className="os-note">
+            <Icon name="edit" size="icon-sm" />
+            {order.note}
+          </p>
+        ) : null}
+      </section>
+
+      {/* اقلام */}
+      <section className="card os-sec">
+        <h2 className="h3">
+          <Icon name="box" size="icon-sm" /> اقلام سفارش
+        </h2>
+        <div className="tbl-wrap">
+          <table className="tbl os-items">
+            <caption className="sr-only">اقلام پیش‌فاکتور</caption>
+            <thead>
+              <tr>
+                <th scope="col">ردیف</th>
+                <th scope="col">محصول</th>
+                <th scope="col">رنگ</th>
+                <th scope="col">تعداد</th>
+                {hasMoney ? <th scope="col">قیمت واحد</th> : null}
+                {hasMoney ? <th scope="col">تخفیف قلم</th> : null}
+                {hasMoney ? <th scope="col">مبلغ قلم</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {order.items.map((item, i) => (
+                <tr key={item.id}>
+                  <td>{toFaDigits(String(i + 1))}</td>
+                  <td>
+                    <div className="flex flex-col gap-1">
+                      <b>{item.productName.length > 0 ? item.productName : item.productId}</b>
+                      {item.productCode.length > 0 ? (
+                        <span className="field-hint" dir="ltr">
+                          {item.productCode} • {item.unit}
+                        </span>
+                      ) : null}
+                    </div>
+                  </td>
+                  <td>{item.color.length > 0 ? item.color : "—"}</td>
+                  <td>
+                    <span dir="ltr">
+                      {toFaDigits(String(item.qty))} {item.unit}
+                    </span>
+                  </td>
+                  {hasMoney && "price" in item ? (
+                    <>
+                      <td>
+                        <span dir="ltr">{formatToman(item.price)} تومان</span>
+                      </td>
+                      <td>
+                        <span dir="ltr">{toFaDigits(String(item.discount))}٪</span>
+                      </td>
+                      <td>
+                        <span dir="ltr">
+                          {formatToman(
+                            Math.round(item.qty * item.price * (100 - item.discount)) / 100,
+                          )}{" "}
+                          تومان
+                        </span>
+                      </td>
+                    </>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* مبالغ — Demo totalsHtml / br.css .os-tot */}
+      {hasMoney ? (
+        <section className="card os-sec">
+          <h2 className="h3">
+            <Icon name="coins" size="icon-sm" /> محاسبه مبالغ
+          </h2>
+          <dl className="os-tot">
+            <SummaryRow label="جمع اقلام" value={order.calc.sub} />
+            <SummaryRow
+              label={`تخفیف کل (${toFaDigits(String(order.discPct))}٪)`}
+              value={-order.calc.disc}
+            />
+            <SummaryRow label="هزینه‌های جانبی (حمل + نصب)" value={order.calc.extra} />
+            <SummaryRow label="مبلغ خالص" value={order.calc.net} />
+            <SummaryRow label="مالیات بر ارزش افزوده" value={order.calc.vat} muted={order.noVat} />
+            <SummaryRow label="مبلغ نهایی" value={order.calc.total} strong />
+            <SummaryRow label="پرداخت‌شده" value={order.paid} />
+            <SummaryRow label="مانده" value={order.balance} strong />
+          </dl>
+          <p className="field-hint">
+            مبالغ همیشه محاسبه می‌شوند و ذخیره نمی‌شوند (CD-29) — گردکردن مبالغ به
+            نزدیک‌ترین ۱۰٬۰۰۰ تومان فقط در مولد برنامه پرداخت (R-08).
+          </p>
+        </section>
       ) : (
-        <p className="text-muted">
-          نقش شما مجوز مشاهده مبالغ این سفارش را ندارد (R-32).
-        </p>
+        <p className="text-muted">نقش شما مجوز مشاهده مبالغ این سفارش را ندارد (R-32).</p>
       )}
 
       {canSeeMoney && hasMoney ? (
@@ -374,76 +516,133 @@ export function OrderDetail({ id }: OrderDetailProps) {
         </>
       ) : null}
 
-      <Card>
-        <div className="flex flex-col gap-4">
-          <h2 className="h3">تاریخچه مرحله</h2>
-          {order.stageLog.length > 0 ? (
-            <ul className="timeline">
-              {[...order.stageLog]
-                .sort((a, b) => b.at - a.at)
-                .map((entry) => (
-                  <li className="timeline-item" key={entry.id}>
-                    <div className="timeline-item-head">
-                      <span className="tag-chip" data-tone="info">
-                        {LOG_KIND_LABELS[entry.kind] ?? "تغییر مرحله"}
-                      </span>
-                      <span className="field-hint">
-                        {entry.byName ?? "—"} — {atFa(entry.at)}
-                      </span>
-                    </div>
-                    <p className="font-medium">
-                      {stageMove(entry.fromStage, entry.toStage)}
-                    </p>
-                    {entry.note.length > 0 ? (
-                      <p className="timeline-note">{entry.note}</p>
-                    ) : null}
-                  </li>
-                ))}
-            </ul>
-          ) : (
-            <p className="text-muted">هنوز رخدادی ثبت نشده است.</p>
-          )}
-        </div>
-      </Card>
+      {/* اطلاعات تولید — Demo infoSecs (order.js:603-604) */}
+      {order.prod?.acceptedAt ? (
+        <section className="card os-sec">
+          <h2 className="h3">
+            <Icon name="factory" size="icon-sm" /> تولید
+          </h2>
+          <dl className="os-kv">
+            <div>
+              <dt>زمان‌بندی</dt>
+              <dd>
+                {isoToFa(order.prod.start) ?? "—"} تا {isoToFa(order.prod.end) ?? "—"}
+              </dd>
+            </div>
+            <div>
+              <dt>شروع واقعی</dt>
+              <dd>{order.prod.startedAt ? atFa(order.prod.startedAt) : "—"}</dd>
+            </div>
+            <div>
+              <dt>کنترل کیفیت</dt>
+              <dd>{order.prod.qc ? "ثبت شده" : "—"}</dd>
+            </div>
+          </dl>
+          {order.prod.note.length > 0 ? (
+            <p className="os-note">
+              <Icon name="edit" size="icon-sm" />
+              {order.prod.note}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
-      {order.handoffs.length > 0 ? (
-        <Card>
-          <div className="flex flex-col gap-4">
-            <h2 className="h3">سندهای تحویل (TR-)</h2>
-            <ul className="timeline">
-              {order.handoffs.map((handoff) => (
-                <li className="timeline-item" key={handoff.id}>
+      {order.prep ? (
+        <section className="card os-sec">
+          <h2 className="h3">
+            <Icon name="box" size="icon-sm" /> آماده‌سازی بار
+          </h2>
+          <p>
+            {toFaDigits(String(order.prep.packs))} بسته — {atFa(order.prep.t)}
+          </p>
+          {order.prep.note.length > 0 ? (
+            <p className="os-note">
+              <Icon name="edit" size="icon-sm" />
+              {order.prep.note}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
+      {order.delivered ? (
+        <section className="card os-sec">
+          <h2 className="h3">
+            <Icon name="truck" size="icon-sm" /> تحویل
+          </h2>
+          <p>
+            تحویل به <b>{order.delivered.to}</b> در {atFa(order.delivered.t)}
+          </p>
+        </section>
+      ) : null}
+
+      <section className="card os-sec">
+        <h2 className="h3">
+          <Icon name="clock" size="icon-sm" /> تاریخچه مرحله
+        </h2>
+        {order.stageLog.length > 0 ? (
+          <ul className="timeline">
+            {[...order.stageLog]
+              .sort((a, b) => b.at - a.at)
+              .map((entry) => (
+                <li className="timeline-item" key={entry.id}>
                   <div className="timeline-item-head">
+                    <span className="tag-chip" data-tone="info">
+                      {LOG_KIND_LABELS[entry.kind] ?? "تغییر مرحله"}
+                    </span>
                     <span className="field-hint">
-                      {handoff.byName ?? "—"} — {atFa(handoff.at)}
+                      {entry.byName ?? "—"} — {atFa(entry.at)}
                     </span>
                   </div>
-                  <ul className="flex flex-col gap-1">
-                    {handoff.lines.map((line, i) => (
-                      <li key={`${handoff.id}-${i}`} dir="ltr">
-                        {line.productId} • {toFaDigits(String(line.qty))}
-                        {line.color.length > 0 ? ` • ${line.color}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                  {handoff.note.length > 0 ? (
-                    <p className="timeline-note">{handoff.note}</p>
+                  <p className="font-medium">{stageMove(entry.fromStage, entry.toStage)}</p>
+                  {entry.note.length > 0 ? (
+                    <p className="timeline-note">{entry.note}</p>
                   ) : null}
                 </li>
               ))}
-            </ul>
-          </div>
-        </Card>
+          </ul>
+        ) : (
+          <p className="text-muted">هنوز رخدادی ثبت نشده است.</p>
+        )}
+      </section>
+
+      {order.handoffs.length > 0 ? (
+        <section className="card os-sec">
+          <h2 className="h3">
+            <Icon name="truck" size="icon-sm" /> سندهای تحویل (TR-)
+          </h2>
+          <ul className="timeline">
+            {order.handoffs.map((handoff) => (
+              <li className="timeline-item" key={handoff.id}>
+                <div className="timeline-item-head">
+                  <span className="field-hint">
+                    {handoff.byName ?? "—"} — {atFa(handoff.at)}
+                  </span>
+                </div>
+                <ul className="flex flex-col gap-1">
+                  {handoff.lines.map((line, i) => (
+                    <li key={`${handoff.id}-${i}`} dir="ltr">
+                      {line.productId} • {toFaDigits(String(line.qty))}
+                      {line.color.length > 0 ? ` • ${line.color}` : ""}
+                    </li>
+                  ))}
+                </ul>
+                {handoff.note.length > 0 ? (
+                  <p className="timeline-note">{handoff.note}</p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
       ) : null}
 
       {canCancelHere ? (
-        <Card>
+        <section className="card os-sec">
           <form className="flex flex-col gap-3" onSubmit={handleCancel} noValidate>
             <div>
               <h2 className="h3">لغو سفارش</h2>
               <p className="field-hint">
-                لغو فقط در مراحل قبل از تولید ممکن است (order.js:59) و نیاز به
-                یادداشت دلیل دارد.
+                لغو فقط در مراحل قبل از تولید ممکن است (order.js:59) و نیاز به یادداشت
+                دلیل دارد.
               </p>
             </div>
             <div className="field">
@@ -476,7 +675,7 @@ export function OrderDetail({ id }: OrderDetailProps) {
               </Button>
             </div>
           </form>
-        </Card>
+        </section>
       ) : null}
 
       {editOpen ? (
@@ -486,7 +685,7 @@ export function OrderDetail({ id }: OrderDetailProps) {
   );
 }
 
-/** ردیف جدول خلاصه مبالغ — فقط نمایش، بدون محاسبه‌ی جدید (CD-29). */
+/** ردیف خلاصه مبالغ — همان ساختار `<dl class="os-tot">` Demo (بدون محاسبه‌ی جدید، CD-29). */
 function SummaryRow({
   label,
   value,
@@ -499,11 +698,9 @@ function SummaryRow({
   muted?: boolean;
 }) {
   return (
-    <tr>
-      <th scope="row" className={strong ? "font-bold" : ""}>
-        {label}
-      </th>
-      <td className={strong ? "font-bold" : ""}>
+    <div className={strong ? "os-tot-strong" : undefined}>
+      <dt>{label}</dt>
+      <dd>
         {muted ? (
           <span className="text-muted">مشمول نیست</span>
         ) : (
@@ -511,7 +708,7 @@ function SummaryRow({
             {formatToman(Math.abs(value))} تومان{value < 0 ? " (−)" : ""}
           </span>
         )}
-      </td>
-    </tr>
+      </dd>
+    </div>
   );
 }
