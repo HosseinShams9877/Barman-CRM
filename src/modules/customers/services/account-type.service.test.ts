@@ -21,6 +21,7 @@ vi.mock("@core/database/client", () => ({
       findFirst: vi.fn(),
     },
     account: { groupBy: vi.fn(), count: vi.fn() },
+    $executeRaw: vi.fn(),
     // مورد نیاز برای side-effect.seed
     role: { upsert: vi.fn() },
     user: { findMany: vi.fn(), upsert: vi.fn(), count: vi.fn() },
@@ -50,6 +51,7 @@ const mocked = vi.mocked(prisma) as unknown as {
     findFirst: ReturnType<typeof vi.fn>;
   };
   account: { groupBy: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
+  $executeRaw: ReturnType<typeof vi.fn>;
 };
 
 const ROW = {
@@ -78,6 +80,23 @@ describe("listAccountTypes", () => {
     expect(rows.map((r) => r.key)).toEqual(["customer", "unknown"]);
     expect(rows[0]?.usageCount).toBe(5);
     expect(rows[1]?.usageCount).toBe(0);
+    expect(mocked.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it("فهرست خالی → بازیابی انواع اولیه پیش از پاسخ", async () => {
+    const defaults = [
+      ROW,
+      { ...ROW, key: "supplier" },
+      { ...ROW, key: "partner" },
+      { ...ROW, key: "unknown", requiresName: false, system: true },
+    ];
+    mocked.accountType.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce(defaults);
+    mocked.account.groupBy.mockResolvedValue([]);
+
+    const rows = await listAccountTypes();
+
+    expect(mocked.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(rows.map(({ key }) => key)).toEqual(["customer", "supplier", "partner", "unknown"]);
   });
 });
 
@@ -149,6 +168,13 @@ describe("deleteAccountType", () => {
 });
 
 describe("assertAccountType", () => {
+  it("اعتبارسنجی نوع اولیه بدون درخواست قبلی فهرست", async () => {
+    mocked.accountType.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(ROW);
+
+    await expect(assertAccountType("customer")).resolves.toMatchObject({ key: "customer" });
+    expect(mocked.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
   it("نوع نامعتبر → ۴۰۰", async () => {
     mocked.accountType.findUnique.mockResolvedValue(null);
     await expect(assertAccountType("nope")).rejects.toMatchObject({ status: 400 });

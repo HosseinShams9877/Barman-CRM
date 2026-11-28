@@ -36,6 +36,7 @@
 import { z } from "zod";
 import { ORDER_BUCKETS } from "../constants/buckets";
 import { isIncompleteCheque } from "../lib/cheque";
+import { canActOnStage, canCancelOrder } from "../lib/order-permissions";
 import { ROLE_TASKS, matchesTask } from "@modules/home/constants/tasks";
 import { instantToJalaliIso, startOfToday } from "@core/calendar";
 import { prisma } from "@core/database/client";
@@ -55,7 +56,6 @@ import {
   stageDueMs,
   stageWho,
   type OrderStageKey,
-  type StageOwnerRole,
 } from "../constants";
 import type {
   OrderCalc,
@@ -185,23 +185,7 @@ export function assertDiscountCap(discPct: number, caps: DiscountCapMap | null, 
   }
 }
 
-// --- ماتریس جابه‌جایی مرحله (can(o,r) — core.js:182-189) --------------------
-
-/** آیا این نقش می‌تواند اقدام این مرحله را انجام دهد؟ (چندنقشی — هرکافی) */
-export function canActOnStage(order: { status: string; stage: number; ownerId: string | null }, roles: Role[], actorId: string): boolean {
-  if (order.status !== "open") return false; // closed/cancelled → همه غیرفعال
-  if (roles.includes("management") || roles.includes("admin")) return true;
-  const stageKey = stageKeyOf(order.stage);
-  if (stageKey === null) return false;
-  if (order.stage === 5) {
-    return roles.includes("finance");
-  }
-  const who: StageOwnerRole = stageWho(stageKey);
-  if (who === "sales") {
-    return (roles.includes("sales") && order.ownerId === actorId) || roles.includes("salesManager");
-  }
-  return roles.includes(who);
-}
+export { canActOnStage } from "../lib/order-permissions";
 
 // --- کمک‌ها ----------------------------------------------------------------
 
@@ -1497,13 +1481,7 @@ export async function cancelOrder(
   if (!row) throw notFound("سفارش مورد نظر پیدا نشد.");
   assertOpen(row);
 
-  const canCancel =
-    row.stage <= 5 &&
-    (actor.roles.includes("management") ||
-      actor.roles.includes("admin") ||
-      actor.roles.includes("salesManager") ||
-      (actor.roles.includes("sales") && row.ownerId === actor.userId));
-  if (!canCancel) {
+  if (!canCancelOrder(row, actor.roles, actor.userId)) {
     throw forbidden("لغو این سفارش مجاز نیست.");
   }
 

@@ -123,6 +123,8 @@ export const PERMISSION_MATRIX: PermissionMatrix = {
     "reports.view",
     "money.view",
     "orders.view",
+    // تأیید مشتری و پرداخت — مرحله ۵ (app/core.js:186).
+    "orders.status.change",
     // فاز ۷: تب مشتریان و تأمین‌کننده‌ها در مدیریت (admin.js:11-12 —
     // SEE/EDIT finance).
     "customers.view",

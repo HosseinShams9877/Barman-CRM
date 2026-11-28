@@ -64,6 +64,7 @@ describe("ماتریس نقش‌ها (AUTH §۲.۲)", () => {
     expect(perms.has("finance.edit")).toBe(true);
     expect(perms.has("money.view")).toBe(true);
     expect(perms.has("orders.view")).toBe(true);
+    expect(perms.has("orders.status.change")).toBe(true);
     expect(perms.has("leads.view")).toBe(false);
     expect(perms.has("production.edit")).toBe(false);
   });

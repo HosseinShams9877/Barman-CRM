@@ -69,7 +69,15 @@ export function AccountTypesPanel({ canEdit }: Props) {
   };
 
   if (query.isLoading) return <LoadingState label="در حال بارگذاری انواع حساب…" />;
-  if (query.isError) return <ErrorState message={query.error?.message ?? "خطا در بارگذاری."} />;
+  if (query.isError && !query.data) {
+    return (
+      <ErrorState
+        message={query.error.message}
+        onRetry={() => void query.refetch()}
+        retrying={query.isFetching}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">

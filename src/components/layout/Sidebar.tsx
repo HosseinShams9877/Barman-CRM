@@ -16,7 +16,11 @@ type NavItem = { label: string; href: string; icon: IconName; permission?: Permi
 type NavGroup = { caption?: string; items: readonly NavItem[] };
 const item = (label: string, href: string, icon: IconName, permission?: Permission): NavItem => ({ label, href, icon, permission });
 const home = item("میز کار", "/", "grid");
-const newOrder = item("پیش‌فاکتور جدید", "/orders/new", "filePlus", "orders.create");
+// «پیش‌فاکتور جدید» در سایدبار ابتدا لیست پیش‌فاکتورها را باز می‌کند؛
+// دکمهٔ «+ پیش‌فاکتور جدید» در همان صفحه فرم را باز می‌کند (دستور مالک:
+// ناوبری سایدبار = صفحه، ساخت = اقدام روی صفحه — معادل CTA دمو در
+// app/flow.js:60 و app/orders.js:43).
+const newOrder = item("پیش‌فاکتور جدید", "/orders?bucket=pf", "filePlus", "orders.create");
 const products = item("محصولات", "/admin/products", "box", "catalog.products.read");
 const customers = item("مشتریان", "/admin/customers", "users", "customers.view");
 const maturities: NavGroup = { caption: "سررسیدها و بدهکاری‌ها", items: [
@@ -62,8 +66,8 @@ export const NAV_BY_ROLE: Readonly<Record<Role, readonly NavGroup[]>> = {
     { items: [home, item("پیگیری سرنخ‌ها", "/leads", "phone", "leads.view")] },
     { caption: "فروش", items: [
       newOrder,
-      // دو نمای متفاوت (فاز ۱۰): پیش‌فاکتورها (مراحل ۱–۳) و کارهای من.
-      item("پیش‌فاکتورهای من", "/orders?bucket=pf", "fileCheck", "orders.view"),
+      // «پیش‌فاکتور جدید» خودش به نمای پیش‌فاکتورها (?bucket=pf) می‌رود؛
+      // آیتم جداگانهٔ «پیش‌فاکتورهای من» به همان نشانی تکراری بود و حذف شد.
       item("سفارش‌های من", "/orders?bucket=mine", "layers", "orders.view"),
     ] }, salesInfo,
   ],
@@ -112,7 +116,17 @@ export function Sidebar({ open, onClose }: SidebarProps) {
     if (currentPath !== base) return false;
     if (url.hash) return hash === url.hash;
     if (url.search) return [...url.searchParams].every(([key, value]) => search.get(key) === value) && !hash;
-    return !hash && !search.has("new") && !search.has("status") && !search.has("task");
+    // لینک بدون query (مثل «مسیر سفارش‌ها» → /orders) فقط در نمای پایه فعال است؛
+    // با ?bucket/?status/?task/?overdue/?incomplete نمای دیگری فعال است.
+    return (
+      !hash &&
+      !search.has("new") &&
+      !search.has("status") &&
+      !search.has("task") &&
+      !search.has("bucket") &&
+      !search.has("overdue") &&
+      !search.has("incomplete")
+    );
   };
   return (
     <aside id="app-sidebar" className="sidebar" data-open={open ? "true" : "false"} aria-label="منوی پنل">

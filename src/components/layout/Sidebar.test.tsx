@@ -134,12 +134,14 @@ describe("Sidebar — رفع باگ ناوبری (هر آیتم <a> با href د
       screen.getByText(label).closest("a") as HTMLAnchorElement;
 
     expect(linkOf("پیگیری سرنخ‌ها").getAttribute("href")).toBe("/leads");
-    // فاز ۱۰: «پیش‌فاکتور جدید» مستقیم فرم را باز می‌کند و دو نمای
-    // پیش‌فاکتورها/سفارش‌های من از هم جدا شده‌اند.
-    expect(linkOf("پیش‌فاکتور جدید").getAttribute("href")).toBe("/orders/new");
-    // برچسب «پیش‌فاکتورهای من» در گروه کارهای من هم هست؛ لینک نمای فهرست را بررسی می‌کنیم.
+    // دستور مالک: «پیش‌فاکتور جدید» ابتدا فهرست پیش‌فاکتورها را باز می‌کند؛
+    // ساخت فرم با دکمهٔ همان صفحه انجام می‌شود.
+    expect(linkOf("پیش‌فاکتور جدید").getAttribute("href")).toBe("/orders?bucket=pf");
+    // «پیش‌فاکتورهای من» دیگر آیتم فهرست نیست؛ فقط وظیفهٔ «کارهای من» با
+    // ?task=draft باقی مانده است.
     const pfLinks = screen.getAllByText("پیش‌فاکتورهای من").map((el) => el.closest("a")?.getAttribute("href"));
-    expect(pfLinks).toContain("/orders?bucket=pf");
+    expect(pfLinks).toContain("/orders?task=draft");
+    expect(pfLinks).not.toContain("/orders?bucket=pf");
     expect(linkOf("سفارش‌های من").getAttribute("href")).toBe("/orders?bucket=mine");
     expect(linkOf("موجودی محصولات").getAttribute("href")).toBe("/stock");
     expect(linkOf("محصولات و قیمت‌ها").getAttribute("href")).toBe("/admin/products");
@@ -149,7 +151,7 @@ describe("Sidebar — رفع باگ ناوبری (هر آیتم <a> با href د
     expect(screen.queryByText("کاربران و دسترسی‌ها")).not.toBeInTheDocument();
   });
 
-  it("salesManager: منوی «فروش» دقیقاً مطابق Demo — بدون «پیش‌فاکتورها»", () => {
+  it("salesManager: منوی «فروش» بدون آیتم اضافی — «پیش‌فاکتور جدید» به فهرست می‌رود", () => {
     setUser({
       id: "u4",
       name: "مدیر فروش",
@@ -171,8 +173,8 @@ describe("Sidebar — رفع باگ ناوبری (هر آیتم <a> با href د
     const linkOf = (label: string): HTMLAnchorElement =>
       screen.getByText(label).closest("a") as HTMLAnchorElement;
 
-    // Demo core.js:459-463: پیش‌فاکتور جدید، مسیر سفارش‌ها، گزارش سرنخ و فروش
-    expect(linkOf("پیش‌فاکتور جدید").getAttribute("href")).toBe("/orders/new");
+    // Demo core.js:459-463 + دستور مالک: «پیش‌فاکتور جدید» به فهرست (?bucket=pf) می‌رود.
+    expect(linkOf("پیش‌فاکتور جدید").getAttribute("href")).toBe("/orders?bucket=pf");
     expect(linkOf("مسیر سفارش‌ها").getAttribute("href")).toBe("/orders");
     expect(linkOf("گزارش سرنخ و فروش").getAttribute("href")).toBe("/reports#leads");
     // آیتم اضافی «پیش‌فاکتورها» (نمای فهرست) نباید در منوی مدیر فروش باشد.

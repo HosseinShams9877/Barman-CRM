@@ -1,16 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { z } from "zod";
 import { Button, Dialog, Input } from "@components/ui";
-import { ApiError } from "@core/errors";
 import { formatPhoneFa } from "@core/formatting";
 import { useCreateAccountMutation, useUpdateAccountMutation } from "../hooks/useAccounts";
 import {
   createAccountSchema,
   updateAccountSchema,
 } from "../schemas/account.schema";
-import { ACCOUNT_KINDS } from "../constants/account-kinds";
 import { useAccountTypeOptionsQuery } from "../hooks/useAccountTypes";
 import {
   ContactEditor,
@@ -93,19 +91,12 @@ function toForm(account: AccountDetail | null): FormState {
  */
 export function AccountForm({ open, onClose, account, onCreated }: AccountFormProps) {
   const isEdit = account !== null;
-  // انواع داینامیک (فاز ۱۰) — تا بارگذاری، همان چهار نوع اولیه فاز ۳.
-  const typesQuery = useAccountTypeOptionsQuery();
-  const typeOptions =
-    typesQuery.data?.items ??
-    ACCOUNT_KINDS.map((k, i) => ({
-      key: k.key,
-      label: k.label,
-      sort: i + 1,
-      requiresName: k.key !== "unknown",
-      system: k.key === "unknown",
-      usageCount: 0,
-    }));
+  const typesQuery = useAccountTypeOptionsQuery(open);
+  const typeOptions = typesQuery.data?.items ?? [];
   const [form, setForm] = useState<FormState>(() => toForm(account));
+  const selectedType = typeOptions.find((type) => type.key === form.kind);
+  const requiresName = selectedType?.requiresName ?? false;
+  const typesUnavailable = !typesQuery.isPending && typeOptions.length === 0;
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [phoneErrors, setPhoneErrors] = useState<Record<string, string>>({});
   const [contactErrors, setContactErrors] = useState<Record<string, { name?: string; phone?: string }>>({});
@@ -116,7 +107,7 @@ export function AccountForm({ open, onClose, account, onCreated }: AccountFormPr
 
   const buildPayload = (): CreateInput => ({
     name: form.name.trim(),
-    kind: form.kind as CreateInput["kind"],
+    kind: form.kind,
     active: form.active,
     address: form.address.trim(),
     city: form.city.trim(),
@@ -178,6 +169,10 @@ export function AccountForm({ open, onClose, account, onCreated }: AccountFormPr
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
+    if (!selectedType) {
+      setFieldErrors({ kind: "نوع حساب را انتخاب کنید." });
+      return;
+    }
     // نام فقط برای انواعی اجباری است که requiresName دارند (فاز ۱۰).
     if (requiresName && form.name.trim().length === 0) {
       setFieldErrors({ name: "نام حساب برای این نوع اجباری است." });
@@ -198,17 +193,6 @@ export function AccountForm({ open, onClose, account, onCreated }: AccountFormPr
     }
   };
 
-  const serverError = useMemo(() => {
-    const err = mutation.error;
-    if (err instanceof ApiError && (err.status === 400 || err.status === 409)) {
-      return err.message;
-    }
-    return null;
-  }, [mutation.error]);
-
-  const requiresName =
-    typeOptions.find((t) => t.key === form.kind)?.requiresName ?? form.kind !== "unknown";
-
   return (
     <Dialog
       open={open}
@@ -225,6 +209,7 @@ export function AccountForm({ open, onClose, account, onCreated }: AccountFormPr
             type="submit"
             form="account-form"
             isLoading={mutation.isPending}
+            disabled={typeOptions.length === 0}
           >
             {isEdit ? "ذخیره تغییرات" : "ایجاد حساب"}
           </Button>
@@ -232,9 +217,9 @@ export function AccountForm({ open, onClose, account, onCreated }: AccountFormPr
       }
     >
       <form id="account-form" className="stack gap-4" onSubmit={handleSubmit} noValidate>
-        {serverError ? (
+        {mutation.error ? (
           <p className="field-error" role="alert">
-            {serverError}
+            {mutation.error.message}
           </p>
         ) : null}
 
@@ -248,7 +233,7 @@ export function AccountForm({ open, onClose, account, onCreated }: AccountFormPr
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
             error={fieldErrors.name}
             disabled={mutation.isPending}
-            placeholder={requiresName ? "مثلاً شرکت نمونه" : "اختیاری برای نوع ناشناخته"}
+            placeholder={selectedType && !requiresName ? "اختیاری" : "مثلاً شرکت نمونه"}
           />
           <div className="field">
             <label className="field-label" htmlFor="account-kind">
@@ -256,17 +241,43 @@ export function AccountForm({ open, onClose, account, onCreated }: AccountFormPr
             </label>
             <select
               id="account-kind"
+              name="kind"
               className="select"
-              value={form.kind}
-              onChange={(e) => setForm((f) => ({ ...f, kind: e.target.value }))}
+              required
+              value={selectedType?.key ?? ""}
+              onChange={(e) => {
+                setForm((f) => ({ ...f, kind: e.target.value }));
+                setFieldErrors((errors) => ({ ...errors, kind: "" }));
+              }}
               disabled={mutation.isPending}
+              aria-invalid={fieldErrors.kind ? true : undefined}
+              aria-describedby={fieldErrors.kind || typesUnavailable ? "account-kind-error" : undefined}
             >
+              <option value="" disabled>
+                {typesQuery.isPending
+                  ? "در حال بارگذاری انواع حساب…"
+                  : typesUnavailable
+                    ? "انواع حساب در دسترس نیست"
+                    : "نوع حساب را انتخاب کنید"}
+              </option>
               {typeOptions.map((t) => (
                 <option key={t.key} value={t.key}>
                   {t.label}
                 </option>
               ))}
             </select>
+            {typesUnavailable ? (
+              <div className="stack gap-1">
+                <p id="account-kind-error" className="field-error" role="alert">
+                  {typesQuery.error?.message ?? "فهرست انواع حساب خالی است."}
+                </p>
+                <Button type="button" variant="ghost" isLoading={typesQuery.isFetching} onClick={() => void typesQuery.refetch()}>
+                  تلاش مجدد
+                </Button>
+              </div>
+            ) : fieldErrors.kind ? (
+              <p id="account-kind-error" className="field-error" role="alert">{fieldErrors.kind}</p>
+            ) : null}
           </div>
         </div>
 

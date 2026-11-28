@@ -17,6 +17,12 @@ vi.mock("@core/api", () => ({
 }));
 
 const { apiFetch } = await import("@core/api");
+const types = {
+  items: [
+    { key: "customer", label: "مشتری", requiresName: true },
+    { key: "unknown", label: "ناشناخته", requiresName: false },
+  ],
+};
 
 function renderForm(account: AccountDetail | null, onClose: () => void = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -38,11 +44,15 @@ function submitForm(): void {
 
 beforeEach(() => {
   vi.mocked(apiFetch).mockReset();
+  vi.mocked(apiFetch).mockImplementation(async (url) =>
+    url === "/api/account-types" ? types : { id: "AC-101" },
+  );
 });
 
 describe("ایجاد حساب", () => {
   it("ثبت خالی (kind=customer) → خطای نام اجباری و بدون فراخوانی API (lead-core.js:57)", async () => {
     const { onClose } = renderForm(null);
+    await screen.findByRole("option", { name: "مشتری" });
     submitForm();
 
     expect(screen.getByText("نام حساب برای این نوع اجباری است.")).toBeInTheDocument();
@@ -55,26 +65,24 @@ describe("ایجاد حساب", () => {
   });
 
   it("kind=unknown بدون نام → معتبر (سرنخ بدون حساب شناخته‌شده)", async () => {
-    vi.mocked(apiFetch).mockResolvedValue({ id: "AC-101" } as never);
     renderForm(null);
 
+    await screen.findByRole("option", { name: "ناشناخته" });
     fireEvent.change(document.getElementById("account-kind") as HTMLElement, {
       target: { value: "unknown" },
     });
     submitForm();
 
-    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
-    const call = vi.mocked(apiFetch).mock.calls.find(([u]) => u === "/api/customers");
-    expect(call?.[0]).toBe("/api/customers");
-    const json = (call?.[1] as { json: { name: string; kind: string } }).json;
-    expect(json.name).toBe("");
-    expect(json.kind).toBe("unknown");
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/customers", {
+      method: "POST",
+      json: expect.objectContaining({ name: "", kind: "unknown" }),
+    }));
   });
 
   it("نام + تلفن → POST /api/customers با تلفن نرمال‌شده", async () => {
-    vi.mocked(apiFetch).mockResolvedValue({ id: "AC-101" } as never);
     const { onClose } = renderForm(null);
 
+    await screen.findByRole("option", { name: "مشتری" });
     fireEvent.change(document.getElementById("account-name") as HTMLElement, {
       target: { value: "شرکت نمونه" },
     });
@@ -103,11 +111,13 @@ describe("ایجاد حساب", () => {
   });
 
   it("۴۰۹ شماره تکراری → پیام سرور بدون بستن دیالوگ (order.js:288)", async () => {
-    vi.mocked(apiFetch).mockImplementation(async () => {
+    vi.mocked(apiFetch).mockImplementation(async (url) => {
+      if (url === "/api/account-types") return types;
       throw new ApiError(409, "CONFLICT", "این شماره برای «شرکت رقیب» ثبت شده.");
     });
     const { onClose } = renderForm(null);
 
+    await screen.findByRole("option", { name: "مشتری" });
     fireEvent.change(document.getElementById("account-name") as HTMLElement, {
       target: { value: "شرکت نمونه" },
     });
@@ -116,6 +126,30 @@ describe("ایجاد حساب", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("شرکت رقیب");
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("فهرست خالی قابل بارگیری مجدد است و نوع داینامیک هنگام ثبت فرستاده می‌شود", async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce({ items: [] }).mockResolvedValueOnce({
+      items: [{ key: "vip", label: "مشتری ویژه", requiresName: false }],
+    });
+    renderForm(null);
+
+    const select = screen.getByRole("combobox", { name: "نوع حساب" });
+    const submit = screen.getByRole("button", { name: "ایجاد حساب" });
+    await screen.findByText("فهرست انواع حساب خالی است.");
+    expect(select).toBeEnabled();
+    expect(submit).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "تلاش مجدد" }));
+    await screen.findByRole("option", { name: "مشتری ویژه" });
+    expect(select).toHaveValue("");
+    fireEvent.change(select, { target: { value: "vip" } });
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/customers", {
+      method: "POST",
+      json: expect.objectContaining({ name: "", kind: "vip" }),
+    }));
   });
 });
 
@@ -140,9 +174,9 @@ describe("ویرایش حساب", () => {
   };
 
   it("ذخیره → PATCH /api/customers/AC-101 با مقادیر فرم", async () => {
-    vi.mocked(apiFetch).mockResolvedValue({ id: "AC-101" } as never);
     const { onClose } = renderForm(ACCOUNT);
 
+    await screen.findByRole("option", { name: "مشتری" });
     fireEvent.change(document.getElementById("account-name") as HTMLElement, {
       target: { value: "شرکت نمونه (ویرایش)" },
     });

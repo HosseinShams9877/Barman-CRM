@@ -33,12 +33,12 @@ vi.mock("next/navigation", () => ({
 
 const { apiFetch } = await import("@core/api");
 
-const ME = (permissions: string[]) => ({
+const ME = (permissions: string[], roles = ["salesManager"]) => ({
   user: {
     id: "u1",
     name: "علی",
     title: "کارشناس",
-    roles: [{ roleKey: "sales" }],
+    roles,
     permissions,
     noMoney: permissions.includes("money.view") === false,
   },
@@ -271,6 +271,20 @@ describe("بلوک پولی (R-32 / CD-29)", () => {
 });
 
 describe("لغو سفارش (order.js:59)", () => {
+  it("نقش مالی در مرحله پرداخت می‌تواند سفارش را قطعی کند", async () => {
+    mockApi({ ...ORDER, stage: 5, stageKey: "pay" }, ME(FULL_PERMS, ["finance"]));
+    renderDetail();
+    expect(await screen.findByRole("button", { name: "قطعی‌سازی سفارش" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("دلیل لغو")).not.toBeInTheDocument();
+  });
+
+  it("نقش مالی اقدام مرحله بررسی مدیر فروش را نمی‌بیند", async () => {
+    mockApi(ORDER, ME(FULL_PERMS, ["finance"]));
+    renderDetail();
+    await screen.findByText("محصول ۱");
+    expect(screen.queryByText("کار شما در این مرحله")).not.toBeInTheDocument();
+  });
+
   it("دلیل خالی → خطای فارسی و عدم ارسال", async () => {
     renderDetail();
     expect(await screen.findByRole("heading", { name: /لغو سفارش/ })).toBeInTheDocument();

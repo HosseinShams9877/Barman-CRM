@@ -9,6 +9,7 @@
  *  - کلید جدید یکتاست؛ برچسب قابل ویرایش است.
  */
 import { prisma } from "@core/database/client";
+import { DEFAULT_ACCOUNT_TYPES, ensureDefaultAccountTypes } from "@core/database/account-types";
 import { badRequest, conflict, notFound } from "@core/errors";
 import type {
   CreateAccountTypeInput,
@@ -48,10 +49,16 @@ function toRow(
 
 /** همه انواع حساب — مرتب بر اساس sort و سپس برچسب. */
 export async function listAccountTypes(): Promise<AccountTypeRow[]> {
-  const [rows, counts] = await Promise.all([
-    prisma.accountType.findMany({ orderBy: [{ sort: "asc" }, { label: "asc" }] }),
+  const findTypes = () => prisma.accountType.findMany({ orderBy: [{ sort: "asc" }, { label: "asc" }] });
+  const [initialRows, counts] = await Promise.all([
+    findTypes(),
     prisma.account.groupBy({ by: ["kind"], _count: { _all: true } }),
   ]);
+  let rows = initialRows;
+  if (!rows.some((row) => row.key === "unknown")) {
+    await ensureDefaultAccountTypes();
+    rows = await findTypes();
+  }
   const countMap = new Map(counts.map((c) => [c.kind, c._count._all]));
   return rows.map((r) => toRow(r, countMap.get(r.key) ?? 0));
 }
@@ -68,7 +75,11 @@ export async function getAccountType(key: string): Promise<AccountTypeRow> {
  * نوع ناشناخته → ۴۰۰ با پیام فارسی.
  */
 export async function assertAccountType(key: string): Promise<AccountTypeRow> {
-  const row = await prisma.accountType.findUnique({ where: { key } });
+  let row = await prisma.accountType.findUnique({ where: { key } });
+  if (!row && DEFAULT_ACCOUNT_TYPES.some((type) => type.key === key)) {
+    await ensureDefaultAccountTypes();
+    row = await prisma.accountType.findUnique({ where: { key } });
+  }
   if (!row) throw badRequest("نوع حساب انتخاب‌شده معتبر نیست.");
   return toRow(row);
 }
@@ -80,6 +91,7 @@ function fallbackKey(): string {
 
 /** ایجاد نوع حساب جدید. */
 export async function createAccountType(input: CreateAccountTypeInput): Promise<AccountTypeRow> {
+  await ensureDefaultAccountTypes();
   const key = input.key ?? fallbackKey();
   const dup = await prisma.accountType.findUnique({ where: { key } });
   if (dup) throw conflict("این کلید نوع قبلاً استفاده شده است.");

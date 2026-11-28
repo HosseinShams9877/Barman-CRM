@@ -33,6 +33,7 @@ import { formatJalaliFa, instantToJalali, parseJalali } from "@core/calendar";
 import { faErrorMap } from "@core/validation";
 import { ORDER_STATUS_LABELS, getStageByStep, ORDER_STAGES } from "../constants";
 import { cancelOrderSchema } from "../schemas/order.schema";
+import { canActOnStage, canCancelOrder } from "../lib/order-permissions";
 import { useOrderDetailQuery } from "../hooks/useOrders";
 import {
   useCancelOrderMutation,
@@ -175,14 +176,14 @@ export function OrderDetail({ id }: OrderDetailProps) {
   const hasMoney = "calc" in order;
   const isOpen = order.status === "open";
   /** لغو فقط در stage ≤ ۵ (canCancel — order.js:59). */
-  const canCancelHere = canChange && isOpen && order.stage <= 5;
+  const canCancelHere = canChange && me.data && canCancelOrder(order, me.data.roles, me.data.id);
   /** ویرایش فقط در مرحله پیش از تولید. */
   const canEditHere = canEdit && isOpen && order.stage <= 5;
 
   const currentStage = getStageByStep(order.stage);
   const nextStage = ORDER_STAGES.find((s) => s.step === order.stage + 1);
   const guide = STAGE_GUIDES[order.stage] ?? [];
-  const showsWorkspace = isOpen && canChange;
+  const showsWorkspace = canChange && me.data && canActOnStage(order, me.data.roles, me.data.id);
 
   const handlePrint = (): void => {
     printToken.mutate(
