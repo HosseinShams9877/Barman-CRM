@@ -10,7 +10,7 @@
  *  - `rev` در هر ذخیره یک واحد افزایش می‌یابد (R-06).
  */
 import { prisma } from "@core/database/client";
-import { notFound } from "@core/errors";
+import { conflict, notFound } from "@core/errors";
 import type { DiscountCapMap } from "@modules/settings/services/settings.service";
 import type { SettingsSaveInput } from "../schemas/admin.schema";
 
@@ -28,6 +28,19 @@ export type SettingsUpdateResult = {
     bale: string;
   };
 };
+
+export async function saveDiscountCaps(caps: Partial<Record<"sales" | "salesManager" | "management" | "finance", number>>) {
+  const row = await prisma.setting.findUnique({ where: { id: 0 } });
+  if (!row) throw notFound("ردیف تنظیمات وجود ندارد.");
+  const existing = (row.discountCap ?? {}) as DiscountCapMap;
+  const next = { ...existing, ...caps };
+  const result = await prisma.setting.updateMany({
+    where: { id: 0, rev: row.rev },
+    data: { discountCap: next, updatedAt: BigInt(Date.now()), rev: { increment: 1 } },
+  });
+  if (result.count === 0) throw conflict("تنظیمات تغییر کرده است. دوباره بارگذاری کنید.");
+  return next;
+}
 
 /** ذخیره تنظیمات — فقط فیلدهای فرم (admin.js:176-177). */
 export async function saveSettings(input: SettingsSaveInput): Promise<SettingsUpdateResult> {

@@ -111,6 +111,7 @@ export type BuyCalc = {
 
 /** ردیف لیست خرید — نسخه کامل. */
 export type BuyListItem = {
+  invoiceNumber?: string;
   chequeCount?: number;
   paymentCount?: number;
   id: string;
@@ -135,6 +136,7 @@ export type BuyListItemNoMoney = Omit<BuyListItem, "calc">;
 
 /** جزئیات خرید — نسخه کامل. */
 export type BuyDetail = {
+  invoiceNumber?: string;
   id: string;
   status: BuyStatus;
   supplierId: string | null;

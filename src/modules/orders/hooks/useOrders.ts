@@ -29,6 +29,9 @@ function toSearchParams(params: OrderListParams): string {
   sp.set("page", String(params.page));
   sp.set("pageSize", String(params.pageSize));
   sp.set("q", params.q);
+  if (params.id) sp.set("id", params.id);
+  if (params.invoiceState) sp.set("invoiceState", params.invoiceState);
+  if (params.excludeDelivered) sp.set("excludeDelivered", "1");
   if (params.stage !== null) sp.set("stage", String(params.stage));
   if (params.status !== null) sp.set("status", params.status);
   if (params.ownerId) sp.set("ownerId", params.ownerId);
@@ -40,9 +43,10 @@ function toSearchParams(params: OrderListParams): string {
 }
 
 /** GET /api/orders — لیست سفارش‌ها با فیلتر مرحله/وضعیت/مالک و جستجو. */
-export function useOrdersQuery(params: OrderListParams) {
+export function useOrdersQuery(params: OrderListParams, enabled = true) {
   return useQuery<OrderListResult<OrderListItem | OrderListItemNoMoney>, ApiError>({
     queryKey: queryKeys.orders.list(params),
+    enabled,
     queryFn: () =>
       apiFetch<OrderListResult<OrderListItem | OrderListItemNoMoney>>(
         `/api/orders?${toSearchParams(params)}`,
@@ -55,7 +59,7 @@ export function useOrderDetailQuery(id: string | null) {
   return useQuery<OrderDetail | OrderDetailNoMoney, ApiError>({
     queryKey: queryKeys.orders.detail(id ?? ""),
     enabled: id !== null,
-    queryFn: () => apiFetch<OrderDetail | OrderDetailNoMoney>(`/api/orders/${id}`),
+    queryFn: () => apiFetch<OrderDetail | OrderDetailNoMoney>(`/api/orders/${encodeURIComponent(id ?? "")}`),
   });
 }
 

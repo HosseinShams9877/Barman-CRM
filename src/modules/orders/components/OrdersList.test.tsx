@@ -103,7 +103,7 @@ describe("حالت‌های کوئری (CD-09)", () => {
     expect(screen.getByText("در حال بارگذاری سفارش‌ها…")).toBeInTheDocument();
     await screen.findByText("شرکت نمونه");
 
-    expect(screen.getByText("PF-1201")).toBeInTheDocument();
+    expect(screen.getByText("PF-۱۲۰۱")).toBeInTheDocument();
     expect(screen.getAllByText(/ثبت پیش‌فاکتور/).length).toBeGreaterThan(0);
     expect(screen.getByText("علی")).toBeInTheDocument();
     expect(screen.getByText(/صفحه ۱ از ۲/)).toBeInTheDocument();

@@ -4,7 +4,8 @@ import { useState } from "react";
 import { Button, DataTable, Dialog, Input, MoneyInput } from "@components/ui";
 import { Icon } from "@components/ui/Icon";
 import { ErrorState, LoadingState } from "@components/feedback";
-import { EmptyState } from "@components/shared";
+import { useStockQuery } from "@modules/inventory/hooks/useMoves";
+import { toEnDigits } from "@core/formatting";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
 import {
@@ -84,11 +85,15 @@ export function ProductCatalog({ canEdit }: Props) {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [search, setSearch] = useState("");
-  const [line, setLine] = useState("");
+  const [line, setLine] = useState<"prod" | "agency">("prod");
+  const [category, setCategory] = useState("");
+  const [availability, setAvailability] = useState("");
+  const [view, setView] = useState<ProductAdminRow | null>(null);
+  const stock = useStockQuery("depot");
 
   const openCreate = (): void => {
     setEditing(null);
-    setForm(emptyForm());
+    setForm({ ...emptyForm(), line });
     setErrors({});
     setOpen(true);
   };
@@ -260,68 +265,48 @@ export function ProductCatalog({ canEdit }: Props) {
   if (query.isError) return <ErrorState message={query.error?.message ?? "خطا در بارگذاری."} />;
 
   const items = query.data?.items ?? [];
-  if (items.length === 0) {
-    return (
-      <>
-        <EmptyState
-          title="محصولی ثبت نشده"
-          description={canEdit ? "اولین محصول کاتالوگ را ایجاد کنید." : "هنوز محصولی وجود ندارد."}
-          action={
-            canEdit ? (
-              <Button variant="primary" onClick={openCreate}>
-                محصول جدید
-              </Button>
-            ) : undefined
-          }
-        />
-        {canEdit ? dialog : null}
-      </>
-    );
-  }
+  const categories = [...new Set(items.filter((item) => item.line === line).map((item) => item.category).filter(Boolean))];
+  const balances = new Map((stock.data ?? []).map((row) => [row.itemId, row.onHand]));
+  const normalized = toEnDigits(search.trim()).toLowerCase();
+  const visible = items.filter((item) => item.line === line && (!category || item.category === category) &&
+    (!availability || ((balances.get(item.id) ?? 0) > 0) === (availability === "in")) &&
+    [item.name, item.code].some((value) => value.toLowerCase().includes(normalized)));
 
   return (
     <div>
+      <div className="admin-toolbar" role="group" aria-label="نوع محصول">
+        {PRODUCT_LINES.map((key) => <Button key={key} variant={line === key ? "primary" : "ghost"} aria-pressed={line === key}
+          onClick={() => { setLine(key); setCategory(""); }}>{key === "prod" ? "محصولات تولیدی" : "محصولات نمایندگی"}</Button>)}
+      </div>
       <div className="admin-toolbar">
         <input
           className="input"
           type="search"
-          aria-label="جستجوی محصولات"
-          placeholder="نام، کد یا دسته"
+          aria-label="جست‌وجوی نام یا کد محصول"
+          placeholder="جست‌وجوی نام یا کد محصول"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <select
-          className="select"
-          aria-label="نوع محصول"
-          value={line}
-          onChange={(event) => setLine(event.target.value)}
-        >
-          <option value="">همه ({toFaDigits(items.length)})</option>
-          {PRODUCT_LINES.map((key) => (
-            <option key={key} value={key}>
-              {PRODUCT_LINE_LABELS[key]} (
-              {toFaDigits(items.filter((product) => product.line === key).length)})
-            </option>
-          ))}
+        <select className="select" aria-label="دسته‌بندی" value={category} onChange={(event) => setCategory(event.target.value)}>
+          <option value="">همه دسته‌بندی‌ها</option>{categories.map((name) => <option key={name}>{name}</option>)}
         </select>
+        <select className="select" aria-label="موجودی" value={availability} disabled={stock.isLoading || stock.isError} onChange={(event) => setAvailability(event.target.value)}>
+          <option value="">همه</option><option value="in">موجود</option><option value="out">ناموجود</option>
+        </select>
+        <Button variant="ghost" onClick={() => { setSearch(""); setCategory(""); setAvailability(""); }}>پاک کردن فیلترها</Button>
         {canEdit ? (
           <Button
             variant="primary"
             leadingIcon={<Icon name="plus" size="icon-sm" />}
             onClick={openCreate}
           >
-            محصول جدید
+            {line === "prod" ? "افزودن کالای تولیدی" : "افزودن کالای نمایندگی"}
           </Button>
         ) : null}
       </div>
       <DataTable<ProductAdminRow>
         caption="فهرست محصولات"
-        rows={items.filter(
-          (product) =>
-            (!line || product.line === line) &&
-            (!search.trim() ||
-              (product.name + product.code + product.category).includes(search.trim())),
-        )}
+        rows={visible}
         rowKey={(p) => p.id}
         columns={[
           { key: "code", header: "کد", render: (p) => <b className="ltr">{p.code}</b> },
@@ -333,6 +318,7 @@ export function ProductCatalog({ canEdit }: Props) {
           },
           { key: "category", header: "دسته", render: (p) => p.category || "—" },
           { key: "unit", header: "واحد فروش", render: (p) => p.unit },
+          { key: "stock", header: "موجودی", render: (p) => stock.data ? toFaDigits(balances.get(p.id) ?? 0) : "—" },
           {
             key: "price",
             header: "قیمت فروش",
@@ -368,21 +354,20 @@ export function ProductCatalog({ canEdit }: Props) {
           {
             key: "actions",
             header: "",
-            render: (p) =>
-              canEdit ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={<Icon name="edit" size="icon-sm" />}
-                  onClick={() => openEdit(p)}
-                >
-                  ویرایش
-                </Button>
-              ) : null,
+            render: (p) => <div className="toolbar">
+              <Button variant="ghost" size="sm" onClick={() => setView(p)}>مشاهده</Button>
+              {canEdit ? <Button variant="ghost" size="sm" onClick={() => openEdit(p)}>ویرایش</Button> : null}
+            </div>,
           },
         ]}
       />
       {canEdit ? dialog : null}
+      {view ? <Dialog open title={view.name} onClose={() => setView(null)}><div className="stack gap-2">
+        <p>کد کالا · <bdi>{view.code}</bdi></p><p>دسته‌بندی · {view.category || "—"}</p>
+        <p>موجودی · {stock.data ? toFaDigits(balances.get(view.id) ?? 0) : "—"} {view.unit}</p>
+        {view.price !== undefined ? <p>قیمت فروش · {formatToman(view.price)} تومان</p> : null}
+        <p>رنگ‌ها · {view.colors.join("، ") || "—"}</p>
+      </div></Dialog> : null}
     </div>
   );
 }

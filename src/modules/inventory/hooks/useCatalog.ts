@@ -43,17 +43,19 @@ export type CatalogMaterial = {
 };
 
 /** GET /api/catalog/products — محصولات فعال با BOM. */
-export function useCatalogProductsQuery() {
+export function useCatalogProductsQuery(enabled = true) {
   return useQuery<{ items: CatalogProduct[] }, ApiError>({
     queryKey: queryKeys.catalog.products(),
+    enabled,
     queryFn: () => apiFetch<{ items: CatalogProduct[] }>("/api/catalog/products"),
   });
 }
 
 /** GET /api/catalog/materials — مواد با موجودی انبار raw. */
-export function useCatalogMaterialsQuery() {
+export function useCatalogMaterialsQuery(enabled = true) {
   return useQuery<{ items: CatalogMaterial[] }, ApiError>({
     queryKey: queryKeys.catalog.materials(),
+    enabled,
     queryFn: () => apiFetch<{ items: CatalogMaterial[] }>("/api/catalog/materials"),
   });
 }

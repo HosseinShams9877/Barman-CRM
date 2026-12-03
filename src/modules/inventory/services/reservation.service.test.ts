@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@core/database/client", () => ({
   prisma: {
+    stockExitLine: { groupBy: vi.fn(async () => []) },
     reservation: {
       groupBy: vi.fn(),
       findMany: vi.fn(),

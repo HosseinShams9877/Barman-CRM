@@ -7,7 +7,7 @@ import { EmptyState } from "@components/shared";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
-import { formatPhoneFa } from "@core/formatting";
+import { formatPhoneFa, toEnDigits } from "@core/formatting";
 import type { SupplierAdminRow } from "../services/supplier.service";
 import {
   useAdminSuppliersQuery,
@@ -61,6 +61,8 @@ export function SuppliersPanel({ canEdit }: Props) {
   const [editing, setEditing] = useState<SupplierAdminRow | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+  const [kind, setKind] = useState("");
 
   const openCreate = (): void => {
     setEditing(null);
@@ -193,23 +195,30 @@ export function SuppliersPanel({ canEdit }: Props) {
 
   return (
     <div>
-      {canEdit ? (
-        <div className="admin-toolbar">
+      <div className="admin-toolbar">
+          <input type="search" className="input" value={search} onChange={(event) => setSearch(event.target.value)}
+            aria-label="نام یا تلفن تأمین‌کننده" placeholder="جست‌وجوی نام یا تلفن" />
+          <select className="select" aria-label="نوع تأمین‌کننده" value={kind} onChange={(event) => setKind(event.target.value)}>
+            <option value="">همه</option><option value="raw">تأمین‌کننده مواد اولیه</option><option value="agency">نمایندگی</option>
+          </select>
+          <Button variant="ghost" onClick={() => { setSearch(""); setKind(""); }}>پاک کردن فیلترها</Button>
+          {canEdit ? (
           <Button
             variant="primary"
             leadingIcon={<Icon name="plus" size="icon-sm" />}
             onClick={openCreate}
           >
-            تأمین‌کننده جدید
-          </Button>
+            ثبت تأمین‌کننده
+          </Button>) : null}
         </div>
-      ) : null}
       <DataTable<SupplierAdminRow>
         caption="فهرست تأمین‌کنندگان"
-        rows={items}
+        rows={items.filter((row) => (!kind || row.kind === kind) && [row.name, row.phone, row.invoiceNumber ?? row.id]
+          .some((value) => value.toLowerCase().includes(toEnDigits(search).trim().toLowerCase())))}
         rowKey={(s) => s.id}
         columns={[
           { key: "name", header: "نام", render: (s) => <b>{s.name}</b> },
+          { key: "code", header: "کد", render: (s) => <bdi>{s.invoiceNumber ?? s.id}</bdi> },
           { key: "kind", header: "نوع", render: (s) => KIND_LABELS[s.kind] ?? s.kind },
           {
             key: "phone",

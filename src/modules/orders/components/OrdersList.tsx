@@ -10,7 +10,6 @@
  */
 "use client";
 
-import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useRouteDraft } from "@core/utils/useRouteDraft";
 import { PageHeader } from "@components/shared/PageHeader";
@@ -27,6 +26,7 @@ import { useSummaryQuery } from "@modules/home/hooks/useSummary";
 import type { StageGroup } from "../constants";
 import type { OrderListItem, OrderListItemNoMoney } from "../types/order.types";
 import { useOrdersQuery } from "../hooks/useOrders";
+import { NewOrderAction } from "./NewOrderAction";
 
 const PAGE_SIZE = 20;
 
@@ -54,7 +54,7 @@ export function OrdersList() {
   const [q, setQ] = useRouteDraft(search.get("q") ?? "");
   const [stage, setStage] = useRouteDraft(search.get("stage") ?? "");
   const [status, setStatus] = useRouteDraft(search.get("status") ?? "open");
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useRouteDraft(1);
 
   const task = search.get("task") ?? "";
   const query = useOrdersQuery({
@@ -100,7 +100,7 @@ export function OrdersList() {
     <>
       <PageHeader icon="layers" title={ordersTitle(me.data?.roles[0], search.get("bucket"))} description="همه سفارش‌ها؛ هر کدام کجاست و دست کیست.">
         {canCreate ? (
-          <Link role="button" className="btn btn-primary" href="/orders/new">+ پیش‌فاکتور جدید</Link>
+          <NewOrderAction>پیش‌فاکتور جدید</NewOrderAction>
         ) : null}
       </PageHeader>
 
@@ -133,7 +133,7 @@ export function OrdersList() {
               className="input"
               type="search"
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
               placeholder="شناسه سفارش یا نام مشتری"
             />
           </div>
@@ -182,6 +182,9 @@ export function OrdersList() {
           <Button type="submit" variant="ghost" isLoading={query.isFetching}>
             جستجو
           </Button>
+          <Button type="button" variant="ghost" onClick={() => { setQ(""); setStage(""); setStatus("open"); setPage(1); }}>
+            پاک کردن فیلترها
+          </Button>
         </form>
       </Card>
 
@@ -204,7 +207,7 @@ export function OrdersList() {
           }
           action={
             canCreate ? (
-              <Link role="button" className="btn btn-primary" href="/orders/new">ایجاد اولین پیش‌فاکتور</Link>
+              <NewOrderAction>ایجاد اولین پیش‌فاکتور</NewOrderAction>
             ) : undefined
           }
         />
@@ -215,7 +218,7 @@ export function OrdersList() {
             rowKey={(row) => row.id}
             rows={query.data?.items ?? []}
             columns={[
-              {key: "id", header: "پرونده", render: (row: Row) => <Link href={`/orders/${row.id}`} className="link"><b className="ltr">{row.id}</b><small className="ltr">{toFaDigits(isoToFa(instantToJalaliIso(row.createdAt)) ?? "")}</small></Link>},
+              {key: "id", header: "پرونده", render: (row: Row) => <Link href={`/orders/${row.id}`} className="link"><b className="ltr">{toFaDigits(row.saleNumber ?? row.invoiceNumber ?? row.id)}</b><small className="ltr">{toFaDigits(isoToFa(instantToJalaliIso(row.createdAt)) ?? "")}</small></Link>},
               {key: "account", header: "مشتری", render: (row: Row) => <><b>{row.accountName || "— بدون مشتری —"}</b><small>{me.data?.roles[0] === "sales" ? toFaDigits(row.itemCount) + " قلم" : row.ownerName}</small></>},
               ...moneyColumns,
               ...(!canSeeMoney ? [{key: "items", header: "اقلام", render: (row: Row) => toFaDigits(row.itemCount) + " قلم"}] : []),
@@ -258,6 +261,9 @@ export function OrdersList() {
 function ordersTitle(role: string | undefined, bucket: string | null): string {
   if (bucket === "pf") return role === "sales" ? "پیش‌فاکتورهای من" : "پیش‌فاکتورها";
   if (bucket === "mine") return "کارهای من";
+  if (bucket === "fulfillment") return "آماده‌سازی و تحویل";
+  if (role === "production" && bucket === "make") return "سفارش‌های تولید";
+  if (role === "management" && !bucket) return "فاکتورها";
   return role === "sales" ? "سفارش‌های من" : "مسیر سفارش‌ها";
 }
 

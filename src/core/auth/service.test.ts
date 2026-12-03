@@ -196,8 +196,8 @@ describe("permissionsFor", () => {
   });
 
   it("admin همه مجوزها را دارد", () => {
-    // ۲۷ مجوز فاز ۱–۶ + ۹ مجوز کاتالوگ/مدیریت فاز ۷ = ۳۶.
-    expect(permissionsFor(["admin"]).length).toBe(36);
+    // مجوز کارکنان نیز در مجموعهٔ کامل ادمین قرار دارد.
+    expect(permissionsFor(["admin"]).length).toBe(37);
   });
 
   it("نقش نامعتبر مجوزی ندارد", () => {

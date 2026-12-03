@@ -95,7 +95,7 @@ export function BuyDetail({ id }: BuyDetailProps) {
       <div className="page-head">
         <div className="stack gap-1">
           <h1 className="h1">
-            خرید <span dir="ltr">{toFaDigits(buy.id)}</span>
+            خرید <span dir="ltr">{toFaDigits(buy.invoiceNumber ?? buy.id)}</span>
           </h1>
           <span className="tag-chip" data-tone={buy.status === "recv" ? "success" : buy.status === "fin" ? "warning" : "info"}>
             {BUY_STATUS_LABELS[buy.status]}

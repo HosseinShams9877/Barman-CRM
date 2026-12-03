@@ -11,6 +11,9 @@
  *    فاز ۲ مدل نشده است — خارج از دامنه (بدون تغییر Schema در این فاز).
  */
 import { prisma } from "@core/database/client";
+import type { Prisma } from "@prisma/client";
+import { getSettings } from "@modules/settings/services/settings.service";
+import { issueDocumentNumber } from "@modules/settings/services/document-numbering.service";
 import { notFound } from "@core/errors";
 import { normalizePhone } from "@core/formatting";
 
@@ -20,6 +23,7 @@ export type SupplierKind = (typeof SUPPLIER_KINDS)[number];
 
 /** تأمین‌کننده برای فهرست مدیریت. */
 export type SupplierAdminRow = {
+  invoiceNumber?: string;
   id: string;
   name: string;
   kind: SupplierKind;
@@ -35,6 +39,7 @@ export async function listAllSuppliers(): Promise<SupplierAdminRow[]> {
   const rows = await prisma.supplier.findMany({ orderBy: [{ name: "asc" }] });
   return rows.map((s) => ({
     id: s.id,
+    ...(s.invoiceNumber ? { invoiceNumber: s.invoiceNumber } : {}),
     name: s.name,
     kind: s.kind as SupplierKind,
     phone: s.phone,
@@ -51,8 +56,10 @@ export async function createSupplier(input: {
   terms?: string;
 }): Promise<SupplierAdminRow> {
   const ts = now();
-  const s = await prisma.supplier.create({
+  const { invoiceNumbering } = await getSettings();
+  const create = async (db: Prisma.TransactionClient) => db.supplier.create({
     data: {
+      ...(invoiceNumbering ? { invoiceNumber: await issueDocumentNumber(db, input.kind === "agency" ? "agency" : "supplier", invoiceNumbering) } : {}),
       name: input.name,
       kind: input.kind,
       phone: input.phone ? normalizePhone(input.phone) : "",
@@ -62,6 +69,7 @@ export async function createSupplier(input: {
       updatedAt: ts,
     },
   });
+  const s = invoiceNumbering ? await prisma.$transaction(create) : await create(prisma);
   return listOne(s.id);
 }
 
@@ -96,6 +104,7 @@ async function listOne(id: string): Promise<SupplierAdminRow> {
   const s = await prisma.supplier.findUniqueOrThrow({ where: { id } });
   return {
     id: s.id,
+    ...(s.invoiceNumber ? { invoiceNumber: s.invoiceNumber } : {}),
     name: s.name,
     kind: s.kind as SupplierKind,
     phone: s.phone,

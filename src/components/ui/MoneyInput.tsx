@@ -8,7 +8,7 @@
  *   `parseTomanInputToRial` به ریال تبدیل می‌شود (API خام می‌ماند).
  * - مکان نشانگر پس از هر قالب‌بندی حفظ می‌شود.
  */
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { cn } from "@core/utils";
 import { formatTomanTyping } from "@core/formatting";
 
@@ -68,7 +68,8 @@ export function MoneyInput({
   "aria-label": ariaLabel,
 }: MoneyInputProps) {
   const ref = useRef<HTMLInputElement>(null);
-  const inputId = id ?? name;
+  const generatedId = useId();
+  const inputId = id ?? name ?? generatedId;
   const describedBy = error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>): void => {

@@ -1,0 +1,107 @@
+"use client";
+import { useState } from "react";
+import { Button, Card, DataTable, Dialog, MoneyInput, type Column } from "@components/ui";
+import { PageHeader } from "@components/shared/PageHeader";
+import { ErrorState, LoadingState } from "@components/feedback";
+import { formatToman, formatTomanInput, parseTomanInputToRial } from "@core/formatting";
+import { useMeQuery } from "@modules/auth/hooks/useAuth";
+import { useStaff, useSaveStaff } from "../hooks/useStaff";
+import { effectiveRates, payModes, type PayMode, type SaveStaff, type StaffDirectory, type StaffRates, type StaffMember, type StaffPosition } from "../schemas/staff.schema";
+
+type Editor = { kind: "position"; item?: StaffPosition } | { kind: "employee"; item?: StaffMember };
+type DisplayRow = StaffRates & { id: string; name: string; position?: string; mode: PayMode; editor: Editor };
+const rateLabels = { hourly: "نرخ ساعتی", daily: "نرخ روزانه", fixed: "مبلغ ثابت" };
+const rateKeys = ["hourly", "daily", "fixed"] as const;
+
+export function StaffPanel() {
+  const me = useMeQuery();
+  const allowed = me.data?.roles.some((role) => role === "admin" || role === "finance") ?? false;
+  const query = useStaff(allowed);
+  const [tab, setTab] = useState<Editor["kind"]>("employee");
+  const [search, setSearch] = useState("");
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const data = query.data;
+  const positions = tab === "position";
+  const rows = !data ? [] : positions ? data.positions.map<DisplayRow>((position) => ({
+    ...position, editor: { kind: "position", item: position },
+  })) : data.employees.flatMap<DisplayRow>((employee) => {
+    const position = data.positions.find((entry) => entry.id === employee.positionId);
+    return position ? [{ id: employee.id, name: employee.name, ...effectiveRates(employee, position), editor: { kind: "employee", item: employee } }] : [];
+  });
+  const filtered = rows.filter((row) => [row.name, row.position].some((value) => value?.includes(search.trim())));
+  const columns: Column<DisplayRow>[] = [
+    { key: "name", header: positions ? "سمت" : "نام کارمند", render: (row) => row.name },
+    ...(!positions ? [{ key: "position", header: "سمت", render: (row: DisplayRow) => row.position }] : []),
+    { key: "mode", header: "روش حقوق", render: (row) => payModes[row.mode] },
+    ...rateKeys.map((key) => ({ key, header: rateLabels[key], render: (row: DisplayRow) => row[key] === null ? "—" : formatToman(row[key]) })),
+    { key: "actions", header: "اقدام", render: (row) => <Button size="sm" variant="ghost" onClick={() => setEditor(row.editor)}>ویرایش</Button> },
+  ];
+  if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
+  if (!allowed) return <ErrorState message="دسترسی به پرونده کارکنان را ندارید." />;
+  return <>
+    <PageHeader title="کارکنان" icon="users" />
+    <Card>
+      <div className="toolbar" role="group" aria-label="مدیریت کارکنان">
+        <Button variant={!positions ? "primary" : "ghost"} aria-pressed={!positions} onClick={() => { setTab("employee"); setSearch(""); }}>کارکنان</Button>
+        <Button variant={positions ? "primary" : "ghost"} aria-pressed={positions} onClick={() => { setTab("position"); setSearch(""); }}>سمت‌ها و نرخ‌های پیش‌فرض</Button>
+        <Button onClick={() => setEditor({ kind: tab })}>{positions ? "تعریف سمت" : "افزودن کارمند"}</Button>
+      </div>
+      <div className="toolbar panel-filter-bar">
+        <input className="input" type="search" aria-label="جست‌وجو" placeholder="جست‌وجوی نام یا سمت" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <Button variant="ghost" disabled={!search} onClick={() => setSearch("")}>پاک کردن فیلترها</Button>
+      </div>
+      {query.isLoading ? <LoadingState label="بارگذاری کارکنان…" /> : query.isError
+        ? <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
+        : <DataTable caption="کارکنان و سمت‌ها" rows={filtered} rowKey={(row) => row.id} columns={columns} empty="موردی پیدا نشد." />}
+    </Card>
+    {editor && data ? <StaffEditor editor={editor} data={data} onClose={() => setEditor(null)} /> : null}
+  </>;
+}
+
+function StaffEditor({ editor, data, onClose }: { editor: Editor; data: StaffDirectory; onClose: () => void }) {
+  const { item, kind } = editor;
+  const [name, setName] = useState(item?.name ?? "");
+  const [positionId, setPosition] = useState(editor.kind === "employee" ? editor.item?.positionId ?? "" : "");
+  const [mode, setMode] = useState<PayMode | "">(item?.mode ?? (kind === "position" ? "fixed" : ""));
+  const [rates, setRates] = useState({
+    hourly: item?.hourly == null ? "" : formatTomanInput(item.hourly),
+    daily: item?.daily == null ? "" : formatTomanInput(item.daily),
+    fixed: item?.fixed == null ? "" : formatTomanInput(item.fixed),
+  });
+  const save = useSaveStaff();
+  const position = data.positions.find((entry) => entry.id === positionId);
+  const title = kind === "position" ? (item ? "ویرایش سمت" : "تعریف سمت") : (item ? "ویرایش پرونده کارمند" : "افزودن کارمند");
+  return (
+    <Dialog open title={title} onClose={() => { if (!save.isPending) onClose(); }}>
+      <form className="stack gap-4" onSubmit={(event) => {
+        event.preventDefault();
+        const rate = (key: PayMode) => rates[key] === "" ? null : parseTomanInputToRial(rates[key]);
+        const base = { id: item?.id, name, hourly: rate("hourly"), daily: rate("daily"), fixed: rate("fixed") };
+        const input: SaveStaff = kind === "position" ? { ...base, kind, mode: mode || "fixed" }
+          : { ...base, kind, mode: mode || null, positionId };
+        save.mutate(input, { onSuccess: onClose });
+      }}>
+        <label className="field">{kind === "position" ? "عنوان سمت" : "نام و نام خانوادگی"}
+          <input className="input" maxLength={100} required value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+        {kind === "employee" ? <label className="field">سمت
+          <select className="select" value={positionId} required onChange={(event) => setPosition(event.target.value)}>
+            <option value="">انتخاب کنید</option>{data.positions.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </label> : null}
+        <label className="field">روش پیش‌فرض حقوق
+          <select className="select" value={mode} onChange={(event) => setMode(event.target.value as PayMode | "")}>
+            {kind === "employee" ? <option value="">طبق سمت</option> : null}
+            {Object.entries(payModes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        {rateKeys.map((key) => <MoneyInput key={key} label={rateLabels[key] + " (تومان)"} value={rates[key]}
+          placeholder={position?.[key] != null ? formatTomanInput(position[key]) : kind === "employee" ? "طبق سمت" : undefined}
+          onChange={(value) => setRates((prior) => ({ ...prior, [key]: value }))} />)}
+        {kind === "employee" ? <p className="field-hint">برای استفاده از نرخ سمت، نرخ شخصی را خالی بگذارید.</p> : null}
+        {save.isError ? <p className="field-error" role="alert">{save.error instanceof Error ? save.error.message : "ذخیره انجام نشد."}</p> : null}
+        <div className="toolbar"><Button type="submit" isLoading={save.isPending}>ذخیره</Button><Button variant="ghost" onClick={onClose}>انصراف</Button></div>
+      </form>
+    </Dialog>
+  );
+}

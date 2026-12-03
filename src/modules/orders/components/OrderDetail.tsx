@@ -227,7 +227,7 @@ export function OrderDetail({ id }: OrderDetailProps) {
           </span>
           <div className="os-title-main">
             <h1 className="os-h1">
-              <span>پیش‌فاکتور {toFaDigits(order.id)}</span>
+              <span>{order.saleNumber ? "فاکتور" : "پیش‌فاکتور"} {toFaDigits(order.saleNumber ?? order.invoiceNumber ?? order.id)}</span>
               {order.accountName ? <span className="os-account"> — {order.accountName}</span> : null}
             </h1>
             <p className="os-meta">

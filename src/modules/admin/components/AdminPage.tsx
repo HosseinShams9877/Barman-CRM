@@ -35,7 +35,7 @@ const TAB_ICONS: Readonly<Record<AdminTabKey, IconName>> = {
  * تب‌های قابل دیدن بر اساس مجوز نشست فیلتر می‌شوند (SEE در
  * admin.js:11) — سرور همچنان منبع حقیقت هر مسیر API است (R-02).
  */
-export function AdminPage({ initialTab = "products" }: { initialTab?: AdminTabKey }) {
+export function AdminPage({ initialTab = "products", title }: { initialTab?: AdminTabKey; title?: string }) {
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
   const visibleTabs = ADMIN_TABS.filter((t) => permissions.has(t.read));
@@ -51,9 +51,9 @@ export function AdminPage({ initialTab = "products" }: { initialTab?: AdminTabKe
 
   return (
     <div className="flex flex-col gap-6">
-      {current.key !== "customers" ? <PageHeader title={current.label} icon={TAB_ICONS[current.key]} description="اطلاعات پایه شرکت؛ تغییرات این بخش در همه پنل‌ها اعمال می‌شود." /> : null}
+      {current.key !== "customers" ? <PageHeader title={title ?? current.label} icon={TAB_ICONS[current.key]} /> : null}
 
-      {!me.data?.roles.includes("admin") ? <div className="seg-tabs" role="tablist" aria-label="بخش‌های مدیریت">
+      {me.data?.roles.includes("management") && !title ? <div className="seg-tabs" role="tablist" aria-label="بخش‌های مدیریت">
         {visibleTabs.map((t) => (
           <Link
             key={t.key}

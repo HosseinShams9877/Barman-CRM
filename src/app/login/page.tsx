@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { panelHome } from "@components/layout/panelNavigation";
 import { Button, Input } from "@components/ui";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
@@ -47,7 +48,7 @@ export default function LoginPage() {
     login.mutate(parsed.data, {
       onSuccess: (user) => {
         toast.push(`خوش آمدید، ${user.name}`, "success");
-        router.replace(user.roles.includes("admin") ? "/admin" : user.roles.includes("production") ? "/production" : "/");
+        router.replace(panelHome(user.roles[0]));
       },
       onError: (err: ApiError) => {
         // ۴۰۱ پیام فارسی یکسان «نام کاربری یا رمز عبور نادرست است» را دارد

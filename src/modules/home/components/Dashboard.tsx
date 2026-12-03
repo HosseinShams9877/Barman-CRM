@@ -9,6 +9,11 @@ import { ORDER_STAGES } from "@modules/orders/constants";
 import { ROLE_LABELS } from "@core/permissions";
 import type { TaskOrder, TaskDefinition } from "../constants/tasks";
 import { useSummaryQuery } from "../hooks/useSummary";
+import { PageHeader } from "@components/shared/PageHeader";
+import { OrderTracking } from "./OrderTracking";
+import { PaymentReviewQueue } from "@modules/finance/components/PaymentReviewQueue";
+import { NewOrderAction } from "@modules/orders/components/NewOrderAction";
+import { DeskReceivables } from "./DeskReceivables";
 
 const PHASES = [
   { name: "پیش‌فاکتور", stages: [1, 2, 3, 4], color: "var(--color-stage-sales)" },
@@ -62,8 +67,22 @@ export function Dashboard() {
   const next = waiting[0];
   const late = waiting.filter((x) => x.order.due < w.now).length;
   const hasSide = ["sales", "salesManager", "management", "finance", "depot"].includes(role);
+  const permissions = new Set(me.data.permissions);
+  const deskTitle = role === "sales" ? "داشبورد فروش" : role === "depot" ? "انبار مرکزی (دپو)" : `میز کار ${ROLE_LABELS[role]}`;
   return (
     <div className="home-workspace">
+      <PageHeader icon="grid" title={deskTitle} description={toFaDigits(w.today)}>
+        {permissions.has("orders.create") ? (
+          <NewOrderAction>{role === "management" ? "ثبت فاکتور" : "ثبت پیش‌فاکتور"}</NewOrderAction>
+        ) : null}
+        {role === "management" && permissions.has("purchasing.edit") ? (
+          <Link className="btn" href="/buys?new=1"><Icon name="plus" size="icon-sm" /> خرید مواد اولیه</Link>
+        ) : null}
+        {role === "depot" ? <Link className="btn" href="/buys#in">ورود به انبار</Link> : null}
+      </PageHeader>
+      {role === "sales" ? <OrderTracking /> : null}
+      {role === "finance" && permissions.has("finance.approve") ? <PaymentReviewQueue /> : null}
+      {w.receivableDues ? <DeskReceivables role={role} rows={w.receivableDues} canSeeMoney={permissions.has("money.view")} /> : null}
       <section className="pv-hi card">
         <div>
           <h2>سلام {me.data.name.split(" ")[0]}</h2>
@@ -84,24 +103,7 @@ export function Dashboard() {
             )}
           </p>
         </div>
-        <div className="hm-hr">
-          {["sales", "salesManager", "management"].includes(role) ? (
-            <Link className="btn hm-cta" href="/orders/new">
-              <Icon name="plus" size="icon-sm" />
-              پیش‌فاکتور جدید
-            </Link>
-          ) : null}
-          {role === "management" ? (
-            <Link className="btn hm-cta" href="/buys?new=1">
-              <Icon name="cart" size="icon-sm" />
-              خرید مواد اولیه
-            </Link>
-          ) : null}
-          <span className="pv-date">
-            <Icon name="calendar" size="icon-sm" />
-            {toFaDigits(w.today)}
-          </span>
-        </div>
+
       </section>
       <div className={hasSide ? "hm-grid" : "hm-grid one"}>
         <div className="hm-col">

@@ -6,4 +6,5 @@ export const ORDER_BUCKETS = [
   { key: "depot", label: "انبار", stages: [9, 10], color: "var(--color-flow-depot)" },
   { key: "deliv", label: "تحویل", stages: [11], color: "var(--color-flow-delivery)" },
 ] as const;
-export type OrderBucket = typeof ORDER_BUCKETS[number]["key"] | "mine";
+export const DEPOT_FULFILLMENT_STAGES = [9, 10, 11] as const;
+export type OrderBucket = typeof ORDER_BUCKETS[number]["key"] | "fulfillment" | "mine";

@@ -69,6 +69,7 @@ function renderPage(permissions: string[] = ["finance.view", "finance.edit", "mo
 }
 
 beforeEach(() => {
+  window.history.replaceState({}, "", "/");
   vi.mocked(apiFetch).mockReset();
   mockedUseMeQuery.mockReset();
   mockApi();
@@ -77,7 +78,7 @@ beforeEach(() => {
 describe("FinancePage", () => {
   it("دریافتنی و پرداختنی در تب‌های مجزا هستند", async () => {
     renderPage();
-    expect(screen.getByRole("heading", { name: "سررسیدها و بدهکاری‌ها", level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "حسابداری", level: 1 })).toBeInTheDocument();
     // عنوان بخش‌ها بعد از بارگذاری ظاهر می‌شوند — منتظر اولین بخش می‌مانیم
     await waitFor(() => expect(screen.getByRole("tab", { name: "دریافتنی‌ها" })).toBeInTheDocument());
     expect(screen.getByRole("tab", { name: "پرداختنی‌ها" })).toBeInTheDocument();
@@ -93,6 +94,16 @@ describe("FinancePage", () => {
     // منوی ۸ نوع ثابت در دیالوگ موجود است
     const select = screen.getByLabelText("نوع تراکنش");
     expect(Array.from(select.querySelectorAll("option"))).toHaveLength(8);
+  });
+
+  it("نمای هزینه‌ها جهت جست‌وجو و ثبت را به هزینه محدود می‌کند", async () => {
+    window.history.replaceState({}, "", "/finance#expenses");
+    renderPage();
+    await waitFor(() => expect(screen.getByRole("tab", { name: "هزینه‌ها", selected: true })).toBeInTheDocument());
+    await waitFor(() => expect(vi.mocked(apiFetch).mock.calls.some(([url]) => url.includes("direction=expense"))).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "ثبت هزینه" }));
+    const kind = await screen.findByLabelText("نوع تراکنش");
+    expect([...kind.querySelectorAll("option")].some((option) => option.textContent.includes("دریافت"))).toBe(false);
   });
 
   it("نقش بدون finance.edit دکمه ثبت و دیالوگ را ندارد", async () => {

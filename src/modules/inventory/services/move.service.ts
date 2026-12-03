@@ -23,6 +23,7 @@ import type { Role } from "@core/permissions";
 import { MOVE_KIND_LABELS, WAREHOUSE_LABELS } from "../constants";
 import { signedQty, isSystemKind } from "../lib/kinds";
 import { computeOnHand, freeQtyOf, reservedQty } from "./stock.service";
+import { computeReservedMap } from "./reservation.service";
 import type {
   MoveListParams,
   MoveListResult,
@@ -141,7 +142,7 @@ async function assertFreeQty(
   excludeMoveId?: string,
 ): Promise<void> {
   if (wh !== "depot") return;
-  const onHandMap = await computeOnHand();
+  const [onHandMap, reserved] = await Promise.all([computeOnHand(), computeReservedMap()]);
   let h = onHandMap[`${wh}|${itemId}`] ?? 0;
   if (excludeMoveId) {
     const existing = await prisma.move.findUnique({ where: { id: excludeMoveId } });
@@ -149,7 +150,7 @@ async function assertFreeQty(
       h -= existing.qty;
     }
   }
-  const free = freeQtyOf(h, reservedQty(itemId));
+  const free = freeQtyOf(h, reservedQty(itemId, reserved));
   if (qtyAbs > free) {
     throw badRequest("بیشتر از موجودی آزاد است (بخشی رزرو سفارش‌هاست).");
   }
@@ -167,6 +168,9 @@ export async function createMove(input: CreateMoveInput, actor: Actor): Promise<
   const canFullMove = actor.roles.some((r) => r === "management" || r === "admin" || r === "depot");
   if (actor.roles.includes("production") && !canFullMove && input.wh !== "raw") {
     throw forbidden("ثبت دستی حرکت در انبار دپو برای نقش تولید مجاز نیست.");
+  }
+  if (input.kind === "out" && ((input.wh === "raw" && actor.roles.includes("production")) || (input.wh === "depot" && actor.roles.includes("depot")))) {
+    throw forbidden("خروج این انبار از فهرست درخواست‌های خروج ثبت می‌شود.");
   }
   await assertItemExists(input.wh, input.itemId);
   if (input.kind === "out") {
@@ -207,7 +211,7 @@ export async function getMove(id: string): Promise<MoveRow> {
 export async function updateMove(id: string, input: UpdateMoveInput, _actor: Actor): Promise<MoveRow> {
   const move = await prisma.move.findUnique({ where: { id } });
   if (!move) throw notFound("حرکت پیدا نشد.");
-  if (isSystemKind(move.kind as never) || !["open", "out", "adj"].includes(move.kind)) {
+  if (move.ref || isSystemKind(move.kind as never) || !["open", "out", "adj"].includes(move.kind)) {
     throw badRequest("این حرکت سیستمی است و قابل ویرایش نیست.");
   }
   if (input.qty !== undefined) {
@@ -235,7 +239,7 @@ export async function updateMove(id: string, input: UpdateMoveInput, _actor: Act
 export async function deleteMove(id: string): Promise<void> {
   const move = await prisma.move.findUnique({ where: { id } });
   if (!move) throw notFound("حرکت پیدا نشد.");
-  if (isSystemKind(move.kind as never) || !["open", "out", "adj"].includes(move.kind)) {
+  if (move.ref || isSystemKind(move.kind as never) || !["open", "out", "adj"].includes(move.kind)) {
     throw badRequest("این حرکت سیستمی است و قابل حذف نیست.");
   }
   await prisma.move.delete({ where: { id } });

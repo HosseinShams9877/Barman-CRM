@@ -38,6 +38,8 @@ function seedMoves() {
 
 vi.mock("@core/database/client", () => ({
   prisma: {
+    stockExitLine: { groupBy: vi.fn(async () => []) },
+    reservation: { groupBy: vi.fn(async () => []) },
     material: {
       findMany: vi.fn(async () => [
         { id: "m1", name: "گچ", code: "RM-101", unit: "کیلو" },

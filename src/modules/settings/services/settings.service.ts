@@ -10,6 +10,8 @@
  */
 import { prisma } from "@core/database/client";
 import type { Role } from "@core/permissions";
+import type { DocumentRules } from "../schemas/document-numbering.schema";
+import { parseDocumentRules } from "./document-numbering.service";
 
 /** اطلاعات شرکت برای چاپ پیش‌فاکتور (Demo: settings.company). */
 export type CompanyInfo = {
@@ -43,6 +45,7 @@ export type Settings = {
   rate: number;
   discountCap: DiscountCapMap | null;
   company: CompanyInfo;
+  invoiceNumbering?: DocumentRules;
 };
 
 /** پیش‌فرض‌های Demo در صورت نبود ردیف تنظیمات (app/core.js:194). */
@@ -66,7 +69,9 @@ export const DEFAULT_SETTINGS: Settings = {
 export async function getSettings(): Promise<Settings> {
   const row = await prisma.setting.findUnique({ where: { id: 0 } });
   if (!row) return DEFAULT_SETTINGS;
+  const invoiceNumbering = parseDocumentRules(row.invoiceNumbering);
   return {
+    ...(invoiceNumbering ? { invoiceNumbering } : {}),
     vat: row.vat,
     validDays: row.validDays,
     rate: row.rate,

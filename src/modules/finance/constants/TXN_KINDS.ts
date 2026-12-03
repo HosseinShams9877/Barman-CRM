@@ -16,7 +16,11 @@ export {
 } from "@modules/purchasing/constants";
 export type { ExpenseKindLabel, TxnDirection } from "@modules/purchasing/constants";
 
-import { directionOfKind, type TxnDirection } from "@modules/purchasing/constants";
+import { directionOfKind, EXPENSE_KIND_LABELS, toStoredKind, type TxnDirection } from "@modules/purchasing/constants";
+
+export const OUTGOING_TXN_KIND_LABELS = EXPENSE_KIND_LABELS.filter(
+  (label) => directionOfKind(toStoredKind(label)) === "expense",
+);
 
 /**
  * جهت تراکنش — alias خالص برای استفاده در لایه مالی بدون ارجاع مستقیم

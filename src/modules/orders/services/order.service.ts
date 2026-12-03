@@ -34,13 +34,14 @@
  *    تجاوز کند — در registerPayment / registerCheque بررسی می‌شود.
  */
 import { z } from "zod";
-import { ORDER_BUCKETS } from "../constants/buckets";
+import { DEPOT_FULFILLMENT_STAGES, ORDER_BUCKETS } from "../constants/buckets";
 import { isIncompleteCheque } from "../lib/cheque";
 import { canActOnStage, canCancelOrder } from "../lib/order-permissions";
 import { ROLE_TASKS, matchesTask } from "@modules/home/constants/tasks";
 import { instantToJalaliIso, startOfToday } from "@core/calendar";
 import { prisma } from "@core/database/client";
 import { nextPrefixedId, newMoveId } from "@core/database";
+import { issueDocumentNumber } from "@modules/settings/services/document-numbering.service";
 import { badRequest, conflict, forbidden, notFound } from "@core/errors";
 import type { Role } from "@core/permissions";
 import { getSettings, type DiscountCapMap } from "@modules/settings";
@@ -218,6 +219,7 @@ type ListRow = Prisma.OrderGetPayload<{
     account: { select: { name: true } };
     contact: { select: { name: true } };
     owner: { select: { name: true } };
+    createdBy: { select: { name: true } };
     items: { include: { product: { select: { name: true; code: true; unit: true; line: true } } } };
     payments: { include: { by: { select: { name: true } } } };
     cheques: true;
@@ -235,6 +237,7 @@ type OrderRow = Prisma.OrderGetPayload<{
     account: { select: { name: true } };
     contact: { select: { name: true } };
     owner: { select: { name: true } };
+    createdBy: { select: { name: true } };
     items: { include: { product: { select: { name: true; code: true; unit: true; line: true } } } };
     payments: { include: { by: { select: { name: true } } } };
     cheques: true;
@@ -255,8 +258,15 @@ function toListItem(row: ListRow, settings: { vat: number }): OrderListItem {
   });
   const paid = paidOf(row);
   const key = stageKeyOf(row.stage);
+  const delivered = asDelivered(row.delivered);
+  const confirmed = asAgreed(row.agreed);
   return {
     id: row.id,
+    ...(row.invoiceNumber ? { invoiceNumber: row.invoiceNumber } : {}),
+    ...(row.saleNumber ? { saleNumber: row.saleNumber } : {}),
+    ...(row.createdBy?.name ? { createdByName: row.createdBy.name } : {}),
+    ...(delivered?.t ? { deliveredAt: delivered.t } : {}),
+    ...(confirmed?.t ? { confirmedAt: confirmed.t } : {}),
     stage: row.stage,
     stageKey: key ?? "draft",
     status: row.status as OrderListItem["status"],
@@ -325,11 +335,22 @@ export async function listOrders(
   scope: OrderListScope,
   hideMoney: boolean,
 ): Promise<OrderListResult> {
-  const where: Prisma.OrderWhereInput = {};
+  const where: Prisma.OrderWhereInput = params.id ? { AND: [{ OR: [{ id: params.id }, { invoiceNumber: params.id }, { saleNumber: params.id }] }] } : {};
   if (params.stage !== null) where.stage = params.stage;
   if (params.status !== null) where.status = params.status;
   const bucket = ORDER_BUCKETS.find((b) => b.key === params.bucket);
-  if (bucket) { where.stage = { in: [...bucket.stages] }; where.status = "open"; }
+  const bucketStages = params.bucket === "fulfillment" ? DEPOT_FULFILLMENT_STAGES : bucket?.stages;
+  if (bucketStages) {
+    const stages = params.stage === null ? bucketStages : bucketStages.filter((stage) => stage === params.stage);
+    where.stage = { in: [...stages] };
+    where.status = "open";
+  }
+  if (params.invoiceState) {
+    const invoiceStages = params.invoiceState === "quote" ? [2, 3, 4, 5] : [6, 7, 8, 9, 10, 11];
+    where.stage = { in: params.stage === null ? invoiceStages : invoiceStages.filter((stage) => stage === params.stage) };
+    where.status = params.invoiceState === "delivered" ? "done"
+      : params.invoiceState === "quote" || params.excludeDelivered ? "open" : { not: "cancelled" };
+  }
   if (params.bucket === "mine" || params.incomplete || params.task) where.status = "open";
   if (params.overdue) where.due = { lt: BigInt(Date.now()) };
   if (scope.restrictToOwner) {
@@ -340,6 +361,8 @@ export async function listOrders(
   if (params.q.length > 0) {
     where.OR = [
       { id: { contains: params.q } },
+      { invoiceNumber: { contains: params.q } },
+      { saleNumber: { contains: params.q } },
       { account: { name: { contains: params.q } } },
       { account: { contacts: { some: { name: { contains: params.q } } } } },
     ];
@@ -376,6 +399,7 @@ export async function listOrders(
         account: { select: { name: true } },
         contact: { select: { name: true } },
         owner: { select: { name: true } },
+        createdBy: { select: { name: true } },
         items: { include: { product: { select: { name: true, code: true, unit: true, line: true } } } },
         payments: { include: { by: { select: { name: true } } } },
         cheques: true,
@@ -409,6 +433,7 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
       account: { select: { name: true } },
       contact: { select: { name: true } },
       owner: { select: { name: true } },
+      createdBy: { select: { name: true } },
       items: { include: { product: { select: { name: true, code: true, unit: true, line: true } } } },
       payments: { include: { by: { select: { name: true } } } },
       cheques: true,
@@ -621,6 +646,7 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
     await tx.order.create({
       data: {
         id,
+        ...(settings.invoiceNumbering ? { invoiceNumber: await issueDocumentNumber(tx, "PF", settings.invoiceNumbering) } : {}),
         accountId: input.accountId ?? null,
         contactId: input.contactId ?? null,
         leadId: input.leadId ?? null,
@@ -1013,6 +1039,7 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
         updatedAt: now,
         skipped,
         agreed: { t: now, how: action.agreedHow, note: action.agreedNote },
+        ...(settings.invoiceNumbering && !row.saleNumber ? { saleNumber: await issueDocumentNumber(tx, "sale", settings.invoiceNumbering) } : {}),
       },
     });
 

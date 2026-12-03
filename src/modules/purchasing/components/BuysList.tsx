@@ -193,7 +193,7 @@ export function BuysList() {
             rowKey={(row) => row.id}
             rows={query.data?.items ?? []}
             columns={[
-              {key:"id",header:"سند",render:(row:Row)=><Link href={`/buys/${row.id}`} className="link"><b className="ltr">{row.id}</b><small className="ltr">{isoToFa(row.createdAt)}</small></Link>},
+              {key:"id",header:"سند",render:(row:Row)=><Link href={`/buys/${row.id}`} className="link"><b className="ltr">{toFaDigits(row.invoiceNumber ?? row.id)}</b><small className="ltr">{isoToFa(row.createdAt)}</small></Link>},
               {key:"kind",header:"نوع",render:(row:Row)=>BUY_KIND_LABELS[row.kind] ?? "مواد اولیه"},
               {key:"supplier",header:"فروشنده",render:(row:Row)=>row.supplierName ?? "—"},
               {key:"items",header:"اقلام",render:(row:Row)=>toFaDigits(row.itemCount)},

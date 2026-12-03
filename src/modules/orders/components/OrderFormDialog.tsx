@@ -338,7 +338,7 @@ export function OrderFormDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      size="lg"
+      size={editing ? "lg" : "full"}
       title={editing ? `ویرایش پیش‌فاکتور ${order?.id}` : "پیش‌فاکتور جدید"}
       description={
         editing

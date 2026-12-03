@@ -16,7 +16,7 @@ import { useState } from "react";
 import { Button, Dialog } from "@components/ui";
 import { JalaliDateInput } from "@components/shared";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { EXPENSE_KIND_LABELS } from "../constants";
+import { EXPENSE_KIND_LABELS, OUTGOING_TXN_KIND_LABELS } from "../constants";
 import { MoneyInput } from "@components/ui";
 import { parseTomanInputToRial } from "@core/formatting";
 import { useCreateTxnMutation } from "../hooks/useTxnMutations";
@@ -25,16 +25,18 @@ import type { CreateTxnInput } from "../schemas/txn.schema";
 export type TxnDialogProps = {
   open: boolean;
   onClose: () => void;
+  expensesOnly?: boolean;
 };
 
-export function TxnDialog({ open, onClose }: TxnDialogProps) {
+export function TxnDialog({ open, onClose, expensesOnly = false }: TxnDialogProps) {
   const me = useMeQuery();
   const canSeeMoney = new Set(me.data?.permissions ?? []).has("money.view");
   const createMutation = useCreateTxnMutation();
 
   // والد دیالوگ را فقط هنگام باز بودن mount می‌کند، پس مقداردهی اولیه
   // state همان reset در هر بار	open است (جای useEffect — React Docs).
-  const [kind, setKind] = useState<string>(() => EXPENSE_KIND_LABELS[0]);
+  const kinds = expensesOnly ? OUTGOING_TXN_KIND_LABELS : EXPENSE_KIND_LABELS;
+  const [kind, setKind] = useState<string>(() => kinds[0]!);
   const [amount, setAmount] = useState<string>("");
   const [at, setAt] = useState<string>("");
   const [who, setWho] = useState<string>("");
@@ -62,8 +64,8 @@ export function TxnDialog({ open, onClose }: TxnDialogProps) {
   return (
     <Dialog
       open={open}
-      title="ثبت هزینه / دریافت متفرقه"
-      description="نوع تراکنش جهت را تعیین می‌کند — دریافت‌ها درآمد و هزینه‌ها پرداخت هستند."
+      title={expensesOnly ? "ثبت هزینه" : "ثبت هزینه / دریافت متفرقه"}
+      description={expensesOnly ? undefined : "نوع تراکنش جهت را تعیین می‌کند — دریافت‌ها درآمد و هزینه‌ها پرداخت هستند."}
       onClose={onClose}
     >
       <form className="stack gap-4" onSubmit={handleSubmit}>
@@ -78,7 +80,7 @@ export function TxnDialog({ open, onClose }: TxnDialogProps) {
             onChange={(e) => setKind(e.target.value)}
             required
           >
-            {EXPENSE_KIND_LABELS.map((k) => (
+            {kinds.map((k) => (
               <option key={k} value={k}>
                 {k}
               </option>

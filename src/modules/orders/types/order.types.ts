@@ -130,6 +130,11 @@ export type HandoffRow = {
 
 export type OrderListItem = {
   id: string;
+  invoiceNumber?: string;
+  saleNumber?: string;
+  createdByName?: string | null;
+  deliveredAt?: number;
+  confirmedAt?: number;
   stage: number;
   stageKey: OrderStageKey;
   status: OrderStatus;
@@ -274,6 +279,9 @@ export type OrderListResult<T = OrderListItem | OrderListItemNoMoney> = {
 };
 
 export type OrderListParams = {
+  id?: string;
+  invoiceState?: "quote" | "confirmed" | "delivered";
+  excludeDelivered?: boolean;
   bucket?: import("../constants/buckets").OrderBucket;
   overdue?: boolean;
   incomplete?: boolean;

@@ -130,7 +130,7 @@ describe("listAccounts — فیلترها", () => {
     await listAccounts({ ...LIST_QUERY, q: "0912" });
     const args = mocked.account.findMany.mock.calls[0]?.[0] as { where: { OR: unknown[] } };
     expect(Array.isArray(args.where.OR)).toBe(true);
-    expect(args.where.OR.length).toBe(4); // name/phones/address/city
+    expect(args.where.OR.length).toBe(6); // name/phones/address/city/id/documentNumber
   });
 
   it("آیتم لیست ساخته می‌شود: شمارش مخاطب/سرنخ + صفحه‌بندی", async () => {

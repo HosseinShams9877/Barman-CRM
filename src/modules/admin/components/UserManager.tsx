@@ -18,6 +18,7 @@ import {
 
 /** نقش‌های قابل تخصیص در فرم — admin.js:124 (select تک‌انتخابی). */
 const ASSIGNABLE_ROLES: readonly Role[] = ROLES;
+const PAGE_SIZE = 10;
 
 type Props = {
   /** مجوز ویرایش (admin.users) — فقط admin/management (FULL). */
@@ -52,6 +53,10 @@ export function UserManager({ canEdit }: Props) {
   const updateMutation = useUpdateUserMutation();
   const toast = useToast();
 
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<AdminUserRow | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -224,30 +229,61 @@ export function UserManager({ canEdit }: Props) {
     );
   }
 
+  const needle = search.trim().toLocaleLowerCase("fa");
+  const filtered = items.filter((user) =>
+    (!needle || user.name.toLocaleLowerCase("fa").includes(needle)) &&
+    (!roleFilter || user.roles.some((role) => role === roleFilter)) &&
+    (!statusFilter || user.off === (statusFilter === "off")),
+  );
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+
   return (
     <div className="admin-users-table">
       <div className="admin-toolbar">
-        <p className="hint">
-          هر کاربر یک نقش دارد؛ نقش تعیین می‌کند چه صفحه‌ها و کارهایی را ببیند.
-        </p>
+        <Input
+          aria-label="جست‌وجوی نام یا نام کاربری"
+          placeholder="جست‌وجوی نام یا نام کاربری"
+          value={search}
+          onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+        />
+        <select
+          aria-label="نقش"
+          className="select"
+          value={roleFilter}
+          onChange={(event) => { setRoleFilter(event.target.value); setPage(1); }}
+        >
+          <option value="">همه نقش‌ها</option>
+          {ASSIGNABLE_ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+        </select>
+        <select
+          aria-label="وضعیت"
+          className="select"
+          value={statusFilter}
+          onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+        >
+          <option value="">همه وضعیت‌ها</option>
+          <option value="active">فعال</option>
+          <option value="off">غیرفعال</option>
+        </select>
         {canEdit ? (
           <Button
             variant="primary"
             leadingIcon={<Icon name="plus" size="icon-sm" />}
             onClick={openCreate}
           >
-            کاربر جدید
+            افزودن کاربر
           </Button>
         ) : null}
       </div>
       <DataTable<AdminUserRow>
         caption="فهرست کاربران"
-        rows={items}
+        rows={filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)}
         rowKey={(u) => u.id}
         columns={[
           {
             key: "name",
-            header: "کاربر",
+            header: "نام و نام کاربری",
             render: (u) => (
               <span className="user-cell">
                 <span className="avatar" data-role={u.roles[0]}>
@@ -262,10 +298,9 @@ export function UserManager({ canEdit }: Props) {
             header: "نقش",
             render: (u) => ROLE_LABELS[u.roles[0] ?? "sales"] ?? u.roles[0],
           },
-          { key: "title", header: "سمت", render: (u) => u.title || "—" },
           {
             key: "access",
-            header: "دسترسی",
+            header: "محدوده دسترسی",
             render: (u) => <small>{u.roles.map((r) => ROLE_DESCRIPTIONS[r]).join("، ")}</small>,
           },
           {
@@ -282,7 +317,7 @@ export function UserManager({ canEdit }: Props) {
           },
           {
             key: "actions",
-            header: "",
+            header: "اقدام",
             render: (u) =>
               canEdit ? (
                 <Button
@@ -297,6 +332,13 @@ export function UserManager({ canEdit }: Props) {
           },
         ]}
       />
+      {pageCount > 1 ? (
+        <div className="admin-toolbar" aria-label="صفحه‌بندی کاربران">
+          <Button size="sm" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>قبلی</Button>
+          <span>{currentPage.toLocaleString("fa")} از {pageCount.toLocaleString("fa")}</span>
+          <Button size="sm" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>بعدی</Button>
+        </div>
+      ) : null}
       {canEdit ? dialog : null}
     </div>
   );

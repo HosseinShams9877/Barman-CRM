@@ -53,9 +53,9 @@ describe("ماتریس نقش‌ها (AUTH §۲.۲)", () => {
     expect(PERMISSION_MATRIX.admin).toEqual(PERMISSIONS);
   });
 
-  it("۳۶ مجوز بدون تکرار (۲۷ فاز ۱–۶ + ۹ مجوز کاتالوگ/مدیریت فاز ۷)", () => {
-    expect(PERMISSIONS.length).toBe(36);
-    expect(new Set(PERMISSIONS).size).toBe(36);
+  it("۳۷ مجوز بدون تکرار شامل مدیریت کارکنان", () => {
+    expect(PERMISSIONS.length).toBe(37);
+    expect(new Set(PERMISSIONS).size).toBe(37);
   });
 
   it("finance: خرید/مالی/گزارش/مبالغ/سفارش‌ها", () => {

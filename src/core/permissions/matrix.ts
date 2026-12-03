@@ -99,6 +99,7 @@ export const PERMISSIONS = [
   "admin.settings",
   "reports.view",
   "money.view",
+  "staff.manage",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -120,6 +121,7 @@ export const PERMISSION_MATRIX: PermissionMatrix = {
     "finance.view",
     "finance.edit",
     "finance.approve",
+    "staff.manage",
     "reports.view",
     "money.view",
     "orders.view",

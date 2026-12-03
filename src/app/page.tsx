@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { Dashboard } from "@modules/home";
+import { panelHome } from "@components/layout/panelNavigation";
+import { Dashboard } from "@modules/home/components/Dashboard";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 
 /**
@@ -19,11 +20,11 @@ export default function HomePage() {
     if (!me.isLoading && me.data === null) {
       router.replace("/login");
     }
-    if (me.data?.roles.includes("admin")) router.replace("/admin");
-    else if (me.data?.roles.includes("production")) router.replace("/production");
+    const destination = panelHome(me.data?.roles[0]);
+    if (destination !== "/") router.replace(destination);
   }, [me.isLoading, me.data, router]);
 
-  if (!me.data || me.data.roles.includes("admin") || me.data.roles.includes("production")) return null;
+  if (!me.data || panelHome(me.data.roles[0]) !== "/") return null;
   return (
     <div className="container-app py-8">
       <Dashboard />

@@ -103,7 +103,7 @@ describe("BuysList", () => {
   it("ردیف‌ها با وضعیت، تأمین‌کننده، تعداد اقلام و مبالغ نمایش داده می‌شوند", async () => {
     renderList();
     await awaitRow();
-    expect(screen.getByText(/BY-1001/)).toBeInTheDocument();
+    expect(screen.getByText(/BY-۱۰۰۱/)).toBeInTheDocument();
     // «درخواست خرید» هم در منوی وضعیت و هم در ردیف
     expect(screen.getAllByText("درخواست خرید")).toHaveLength(2);
     expect(screen.getByText("۲")).toBeInTheDocument(); // itemCount
@@ -131,7 +131,7 @@ describe("BuysList", () => {
     };
     renderList(["purchasing.view"]);
     await awaitRow();
-    expect(screen.getByText(/BY-1001/)).toBeInTheDocument();
+    expect(screen.getByText(/BY-۱۰۰۱/)).toBeInTheDocument();
     expect(screen.queryByText(/ریال/)).not.toBeInTheDocument();
   });
 

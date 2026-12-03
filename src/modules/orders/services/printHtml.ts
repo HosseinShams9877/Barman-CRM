@@ -167,7 +167,7 @@ export function renderPrintOrder(order: PrintableOrder | PrintableOrderNoMoney):
         .join("\n");
 
   return document(
-    `پیش‌فاکتور ${order.id}`,
+    `پیش‌فاکتور ${order.saleNumber ?? order.invoiceNumber ?? order.id}`,
     `<div class="print-page">
   ${toolbar(order.id, `پیش‌فاکتور / سفارش ${order.id}`)}
 
@@ -178,7 +178,7 @@ export function renderPrintOrder(order: PrintableOrder | PrintableOrderNoMoney):
       <div class="print-note">${esc(order.company.phone)} — ${esc(order.company.address)}</div>
     </div>
     <div class="print-meta">
-      <div class="print-meta-item"><span class="print-meta-key">شماره سفارش</span><span>${esc(order.id)}</span></div>
+      <div class="print-meta-item"><span class="print-meta-key">شماره سفارش</span><span>${esc(order.saleNumber ?? order.invoiceNumber ?? order.id)}</span></div>
       <div class="print-meta-item"><span class="print-meta-key">مشتری</span><span>${esc(order.accountName ?? "—")}</span></div>
       <div class="print-meta-item"><span class="print-meta-key">مرحله</span><span>${esc(getStage(order.stageKey).label)}</span></div>
       <div class="print-meta-item"><span class="print-meta-key">تاریخ چاپ</span><span>${printToday()}</span></div>

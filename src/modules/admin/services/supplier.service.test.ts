@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@core/database/client", () => ({
   prisma: {
+    setting: { findUnique: vi.fn(async () => null) },
     supplier: { findMany: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), create: vi.fn(), update: vi.fn() },
   },
 }));

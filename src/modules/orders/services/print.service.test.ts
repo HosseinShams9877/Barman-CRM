@@ -45,6 +45,7 @@ vi.mock("@core/database/client", () => {
       orderStageLog: { create: vi.fn() },
       orderHandoff: { create: vi.fn() },
       // رزرو — Q-04 (فاز ۹)
+      stockExitLine: { groupBy: vi.fn(async () => []) },
       reservation: { findMany: vi.fn(async () => []), groupBy: vi.fn(async () => []), findUnique: vi.fn(), deleteMany: vi.fn(), upsert: vi.fn(), create: vi.fn() },
       // مورد نیاز برای side-effect.seed که از طریق @core/database اجرا می‌شود
       product: { findMany: productFindMany, count: vi.fn() },

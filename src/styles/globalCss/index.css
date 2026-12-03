@@ -10,6 +10,7 @@
 @import "./typography.css";
 @import "./layout.css";
 @import "./utilities.css";
+@import "./panel.css";
 
 @source "../../app";
 @source "../../components";

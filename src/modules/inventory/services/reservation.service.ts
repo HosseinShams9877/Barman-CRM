@@ -38,15 +38,23 @@ export type ReservedMap = Record<string, number>;
  *   پارامتر `exceptOrder` در Demo — برای ویرایش/بردرسب سفارش جاری).
  */
 export async function computeReservedMap(exceptOrderId?: string): Promise<ReservedMap> {
-  const groups = await prisma.reservation.groupBy({
-    by: ["productId"],
-    ...(exceptOrderId ? { where: { orderId: { not: exceptOrderId } } } : {}),
-    _sum: { qty: true },
-  });
+  const [groups, exits] = await Promise.all([
+    prisma.reservation.groupBy({
+      by: ["productId"],
+      ...(exceptOrderId ? { where: { orderId: { not: exceptOrderId } } } : {}),
+      _sum: { qty: true },
+    }),
+    prisma.stockExitLine.groupBy({
+      by: ["itemId"],
+      where: { exit: { warehouse: "depot", status: "approved" } },
+      _sum: { qty: true },
+    }),
+  ]);
   const map: ReservedMap = {};
   for (const g of groups) {
     map[g.productId] = g._sum.qty ?? 0;
   }
+  for (const g of exits) map[g.itemId] = (map[g.itemId] ?? 0) + (g._sum.qty ?? 0);
   return map;
 }
 

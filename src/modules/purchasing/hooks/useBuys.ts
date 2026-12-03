@@ -37,9 +37,10 @@ function toSearchParams(params: BuyListParams): string {
 type BuyListMixed = BuyListResult | BuyListResultNoMoney;
 
 /** GET /api/buys — لیست خریدها با فیلتر وضعیت/تأمین‌کننده و جستجو. */
-export function useBuysQuery(params: BuyListParams) {
+export function useBuysQuery(params: BuyListParams, enabled = true) {
   return useQuery<BuyListMixed, ApiError>({
     queryKey: queryKeys.buys.list(params),
+    enabled,
     queryFn: () => apiFetch<BuyListMixed>(`/api/buys?${toSearchParams(params)}`),
   });
 }

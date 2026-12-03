@@ -94,6 +94,9 @@ export const queryKeys = {
     all: ["stock"] as const,
     list: (wh: string | null) => [...queryKeys.stock.all, "list", wh] as const,
     alerts: () => [...queryKeys.stock.all, "alerts"] as const,
+    exits: (warehouse: string) => [...queryKeys.stock.all, "exits", warehouse] as const,
+    locations: () => [...queryKeys.stock.all, "locations"] as const,
+    intake: (warehouse: string) => [...queryKeys.stock.all, "intake", warehouse] as const,
   },
   /** کارهای تولید (فاز ۵) */
   jobs: {
@@ -128,6 +131,9 @@ export const queryKeys = {
     receivables: () => [...queryKeys.finance.all, "receivables"] as const,
     payables: () => [...queryKeys.finance.all, "payables"] as const,
     cashflow: (month: string | null) => [...queryKeys.finance.all, "cashflow", month] as const,
+    payroll: () => [...queryKeys.finance.all, "payroll"] as const,
+    expenses: (filters: string) => [...queryKeys.finance.all, "expenses", filters] as const,
+    pettyCash: () => [...queryKeys.finance.all, "petty-cash"] as const,
   },
   /** خانه (فاز ۷) */
   home: {
@@ -142,6 +148,9 @@ export const queryKeys = {
     bom: (productId: string) => [...queryKeys.admin.all, "bom", productId] as const,
     suppliers: () => [...queryKeys.admin.all, "suppliers"] as const,
     users: () => [...queryKeys.admin.all, "users"] as const,
+    staff: () => [...queryKeys.admin.all, "staff"] as const,
+    numbering: () => [...queryKeys.admin.all, "numbering"] as const,
+    panelSetting: (mode: string) => [...queryKeys.admin.all, "panel-setting", mode] as const,
     lists: () => [...queryKeys.admin.all, "lists"] as const,
     /** ستون‌های بورد سرنخ (فاز ۸ — ذخیره در List key "leadcols") */
     leadcols: () => [...queryKeys.admin.all, "leadcols"] as const,

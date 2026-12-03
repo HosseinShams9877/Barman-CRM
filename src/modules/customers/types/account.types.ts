@@ -27,6 +27,7 @@ export type AccountContactRow = {
  * (admin.js:87): تعداد سفارش، مجموع خرید و مانده بدهی.
  */
 export type AccountListItem = {
+  invoiceNumber?: string;
   id: string;
   name: string;
   kind: string;

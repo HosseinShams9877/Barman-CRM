@@ -34,6 +34,7 @@ const tx = {
 };
 vi.mock("@core/database/client", () => ({
   prisma: {
+    stockExitLine: { groupBy: vi.fn(async () => []) },
     job: { findMany: vi.fn(async () => []) },
     material: {
       findMany: vi.fn(async () => [

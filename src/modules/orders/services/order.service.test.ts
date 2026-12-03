@@ -70,6 +70,7 @@ vi.mock("@core/database/client", () => {
       product: { findMany: productFindMany, count: vi.fn() },
       user: { findMany: userFindMany },
       // رزرو / موجودی — Q-04 (فاز ۹)
+      stockExitLine: { groupBy: vi.fn(async () => []) },
       reservation: {
         findMany: reservationFindMany,
         groupBy: reservationGroupBy,
@@ -352,13 +353,20 @@ describe("listOrders — فیلتر مالک (pxAll / R-10)", () => {
 
   it.each([
     ["pf", [1, 2, 3]], ["cust", [4, 5]], ["make", [6, 7, 8]],
-    ["depot", [9, 10]], ["deliv", [11]],
+    ["depot", [9, 10]], ["deliv", [11]], ["fulfillment", [9, 10, 11]],
   ] as const)("bucket %s filters before counting and paginating and preserves owner scope", async (bucket, stages) => {
     await listOrders({ ...PARAMS, bucket, ownerId: "another-user", page: 3 }, { restrictToOwner: true, userId: "u-sales", role: "sales" }, false);
     const query = p.order.findMany.mock.calls[0]![0];
     expect(query.where).toMatchObject({ stage: { in: [...stages] }, status: "open", ownerId: "u-sales" });
     expect(p.order.count.mock.calls[0]![0].where).toEqual(query.where);
     expect(query).toMatchObject({ skip: 40, take: 20 });
+  });
+
+  it("tracks exact order numbers within the existing owner scope", async () => {
+    await listOrders({ ...PARAMS, id: "PF-1201" }, { restrictToOwner: true, userId: "u-sales", role: "sales" }, false);
+    const query = p.order.findMany.mock.calls[0]![0];
+    expect(query.where).toEqual({ AND: [{ OR: [{ id: "PF-1201" }, { invoiceNumber: "PF-1201" }, { saleNumber: "PF-1201" }] }], ownerId: "u-sales" });
+    expect(p.order.count.mock.calls[0]![0].where).toEqual(query.where);
   });
 
   it("mine uses the role's action queues before pagination", async () => {

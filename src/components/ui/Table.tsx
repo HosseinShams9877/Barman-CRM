@@ -32,28 +32,33 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   return (
     <div className={cn("tbl-wrap", className)}>
-      <table className="tbl">
+      <table className="tbl tbl-responsive" role="table">
         {caption ? <caption className="sr-only">{caption}</caption> : null}
-        <thead>
-          <tr>
+        <thead role="rowgroup">
+          <tr role="row">
             {columns.map((col) => (
-              <th key={col.key} scope="col" className={col.className}>
+              <th key={col.key} scope="col" role="columnheader" className={col.className}>
                 {col.header}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {rows.length === 0 ? (
-            <tr>
-              <td colSpan={columns.length}>{empty ?? "موردی وجود ندارد."}</td>
+            <tr role="row">
+              <td role="cell" colSpan={columns.length}>{empty ?? "موردی وجود ندارد."}</td>
             </tr>
           ) : (
             rows.map((row) => (
-              <tr key={rowKey(row)}>
+              <tr key={rowKey(row)} role="row">
                 {columns.map((col) => (
-                  <td key={col.key} className={col.className}>
-                    {col.render ? col.render(row) : null}
+                  <td
+                    key={col.key}
+                    role="cell"
+                    className={col.className}
+                    data-label={typeof col.header === "string" && col.header ? col.header : undefined}
+                  >
+                    <div className="tbl-cell-value">{col.render ? col.render(row) : null}</div>
                   </td>
                 ))}
               </tr>

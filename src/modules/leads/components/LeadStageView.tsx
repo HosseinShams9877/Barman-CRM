@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { NewOrderAction } from "@modules/orders/components/NewOrderAction";
 import type { CSSProperties } from "react";
 import { Button, DataTable } from "@components/ui";
 import { Icon } from "@components/ui/Icon";
@@ -188,9 +189,7 @@ export function LeadStageView({
                         {stage === "raw" ? "ثبت تماس" : "ثبت پیگیری"}
                       </Button>
                       {stage === "opp" ? (
-                        <Link className="btn btn-sm" href={`/orders/new?lead=${r.id}`}>
-                          پیش‌فاکتور
-                        </Link>
+                        <NewOrderAction size="sm" leadId={r.id}>پیش‌فاکتور</NewOrderAction>
                       ) : meta?.orderId ? (
                         <Link className="btn btn-sm" href={`/orders/${meta.orderId}`}>
                           دیدن پیش‌فاکتور

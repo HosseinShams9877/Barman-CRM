@@ -12,6 +12,7 @@
 import { z } from "zod";
 import { prisma } from "@core/database/client";
 import { nextPrefixedId } from "@core/database";
+import { issueDocumentNumber } from "@modules/settings/services/document-numbering.service";
 import { badRequest, conflict, notFound } from "@core/errors";
 import { assertAccountType } from "./account-type.service";
 import { calcOrder } from "@modules/orders/services/order.service";
@@ -88,6 +89,7 @@ function toListItem(
   const stats = orderStatsOf(a, vat);
   return {
     id: a.id,
+    ...(a.invoiceNumber ? { invoiceNumber: a.invoiceNumber } : {}),
     name: a.name,
     kind: a.kind,
     /** برچسب فارسی نوع از جدول داینامیک AccountType (فاز ۱۰). */
@@ -123,6 +125,8 @@ export async function listAccounts(query: ListQuery, hideMoney = false): Promise
   if (query.q.length > 0) {
     where.OR = [
       { name: { contains: query.q } },
+      { id: { contains: query.q } },
+      { invoiceNumber: { contains: query.q } },
       { phones: { some: { number: { contains: query.q } } } },
       { address: { contains: query.q } },
       { city: { contains: query.q } },
@@ -245,9 +249,11 @@ export async function createAccount(input: CreateInput): Promise<AccountDetail> 
   const id = nextPrefixedId("AC", ids.map((a) => a.id));
   const now = Date.now();
 
-  const a = await prisma.account.create({
+  const settings = await getSettings();
+  const create = async (db: Prisma.TransactionClient) => db.account.create({
     data: {
       id,
+      ...(settings.invoiceNumbering ? { invoiceNumber: await issueDocumentNumber(db, "AC", settings.invoiceNumbering) } : {}),
       name: input.name,
       kind: input.kind,
       active: input.active,
@@ -275,7 +281,7 @@ export async function createAccount(input: CreateInput): Promise<AccountDetail> 
     },
   });
 
-  const settings = await getSettings();
+  const a = settings.invoiceNumbering ? await prisma.$transaction(create) : await create(prisma);
   const typeRows = await prisma.accountType.findMany({ select: { key: true, label: true } });
   const kindLabels = new Map(typeRows.map((t) => [t.key, t.label]));
   return {

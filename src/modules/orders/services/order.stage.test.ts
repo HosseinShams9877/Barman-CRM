@@ -68,6 +68,7 @@ vi.mock("@core/database/client", () => {
       move: { findFirst: vi.fn(), groupBy: vi.fn(async () => []) },
       orderHandoff: { findUnique: vi.fn() },
       // رزرو — Q-04 (فاز ۹)
+      stockExitLine: { groupBy: vi.fn(async () => []) },
       reservation: {
         findMany: reservationFindMany,
         groupBy: reservationGroupBy,

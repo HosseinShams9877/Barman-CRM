@@ -8,6 +8,14 @@ import { listReceivables } from "@modules/finance/services/receivable.service";
 import { listPayables } from "@modules/finance/services/payable.service";
 import { ROLE_TASKS, matchesTask, type TaskOrder, type TaskDefinition } from "../constants/tasks";
 
+export type WorkspaceDue = {
+  id: string;
+  orderId: string;
+  accountName: string;
+  due: string;
+  amount?: number;
+};
+
 export type DashboardWorkspace = {
   today: string;
   now: number;
@@ -15,6 +23,7 @@ export type DashboardWorkspace = {
   queues: { task: TaskDefinition; items: TaskOrder[] }[];
   followups: { id: string; customer: string; due: string; note: string }[];
   buyWaiting: number;
+  receivableDues?: WorkspaceDue[];
   finance?: { receivable: number; overdue: number; payable: number };
 };
 
@@ -43,11 +52,26 @@ export async function getDashboardWorkspace(role: Role, userId: string, restrict
   }).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 6) : [];
   const buyWaiting = ["management", "finance", "production", "depot"].includes(role) ? await prisma.buy.count({ where: { status: role === "management" ? "req" : role === "finance" ? "ok" : "fin" } }) : 0;
   let finance: DashboardWorkspace["finance"];
-  if (!hideMoney && (role === "management" || role === "finance")) {
-    const [rec, pay] = await Promise.all([listReceivables(false), listPayables(false)]);
+  const financeRole = role === "management" || role === "finance";
+  const salesRole = role === "sales" || role === "salesManager";
+  const [receivables, payables] = await Promise.all([
+    financeRole || salesRole ? listReceivables(hideMoney, restrictToOwner ? userId : undefined) : undefined,
+    financeRole && !hideMoney ? listPayables(false) : undefined,
+  ]);
+  const recRows = receivables?.groups.flatMap((group) => group.rows) ?? [];
+  const receivableDues = recRows.flatMap<WorkspaceDue>((row) => {
+    if (!row.due || !row.orderId || (role === "sales" && row.due !== today)) return [];
+    return [{
+      id: row.chequeId ?? row.orderId,
+      orderId: row.orderId,
+      accountName: row.accountName,
+      due: row.due,
+      ...("amount" in row && typeof row.amount === "number" ? { amount: row.amount } : {}),
+    }];
+  }).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 30);
+  if (payables) {
     const until = instantToJalaliIso(now + 8 * 86400000);
-    const recRows = rec.groups.flatMap((g) => g.rows);
-    const payRows = pay.groups.flatMap((g) => g.rows);
+    const payRows = payables.groups.flatMap((g) => g.rows);
     const sum = (rows: (typeof recRows[number] | typeof payRows[number])[]) => rows.reduce((total, row) => total + ("amount" in row && typeof row.amount === "number" ? row.amount : 0), 0);
     finance = {
       receivable: sum(recRows.filter((r) => r.due && r.due >= today && r.due < until)),
@@ -55,5 +79,5 @@ export async function getDashboardWorkspace(role: Role, userId: string, restrict
       payable: sum(payRows.filter((r) => r.due && r.due >= today && r.due < until)),
     };
   }
-  return { today, now, orders, queues, followups, buyWaiting, ...(finance ? { finance } : {}) };
+  return { today, now, orders, queues, followups, buyWaiting, ...(receivables ? { receivableDues } : {}), ...(finance ? { finance } : {}) };
 }

@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { OrderFormDialog } from "@modules/orders";
+import { OrderFormDialog } from "@modules/orders/components/OrderFormDialog";
 
 /**
  * /orders/new — باز کردن مستقیم فرم پیش‌فاکتور جدید (فاز ۱۰).
  *
- * کلیک «پیش‌فاکتور جدید» در سایدبار به این مسیر می‌رود تا فرم بدون
- * نمایش فهرست سفارش‌ها باز شود. بستن فرم → بازگشت به فهرست.
+ * پیوند مستقیم، فرم را با مشتری یا سرنخ انتخاب‌شده باز می‌کند.
+ * با بستن فرم، فهرست سفارش‌ها باز می‌شود.
  */
 export default function NewOrderPage() {
   const router = useRouter();

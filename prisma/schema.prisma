@@ -123,6 +123,7 @@ model Setting {
   /// اطلاعات شرکت (Demo: settings.company)
   /// ساختار: { name, en, tagline, phone, address, bale }
   company Json
+  invoiceNumbering Json? @map("invoice_numbering")
 
   /// زمان آخرین تغییر به‌صورت UTC میلی‌ثانیه.
   updatedAt BigInt @default(0) @map("updated_at")
@@ -241,6 +242,7 @@ model BomItem {
 
 /// تأمینکنندگان — منبع: meta.cat.suppliers در Demo
 model Supplier {
+  invoiceNumber String? @unique @map("invoice_number")
   id String @id @default(cuid())
 
   name String
@@ -320,6 +322,7 @@ model AccountType {
 /// حساب‌های مشتری — منبع: app/order.js (accounts) / lead-core.js:57
 /// شناسه با پیشوند AC- و شمارنده صعودی (Demo: X.nextId("AC") از ۱۰۱).
 model Account {
+  invoiceNumber String? @unique @map("invoice_number")
   /// شناسه قابل خواندن توسط انسان: AC-101, AC-102, …
   id String @id
 
@@ -519,6 +522,8 @@ model LeadInterest {
 /// شناسه قابل خواندن: PF-1201, PF-1202, … (Demo: X.nextId("PF")، SEQ0 core.js:364).
 /// مبلغ کل (sub/disc/vat/total) مثل Demo محاسبه می‌شود، نه ذخیره‌شده (CD-29).
 model Order {
+  invoiceNumber String? @unique @map("invoice_number")
+  saleNumber String? @unique @map("sale_number")
   /// شناسه قابل خواندن توسط انسان: PF-1201, …
   id String @id
 
@@ -856,6 +861,8 @@ model Move {
 
   /// یادداشت
   note String @default("")
+  locationId String? @map("location_id")
+  locationName String? @map("location_name")
 
   by User? @relation(fields: [byUserId], references: [id], onDelete: SetNull)
 
@@ -937,6 +944,7 @@ model Job {
 /// `total`: مبلغ کل خرید به ریال (مجموع اقلام) — عدد صحیح (CD-13).
 /// `rev`: همزمانی خوش‌بینانه (R-06) — در هر به‌روزرسانی یک واحد افزایش می‌یابد.
 model Buy {
+  invoiceNumber String? @unique @map("invoice_number")
   /// شناسه قابل خواندن: BY-101, … (Demo: X.nextId("BY"))
   id String @id
 
@@ -1183,4 +1191,227 @@ model Reservation {
   @@unique([orderId, productId])
   @@index([productId])
   @@map("reservations")
+}
+
+model StockExit {
+  id          String    @id
+  warehouse   String
+  status      String    @default("pending")
+  recipient   String
+  reason      String
+  note        String    @default("")
+  feedback    String    @default("")
+  approvedAt  BigInt?   @map("approved_at")
+  exitDate    String?   @map("exit_date")
+  deliveredTo String?   @map("delivered_to")
+  deliveryNote String   @default("") @map("delivery_note")
+  createdAt   BigInt    @map("created_at")
+  version     Int       @default(0)
+  lines       StockExitLine[]
+  events      StockExitEvent[]
+
+  @@index([warehouse, status])
+  @@map("stock_exits")
+}
+
+model StockExitLine {
+  id      String @id @default(cuid())
+  exitId  String @map("exit_id")
+  itemId  String @map("item_id")
+  name    String
+  unit    String
+  qty     Float
+  price   BigInt?
+  exit    StockExit @relation(fields: [exitId], references: [id], onDelete: Cascade)
+
+  @@index([exitId])
+  @@index([itemId])
+  @@map("stock_exit_lines")
+}
+
+model StockExitEvent {
+  id      String @id @default(cuid())
+  exitId  String @map("exit_id")
+  action  String
+  actor   String
+  at      BigInt
+  note    String @default("")
+  exit    StockExit @relation(fields: [exitId], references: [id], onDelete: Cascade)
+
+  @@index([exitId, at])
+  @@map("stock_exit_events")
+}
+
+model DepotLocation {
+  id        String  @id @default(cuid())
+  name      String
+  nameKey   String? @unique @map("name_key")
+  note      String  @default("")
+  disabled  Boolean @default(false)
+  deletedAt BigInt? @map("deleted_at")
+  version   Int     @default(0)
+
+  @@map("depot_locations")
+}
+
+model StaffPosition {
+  id     String @id @default(cuid())
+  name   String @unique
+  mode   String
+  hourly BigInt?
+  daily  BigInt?
+  fixed  BigInt?
+  employees StaffMember[]
+
+  @@map("staff_positions")
+}
+
+model StaffMember {
+  id         String @id @default(cuid())
+  name       String
+  positionId String @map("position_id")
+  mode       String?
+  hourly     BigInt?
+  daily      BigInt?
+  fixed      BigInt?
+  position   StaffPosition @relation(fields: [positionId], references: [id], onDelete: Restrict)
+  payroll    PayrollRecord[]
+
+  @@index([positionId])
+  @@map("staff_members")
+}
+
+model PayrollRecord {
+  id        String @id @default(cuid())
+  staffId   String @map("staff_id")
+  staffName String @map("staff_name")
+  position  String
+  start     String
+  end       String
+  mode      String
+  work      Float?
+  rate      BigInt?
+  base      BigInt
+  benefits  Json
+  deduction BigInt
+  net       BigInt
+  note      String @default("")
+  version   Int @default(0)
+  staff     StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  payments  PayrollPayment[]
+  corrections PayrollCorrection[]
+
+  @@unique([staffId, start, end])
+  @@map("payroll_records")
+}
+
+model PayrollPayment {
+  id        String @id @default(cuid())
+  payrollId String @map("payroll_id")
+  method    String
+  amount    BigInt
+  reference String @default("")
+  date      String
+  due       String?
+  clearedOn String? @map("cleared_on")
+  payroll   PayrollRecord @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+
+  @@index([payrollId, date])
+  @@map("payroll_payments")
+}
+
+model PayrollCorrection {
+  id        String @id @default(cuid())
+  payrollId String @map("payroll_id")
+  reason    String
+  before    BigInt
+  after     BigInt
+  actor     String
+  at        BigInt
+  payroll   PayrollRecord @relation(fields: [payrollId], references: [id], onDelete: Cascade)
+
+  @@index([payrollId, at])
+  @@map("payroll_corrections")
+}
+
+model OtherExpense {
+  id          String @id @default(cuid())
+  title       String
+  category    String
+  date        String
+  amount      Int
+  method      String
+  reference   String @default("")
+  note        String @default("")
+  createdAt   BigInt @map("created_at")
+  receiptName String? @map("receipt_name")
+  receiptType String? @map("receipt_type")
+  receipt     Bytes?
+
+  @@index([date])
+  @@map("other_expenses")
+}
+
+model PettyCashCharge {
+  id              String @id @default(cuid())
+  fund            String
+  previousId      String? @map("previous_id")
+  previousBalance Int @map("previous_balance")
+  actual          Int
+  topup           Int
+  expense         Int
+  balance         Int
+  createdAt       BigInt @map("created_at")
+
+  @@index([fund, createdAt])
+  @@map("petty_cash_charges")
+}
+
+model DocumentSequence {
+  prefix String @id
+  last   Int
+
+  @@map("document_sequences")
+}
+
+model InventoryIntake {
+  id        String @id
+  source    String
+  reference String
+  warehouse String
+  closed    Boolean @default(false)
+  version   Int @default(0)
+  issues    IntakeIssue[]
+  receipts  IntakeReceipt[]
+
+  @@index([warehouse, closed])
+  @@map("inventory_intakes")
+}
+
+model IntakeIssue {
+  id          String @id @default(cuid())
+  intakeId    String @map("intake_id")
+  status      String @default("pending")
+  category    String
+  note        String
+  lines       Json
+  allowed     Json?
+  decision    String?
+  decisionNote String? @map("decision_note")
+  at          BigInt
+  intake      InventoryIntake @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+
+  @@index([intakeId, at])
+  @@map("intake_issues")
+}
+
+model IntakeReceipt {
+  id       String @id @default(cuid())
+  intakeId String @map("intake_id")
+  at       BigInt
+  lines    Json
+  intake   InventoryIntake @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+
+  @@index([intakeId, at])
+  @@map("intake_receipts")
 }

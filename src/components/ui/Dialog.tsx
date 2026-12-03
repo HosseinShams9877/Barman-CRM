@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { cn } from "@core/utils";
 
-export type DialogSize = "sm" | "md" | "lg";
+export type DialogSize = "sm" | "md" | "lg" | "full";
 
 export type DialogProps = {
   open: boolean;
@@ -23,6 +23,7 @@ const SIZE_CLASS: Readonly<Record<DialogSize, string>> = {
   sm: "dialog-sm",
   md: "",
   lg: "dialog-lg",
+  full: "dialog-full",
 };
 let activeModalCount = 0;
 let originalBodyOverflow = "";
@@ -89,7 +90,7 @@ export function Dialog({
   if (!open) return null;
 
   return (
-    <div className={embedded ? "card move-entry" : "dialog-backdrop"} onClick={embedded ? undefined : onClose}>
+    <div className={embedded ? "card move-entry" : cn("dialog-backdrop", size === "full" && "dialog-backdrop-full")} onClick={embedded ? undefined : onClose}>
       <div
         ref={panelRef}
         className={embedded ? "stack" : cn("dialog", SIZE_CLASS[size])}

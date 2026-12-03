@@ -71,6 +71,8 @@ export function MaterialCatalog({ canEdit }: Props) {
   const [editing, setEditing] = useState<MaterialAdminRow | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+  const [availability, setAvailability] = useState("");
 
   const openCreate = (): void => {
     setEditing(null);
@@ -217,22 +219,26 @@ export function MaterialCatalog({ canEdit }: Props) {
   return (
     <div>
       <div className="admin-toolbar">
-        <p className="hint">
-          واحد پیش‌فرض مواد «گرم» است (کیلو/لیتر/مترمربع/عدد/کیسه هم مجازند)؛ فرمول هر محصول می‌گوید هر واحد فروش چقدر از هر ماده مصرف می‌کند. قیمت خرید با هر خرید خودکار به‌روز می‌شود.
-        </p>
+        <input className="input" type="search" aria-label="جست‌وجوی نام یا کد ماده اولیه" placeholder="جست‌وجوی نام یا کد ماده اولیه"
+          value={search} onChange={(event) => setSearch(event.target.value)} />
+        <select className="select" aria-label="موجودی" value={availability} onChange={(event) => setAvailability(event.target.value)}>
+          <option value="">همه</option><option value="in">موجود</option><option value="out">ناموجود</option>
+        </select>
+        <Button variant="ghost" onClick={() => { setSearch(""); setAvailability(""); }}>پاک کردن فیلترها</Button>
         {canEdit ? (
           <Button
             variant="primary"
             leadingIcon={<Icon name="plus" size="icon-sm" />}
             onClick={openCreate}
           >
-            ماده اولیه جدید
+            ثبت ماده اولیه
           </Button>
         ) : null}
       </div>
       <DataTable<MaterialAdminRow>
         caption="فهرست مواد اولیه"
-        rows={items}
+        rows={items.filter((row) => [row.code, row.name].some((value) => value.toLowerCase().includes(search.trim().toLowerCase())) &&
+          (!availability || ((stock.data?.items.find((item) => item.id === row.id)?.onHand ?? 0) > 0) === (availability === "in")))}
         rowKey={(m) => m.id}
         columns={[
           { key: "code", header: "کد", render: (m) => <b className="ltr">{m.code}</b> },

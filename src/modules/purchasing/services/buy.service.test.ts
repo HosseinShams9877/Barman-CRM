@@ -34,7 +34,7 @@ vi.mock("@core/database/client", () => {
       // مورد نیاز برای side-effect.seed اجرای @core/database/index
       role: { upsert: vi.fn() },
       user: { findMany: vi.fn(), upsert: vi.fn(), count: vi.fn() },
-      setting: { upsert: vi.fn() },
+      setting: { upsert: vi.fn(), findUnique: vi.fn(async () => null) },
       rev: { upsert: vi.fn() },
       list: { upsert: vi.fn() },
       product: { findMany: vi.fn(async () => []), count: vi.fn() },
@@ -173,7 +173,7 @@ describe("listBuys", () => {
     mocked.buy.findMany.mockResolvedValue([]);
     await listBuys({ status: null, supplierId: null, q: "BY-1", page: 1, pageSize: 50 }, false);
     const args = mocked.buy.findMany.mock.calls[0]?.[0] as { where: { OR: unknown[] } };
-    expect(args.where.OR).toHaveLength(2);
+    expect(args.where.OR).toHaveLength(3);
   });
 
   it("noMoney: فیلد calc از ردیف لیست حذف می‌شود (R-32)", async () => {

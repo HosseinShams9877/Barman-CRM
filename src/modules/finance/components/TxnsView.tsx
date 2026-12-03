@@ -17,7 +17,7 @@ import { ErrorState, LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, parseJalali } from "@core/calendar";
-import { EXPENSE_KIND_LABELS, toDisplayKind } from "../constants";
+import { EXPENSE_KIND_LABELS, OUTGOING_TXN_KIND_LABELS, toDisplayKind } from "../constants";
 import type { TxnDirection } from "../constants";
 import type { TxnRow, TxnRowNoMoney } from "../types/txn.types";
 import { useTxnsQuery } from "../hooks/useTxns";
@@ -31,7 +31,7 @@ function isoToFa(iso: string): string {
   return parsed ? formatJalaliFa(parsed) : toFaDigits(iso);
 }
 
-export function TxnsView() {
+export function TxnsView({ expensesOnly = false }: { expensesOnly?: boolean }) {
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
   const canCreate = permissions.has("finance.edit");
@@ -39,12 +39,14 @@ export function TxnsView() {
 
   const [kind, setKind] = useState<string>("");
   const [direction, setDirection] = useState<string>("");
+  const effectiveDirection = expensesOnly ? "expense" : direction;
+  const kinds = expensesOnly ? OUTGOING_TXN_KIND_LABELS : EXPENSE_KIND_LABELS;
   const [page, setPage] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
 
   const query = useTxnsQuery({
     kind: kind.length > 0 ? kind : null,
-    direction: direction.length > 0 ? (direction as TxnDirection) : null,
+    direction: effectiveDirection.length > 0 ? (effectiveDirection as TxnDirection) : null,
     q: "",
     page,
     pageSize: PAGE_SIZE,
@@ -79,14 +81,14 @@ export function TxnsView() {
               }}
             >
               <option value="">همه نوع‌ها</option>
-              {EXPENSE_KIND_LABELS.map((k) => (
+              {kinds.map((k) => (
                 <option key={k} value={k}>
                   {k}
                 </option>
               ))}
             </select>
           </div>
-          <div className="field toolbar-field">
+          {!expensesOnly ? <div className="field toolbar-field">
             <label className="field-label" htmlFor="txns-direction">
               جهت
             </label>
@@ -103,7 +105,7 @@ export function TxnsView() {
               <option value="income">دریافت</option>
               <option value="expense">پرداخت</option>
             </select>
-          </div>
+          </div> : null}
         </form>
       </Card>
 
@@ -118,14 +120,14 @@ export function TxnsView() {
         />
       ) : query.data && query.data.items.length === 0 ? (
         <EmptyState
-          title="تراکنشی وجود ندارد"
+          title={expensesOnly ? "هزینه‌ای وجود ندارد" : "تراکنشی وجود ندارد"}
           description={
             kind.length > 0 || direction.length > 0
               ? "نتیجه‌ای برای فیلترهای شما پیدا نشد."
               : "هنوز هزینه یا دریافت متفرقه‌ای ثبت نشده است."
           }
           action={
-            canCreate ? <Button onClick={() => setDialogOpen(true)}>ثبت اولین تراکنش</Button> : undefined
+            canCreate ? <Button onClick={() => setDialogOpen(true)}>{expensesOnly ? "ثبت اولین هزینه" : "ثبت اولین تراکنش"}</Button> : undefined
           }
         />
       ) : (
@@ -217,7 +219,7 @@ export function TxnsView() {
       )}
 
       {canCreate && dialogOpen ? (
-        <TxnDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
+        <TxnDialog expensesOnly={expensesOnly} open={dialogOpen} onClose={() => setDialogOpen(false)} />
       ) : null}
     </>
   );

@@ -50,12 +50,14 @@ type OrderRow = Prisma.OrderGetPayload<{
  */
 export async function listReceivables(
   hideMoney: boolean,
+  ownerId?: string,
 ): Promise<ReceivablesResult | ReceivablesResultNoMoney> {
   const settings = await getSettings();
 
   const orders = await prisma.order.findMany({
     where: {
       status: { not: "cancelled" },
+      ...(ownerId ? { ownerId } : {}),
       OR: [{ stage: { gte: CONFIRMED_STAGE } }, { status: "done" }],
     },
     include: {

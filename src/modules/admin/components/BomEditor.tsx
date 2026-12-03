@@ -35,6 +35,7 @@ export function BomEditor({ canEdit }: Props) {
   const productsQuery = useAdminProductsQuery();
   const materialsQuery = useAdminMaterialsQuery();
   const [productId, setProductId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const resolvedProductId = productId ?? productsQuery.data?.items.find((p) => p.line === "prod")?.id ?? null;
   const bomQuery = useBomQuery(resolvedProductId);
   const saveMutation = useSaveBomMutation();
@@ -140,13 +141,17 @@ export function BomEditor({ canEdit }: Props) {
         <label className="field-label" htmlFor="bom-product">
           محصول
         </label>
+        <div className="toolbar">
+          <input className="input" type="search" aria-label="نام یا کد محصول" placeholder="نام یا کد محصول" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Button variant="ghost" onClick={() => setSearch("")}>پاک کردن فیلترها</Button>
+        </div>
         <select
           id="bom-product"
           className="select"
           value={current}
           onChange={(e) => setProductId(e.target.value)}
         >
-          {prodProducts.map((p) => (
+          {prodProducts.filter((p) => p.id === current || [p.name, p.code].some((value) => value.toLowerCase().includes(search.trim().toLowerCase()))).map((p) => (
             <option key={p.id} value={p.id}>
               {p.code} — {p.name}
             </option>

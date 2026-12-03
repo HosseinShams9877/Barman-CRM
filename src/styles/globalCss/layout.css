@@ -1,30 +1,4 @@
-/* layout.css — چیدمان صفحه، نوار کناری، نوار بالا
- *
- * مقادیر دقیقاً از Demo (app/br.css بخش پوسته) — فاز ۸ parity:
- *   - سایدربار تیره با گرادیان سرمه‌ای، برند، آیکن‌ها
- *   - topbar چسبان با عنوان صفحه، مسیر، جستجو، چیپ کاربر
- *   - ۵ breakpoint مجاز: xs <480, sm 480-767, md 768-1023, lg 1024-1279, xl >=1280.
- *     زیر md (1024px) نوار کناری drawer می‌شود — مطابق Demo.
- */
-
-.app-shell {
-  min-height: 100vh;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-
-.app-body {
-  display: flex;
-  flex: 1;
-  width: 100%;
-}
-
-.main-content {
-  flex: 1;
-  min-width: 0;
-  padding: 22px 24px 40px;
-}
+/* layout.css — نوار بالا و چیدمان مشترک صفحه‌ها */
 
 /* ---------------------------------------------------------------------------
  * نوار بالا — .topbar در Demo (br.css)
@@ -183,10 +157,6 @@ svg.icon-xs {
   background: var(--color-bg);
 }
 
-.hamburger {
-  display: none;
-}
-
 .user-chip {
   display: flex;
   align-items: center;
@@ -280,196 +250,8 @@ svg.icon-xs {
   background: var(--color-primary-subtle);
 }
 
-/* ---------------------------------------------------------------------------
- * نوار کناری — .side در Demo (br.css): تیره با گرادیان سرمه‌ای
- * ------------------------------------------------------------------------- */
-.sidebar {
-  position: fixed;
-  inset-block: 0;
-  inset-inline-start: 0;
-  width: var(--sidebar-width);
-  z-index: 40;
-  background: var(--color-sidebar-bg);
-  color: var(--color-sidebar-text);
-  display: flex;
-  flex-direction: column;
-  padding: 22px 12px;
-  overflow-y: auto;
-  overflow-x: hidden;
-}
-
-.side-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 4px 8px 26px;
-  color: var(--color-sidebar-text);
-  text-decoration: none;
-}
-
-.side-brand > svg {
-  width: 46px;
-  height: 40px;
-  color: var(--color-on-primary);
-  flex: none;
-}
-
-.side-brand b {
-  display: block;
-  font-size: 21px;
-  font-weight: 900;
-  color: var(--color-on-primary);
-  line-height: 1.3;
-}
-
-.side-brand small {
-  display: block;
-  font-size: 10.5px;
-  color: var(--color-sidebar-brand-en);
-  white-space: nowrap;
-}
-
-.sidebar-close {
-  display: none;
-  position: absolute;
-  top: 14px;
-  inset-inline-end: 12px;
-  width: 36px;
-  height: 36px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--color-sidebar-border);
-  color: var(--color-sidebar-text);
-  cursor: pointer;
-  place-items: center;
-}
-
-.side-nav {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-  align-content: start;
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
-  min-height: 0;
-}
-
-.side-group {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-  gap: 2px;
-}
-
-.side-cap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--color-sidebar-cap);
-  padding: 14px 12px 4px;
-  letter-spacing: 0.3px;
-  margin: 0;
-}
-.side-cap::after { content: ""; flex: 1; height: 1px; background: var(--color-sidebar-border); }
-.side-link span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-
-.side-link {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  font-weight: 700;
-  font-size: 14px;
-  color: var(--color-sidebar-link);
-  transition: background 0.15s, color 0.15s;
-  text-decoration: none;
-}
-
-.side-link:hover {
-  background: var(--color-sidebar-link-hover);
-  color: var(--color-on-primary);
-}
-.side-task { padding-inline-start: 26px; }
-
-.side-badge {
-  margin-inline-start: auto;
-  min-width: 22px;
-  text-align: center;
-  font-size: 11px;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: 999px;
-  color: var(--color-on-primary);
-  background: var(--color-primary);
-}
-.side-badge[data-tone="active"] { background: var(--color-primary); }
-.side-badge[data-tone="info"] { background: var(--color-sidebar-cap); opacity: 0.85; }
-.side-badge[data-tone="empty"] { background: transparent; color: var(--color-sidebar-cap); border: 1px solid var(--color-sidebar-border); }
-
-
-.side-link[aria-current="page"] {
-  background: var(--color-sidebar-active);
-  color: var(--color-on-primary);
-  box-shadow: 0 6px 18px var(--color-active-glow);
-}
-
-.side-foot {
-  margin-top: auto;
-  padding: 14px 10px 0;
-  border-top: 1px solid var(--color-sidebar-border);
-  font-size: 12px;
-  color: var(--color-sidebar-foot);
-}
-
-.live-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--color-live-dot);
-  box-shadow: 0 0 0 3px var(--color-live-ring);
-  margin-inline-end: 4px;
-  vertical-align: middle;
-}
-
-/* در >=md محتوای اصلی از عرض نوار کناری فاصله می‌گیرد */
-@media (min-width: 1024px) {
-  .app-body:has(.sidebar) .main-content {
-    margin-inline-start: var(--sidebar-width);
-  }
-  .topbar { margin-inline-start: var(--sidebar-width); }
-}
-
-/* ---------------------------------------------------------------------------
- * responsive — مطابق Demo: زیر 1024px سایدربار drawer می‌شود
- * ------------------------------------------------------------------------- */
 @media (max-width: 1023px) {
-  .sidebar {
-    transform: translateX(100%);
-    transition: transform 0.25s;
-    box-shadow: -20px 0 60px var(--color-drawer-shadow);
-  }
-
-  .sidebar[data-open="true"] {
-    transform: none;
-  }
-
-  .sidebar-close {
-    display: grid;
-  }
-
-  .hamburger,
-  .menu-btn {
-    display: grid;
-  }
-
-  .top-search {
+    .top-search {
     order: 5;
     flex-basis: 100%;
     max-width: none;
@@ -485,10 +267,6 @@ svg.icon-xs {
 
   .top-tools {
     margin-inline-start: auto;
-  }
-
-  .main-content {
-    padding: 18px 16px 32px;
   }
 
   .user-chip .txt {
@@ -517,13 +295,10 @@ svg.icon-xs {
   cursor: default;
 }
 
-.side-link > svg { width: 19px; height: 19px; color: var(--color-sidebar-icon); }
-.side-link[aria-current="page"] > svg { color: var(--color-on-primary); }
 .menu-btn { display: grid; }
 .topbar .page-title h1 { display: none; }
 .topbar .crumbs { font-size: .92rem; font-weight: 600; }
 .crumbs [aria-current="page"] { color: var(--color-text); }
-@media (min-width: 1024px) { .sidebar-backdrop { display: none; } }
 
 /* Shared panel geometry and the final compact Demo workspace. */
 .main-content > .container-app { width: 100%; max-width: none; margin: 0; padding: 0; }
@@ -674,7 +449,7 @@ svg.icon-xs {
 .login-hint { margin-bottom: 16px; font-size: .85rem; }
 .login-submit { width: 100%; }
 .move-entry { padding: 16px; }
-.tbl td > small { display: block; color: var(--color-text-muted); font-size: .78rem; margin-top: 3px; }
+.tbl td > small, .tbl-cell-value > small { display: block; color: var(--color-text-muted); font-size: .78rem; margin-top: 3px; }
 .tbl :is(th, td) + :is(th, td) { border-inline-start: 1px solid var(--color-border-subtle); }
 .tbl tbody tr:nth-child(even) > td { background: var(--color-row-alternate); }
 .kb { display: grid; gap: 14px; align-items: start; overflow-x: auto; padding-bottom: 6px; }

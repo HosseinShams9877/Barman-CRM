@@ -29,28 +29,31 @@ export function FinancePage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const hash = useUrlHash().slice(1);
   const tab = hash.startsWith("pay") ? "pay" : "rec";
+  const transactionView = hash === "txns" || hash === "expenses";
+  const ledgerView = !transactionView && hash !== "cashflow";
+  const expenses = hash === "expenses";
   const sub = hash.endsWith("-d") ? "d" : hash.endsWith("-c") ? "c" : hash.endsWith("-i") ? "i" : "";
   const openDialog = (): void => setDialogOpen(true);
 
   return (
     <>
-      <PageHeader icon="coins" title="سررسیدها و بدهکاری‌ها" description="دریافتنی‌ها، پرداختنی‌ها و چک‌ها؛ سررسیدها را در بازه دلخواه بررسی کنید.">
+      <PageHeader icon="coins" title={expenses ? "هزینه‌ها" : "حسابداری"}>
         {canCreate ? (
           <Button onClick={openDialog} leadingIcon={<span aria-hidden="true">+</span>}>
-            ثبت هزینه / دریافت
+            {expenses ? "ثبت هزینه" : "ثبت هزینه / دریافت"}
           </Button>
         ) : null}
       </PageHeader>
 
-      <div className="seg-tabs panel-tabs card" role="tablist" aria-label="مالی"><Link role="tab" aria-selected={tab === "rec" && hash !== "txns" && hash !== "cashflow"} href="#rec"><Icon name="download" size="icon-sm" />دریافتنی‌ها</Link><Link role="tab" aria-selected={tab === "pay" && hash !== "txns" && hash !== "cashflow"} href="#pay"><Icon name="upload" size="icon-sm" />پرداختنی‌ها</Link><Link role="tab" aria-selected={hash === "txns"} href="#txns">دریافت و پرداخت‌ها</Link><Link role="tab" aria-selected={hash === "cashflow"} href="#cashflow">جریان نقدی</Link></div>
-      {hash !== "txns" && hash !== "cashflow" ? <nav className="fn-tabs" aria-label="زیربخش مالی">{[["", "سررسیدها"],["d",tab === "rec" ? "بدهکاران" : "بدهکاری‌های ما"],["c",tab === "rec" ? "چک‌های دریافتی" : "چک‌های صادره"], ...(tab === "rec" ? [["i", "چک‌های ناقص"]] : [])].map(([key,label]) => <Link key={key} href={`#${tab}${key ? "-"+key : ""}`} aria-current={sub === key ? "page" : undefined}>{label}</Link>)}</nav> : null}
+      <div className="seg-tabs panel-tabs card" role="tablist" aria-label="مالی"><Link role="tab" aria-selected={tab === "rec" && ledgerView} href="#rec"><Icon name="download" size="icon-sm" />دریافتنی‌ها</Link><Link role="tab" aria-selected={tab === "pay" && ledgerView} href="#pay"><Icon name="upload" size="icon-sm" />پرداختنی‌ها</Link><Link role="tab" aria-selected={hash === "txns"} href="#txns">دریافت و پرداخت‌ها</Link><Link role="tab" aria-selected={expenses} href="#expenses">هزینه‌ها</Link><Link role="tab" aria-selected={hash === "cashflow"} href="#cashflow">جریان نقدی</Link></div>
+      {ledgerView ? <nav className="fn-tabs" aria-label="زیربخش مالی">{[["", "سررسیدها"],["d",tab === "rec" ? "بدهکاران" : "بدهکاری‌های ما"],["c",tab === "rec" ? "چک‌های دریافتی" : "چک‌های صادره"], ...(tab === "rec" ? [["i", "چک‌های ناقص"]] : [])].map(([key,label]) => <Link key={key} href={`#${tab}${key ? "-"+key : ""}`} aria-current={sub === key ? "page" : undefined}>{label}</Link>)}</nav> : null}
 
       <div className="stack gap-8">
-        {hash === "txns" ? <section className="stack gap-4" aria-labelledby="finance-txns-head">
+        {transactionView ? <section className="stack gap-4" aria-labelledby="finance-txns-head">
           <h2 className="h3" id="finance-txns-head">
-            تراکنش‌ها
+            {expenses ? "فهرست هزینه‌ها" : "تراکنش‌ها"}
           </h2>
-          <TxnsView />
+          <TxnsView key={hash} expensesOnly={expenses} />
         </section> : null}
 
         {tab === "rec" && sub === "d" ? <section className="stack gap-4" aria-labelledby="finance-receivables-head">
@@ -73,11 +76,11 @@ export function FinancePage() {
           </h2>
           <CashflowReport />
         </section> : null}
-        {hash !== "txns" && hash !== "cashflow" && sub !== "d" ? <FinanceLedger direction={tab} chequesOnly={sub === "c" || sub === "i"} incompleteOnly={sub === "i"} /> : null}
+        {ledgerView && sub !== "d" ? <FinanceLedger direction={tab} chequesOnly={sub === "c" || sub === "i"} incompleteOnly={sub === "i"} /> : null}
       </div>
 
       {canCreate && dialogOpen ? (
-        <TxnDialog open={dialogOpen} onClose={() => setDialogOpen(false)} />
+        <TxnDialog key={hash} expensesOnly={expenses} open={dialogOpen} onClose={() => setDialogOpen(false)} />
       ) : null}
     </>
   );

@@ -186,7 +186,10 @@ export const updateOrderSchema = z.object({
 
 /** کوئری لیست سفارش‌ها — فیلتر مرحله/وضعیت/مالک + جستجو + صفحه‌بندی. */
 export const listOrdersQuerySchema = paginationSchema.extend({
-  bucket: z.enum(["pf", "cust", "make", "depot", "deliv", "mine"]).optional(),
+  id: z.string().trim().min(1).max(64).optional(),
+  invoiceState: z.enum(["quote", "confirmed", "delivered"]).optional(),
+  excludeDelivered: z.literal("1").optional(),
+  bucket: z.enum(["pf", "cust", "make", "depot", "deliv", "fulfillment", "mine"]).optional(),
   overdue: z.enum(["0", "1"]).optional().transform((v) => v === "1"),
   incomplete: z.enum(["0", "1"]).optional().transform((v) => v === "1"),
   /**

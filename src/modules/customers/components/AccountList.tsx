@@ -145,7 +145,7 @@ export function AccountList() {
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="نام، شماره تلفن، شهر یا نشانی"
+              placeholder="نام، شماره تماس یا کد مشتری"
             />
           </div>
           <div className="field toolbar-field">
@@ -210,7 +210,7 @@ export function AccountList() {
               {
                 key: "id",
                 header: "شناسه",
-                render: (row) => <span dir="ltr">{row.id}</span>,
+                render: (row) => <span dir="ltr">{row.invoiceNumber ?? row.id}</span>,
               },
               {
                 key: "name",

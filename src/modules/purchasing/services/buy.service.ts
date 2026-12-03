@@ -19,6 +19,8 @@
  */
 import { prisma } from "@core/database/client";
 import { newMoveId, nextPrefixedId } from "@core/database";
+import { getSettings } from "@modules/settings/services/settings.service";
+import { issueDocumentNumber } from "@modules/settings/services/document-numbering.service";
 import { instantToJalaliIso } from "@core/calendar";
 import { badRequest, conflict, forbidden, notFound } from "@core/errors";
 import type { Role } from "@core/permissions";
@@ -142,6 +144,7 @@ function toListItem(row: BuyRow): BuyListItem {
   const sideCostsTotal = sumSideCosts(sideCostsOf(row.sideCosts ?? []));
   return {
     id: row.id,
+    ...(row.invoiceNumber ? { invoiceNumber: row.invoiceNumber } : {}),
     status: row.status as BuyStatus,
     supplierId: row.supplierId,
     supplierName: row.supplier?.name ?? null,
@@ -271,6 +274,7 @@ export async function listBuys(
   if (params.q.length > 0) {
     where.OR = [
       { id: { contains: params.q } },
+      { invoiceNumber: { contains: params.q } },
       { supplier: { name: { contains: params.q } } },
     ];
   }
@@ -434,6 +438,7 @@ export async function createBuy(
   const priced = await priceItems(kind, input.items);
   const existing = await prisma.buy.findMany({ select: { id: true } });
   const id = nextPrefixedId("BY", existing.map((b) => b.id));
+  const { invoiceNumbering } = await getSettings();
   const now = Date.now();
   const sideCosts = input.sideCosts ?? [];
   const sideCostsTotal = sumSideCosts(sideCosts);
@@ -443,6 +448,7 @@ export async function createBuy(
     await tx.buy.create({
       data: {
         id,
+        ...(invoiceNumbering ? { invoiceNumber: await issueDocumentNumber(tx, kind === "raw" ? "rawPurchase" : "agencyPurchase", invoiceNumbering) } : {}),
         supplierId: input.supplierId ?? null,
         kind,
         status: "req",

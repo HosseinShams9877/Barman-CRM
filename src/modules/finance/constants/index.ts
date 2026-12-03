@@ -3,6 +3,7 @@
  */
 export {
   EXPENSE_KIND_LABELS,
+  OUTGOING_TXN_KIND_LABELS,
   toStoredKind,
   toDisplayKind,
   directionOfKind,
