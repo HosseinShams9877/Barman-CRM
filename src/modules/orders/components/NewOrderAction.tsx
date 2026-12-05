@@ -9,10 +9,12 @@ export function NewOrderAction({
   children,
   leadId,
   size,
+  canRecordCosts,
 }: {
   children: ReactNode;
   leadId?: string;
   size?: "sm";
+  canRecordCosts?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -24,7 +26,7 @@ export function NewOrderAction({
       >
         {children}
       </Button>
-      {open ? <OrderFormDialog open onClose={() => setOpen(false)} leadId={leadId} /> : null}
+      {open ? <OrderFormDialog open onClose={() => setOpen(false)} leadId={leadId} canRecordCosts={canRecordCosts} /> : null}
     </>
   );
 }

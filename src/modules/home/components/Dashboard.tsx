@@ -14,6 +14,8 @@ import { OrderTracking } from "./OrderTracking";
 import { PaymentReviewQueue } from "@modules/finance/components/PaymentReviewQueue";
 import { NewOrderAction } from "@modules/orders/components/NewOrderAction";
 import { DeskReceivables } from "./DeskReceivables";
+import { SalesFinanceFollowups } from "@modules/finance/components/FinanceFollowupDialog";
+import { FollowupView } from "@modules/reports/components/PanelReports";
 
 const PHASES = [
   { name: "پیش‌فاکتور", stages: [1, 2, 3, 4], color: "var(--color-stage-sales)" },
@@ -73,7 +75,7 @@ export function Dashboard() {
     <div className="home-workspace">
       <PageHeader icon="grid" title={deskTitle} description={toFaDigits(w.today)}>
         {permissions.has("orders.create") ? (
-          <NewOrderAction>{role === "management" ? "ثبت فاکتور" : "ثبت پیش‌فاکتور"}</NewOrderAction>
+          <NewOrderAction canRecordCosts={role === "management"}>ثبت فاکتور</NewOrderAction>
         ) : null}
         {role === "management" && permissions.has("purchasing.edit") ? (
           <Link className="btn" href="/buys?new=1"><Icon name="plus" size="icon-sm" /> خرید مواد اولیه</Link>
@@ -82,7 +84,9 @@ export function Dashboard() {
       </PageHeader>
       {role === "sales" ? <OrderTracking /> : null}
       {role === "finance" && permissions.has("finance.approve") ? <PaymentReviewQueue /> : null}
-      {w.receivableDues ? <DeskReceivables role={role} rows={w.receivableDues} canSeeMoney={permissions.has("money.view")} /> : null}
+      {role === "sales" && permissions.has("orders.view") ? <SalesFinanceFollowups />
+        : w.receivableDues && permissions.has("reports.view") && permissions.has("money.view") ? <FollowupView />
+          : w.receivableDues ? <DeskReceivables role={role} rows={w.receivableDues} canSeeMoney={permissions.has("money.view")} /> : null}
       <section className="pv-hi card">
         <div>
           <h2>سلام {me.data.name.split(" ")[0]}</h2>

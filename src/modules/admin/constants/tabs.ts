@@ -47,10 +47,10 @@ export const ADMIN_TABS: readonly AdminTab[] = [
   { key: "materials", label: "مواد اولیه", read: "catalog.materials.read", write: "catalog.materials.edit" },
   { key: "bom", label: "فرمول تولید", read: "catalog.bom.read", write: "catalog.bom.edit" },
   { key: "customers", label: "مشتریان", read: "customers.view", write: "customers.edit" },
-  { key: "suppliers", label: "تأمین‌کننده‌ها", read: "catalog.suppliers.read", write: "catalog.suppliers.edit" },
-  { key: "users", label: "کاربران و دسترسی", read: "admin.users", write: "admin.users" },
+  { key: "suppliers", label: "تأمین‌کننده‌ها و نمایندگی‌ها", read: "catalog.suppliers.read", write: "catalog.suppliers.edit" },
+  { key: "users", label: "کاربران و دسترسی‌ها", read: "admin.users", write: "admin.users" },
   { key: "lists", label: "فهرست‌ها", read: "admin.lists", write: "admin.lists" },
-  { key: "leadcols", label: "ستون‌های بورد سرنخ", read: "admin.lists", write: "admin.lists" },
+  { key: "leadcols", label: "تنظیمات سرنخ و پیگیری", read: "admin.lists", write: "admin.lists" },
   { key: "accounttypes", label: "انواع حساب", read: "admin.settings", write: "admin.settings" },
   { key: "settings", label: "تنظیمات عمومی", read: "admin.settings", write: "admin.settings" },
 ];

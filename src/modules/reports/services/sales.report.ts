@@ -27,6 +27,7 @@ export type SalesByProduct = {
   name: string;
   code: string;
   unit: string;
+  line?: string;
   qty: number;
   /** مبلغ فروش — فقط برای نقش‌های دارای money.view. */
   amount?: number;
@@ -109,6 +110,7 @@ export async function salesReport(input: {
         name: item.product.name,
         code: item.product.code,
         unit: item.product.unit,
+        line: item.product.line,
         qty: 0,
         amount: 0,
       };

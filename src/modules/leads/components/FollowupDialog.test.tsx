@@ -15,6 +15,7 @@ vi.mock("@core/api", () => ({
 }));
 
 const { apiFetch } = await import("@core/api");
+const followupsPath = "/api/leads/LD-1001/followups";
 
 function renderDialog(onClose: () => void = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -36,6 +37,7 @@ function submitForm(): void {
 
 beforeEach(() => {
   vi.mocked(apiFetch).mockReset();
+  vi.mocked(apiFetch).mockImplementation(async (url) => url === followupsPath ? { id: "f9" } : { columns: [], rules: [] });
 });
 
 describe("حداقل یکی از نتیجه یا یادداشت (leads.js:393)", () => {
@@ -44,14 +46,13 @@ describe("حداقل یکی از نتیجه یا یادداشت (leads.js:393)",
     submitForm();
 
     expect(screen.getByText("حداقل یکی از نتیجه یا یادداشت باید پر باشد.")).toBeInTheDocument();
-    expect(apiFetch).not.toHaveBeenCalled();
+    expect(vi.mocked(apiFetch).mock.calls.some(([url]) => url === followupsPath)).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
   });
 });
 
 describe("ثبت موفق + رفت‌وبرگشت تقویمی (CD-06)", () => {
   it("یادداشت و تاریخ با ارقام فارسی → POST با nextAt استاندارد ASCII", async () => {
-    vi.mocked(apiFetch).mockResolvedValue({ id: "f9" } as never);
     const { onClose } = renderDialog();
 
     fireEvent.change(document.getElementById("followup-note") as HTMLElement, {
@@ -71,7 +72,6 @@ describe("ثبت موفق + رفت‌وبرگشت تقویمی (CD-06)", () => {
   });
 
   it("فقط نتیجه تماس (بدون یادداشت) نیز معتبر است", async () => {
-    vi.mocked(apiFetch).mockResolvedValue({ id: "f8" } as never);
     renderDialog();
 
     fireEvent.change(document.getElementById("followup-result") as HTMLElement, {
@@ -79,8 +79,8 @@ describe("ثبت موفق + رفت‌وبرگشت تقویمی (CD-06)", () => {
     });
     submitForm();
 
-    await waitFor(() => expect(apiFetch).toHaveBeenCalled());
-    const call = vi.mocked(apiFetch).mock.calls[0]?.[1] as { json: { nextAt: string | undefined } };
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith(followupsPath, expect.anything()));
+    const call = vi.mocked(apiFetch).mock.calls.find(([url]) => url === followupsPath)?.[1] as { json: { nextAt: string | undefined } };
     expect(call.json.nextAt).toBeUndefined();
   });
 });

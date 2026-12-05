@@ -12,6 +12,12 @@ vi.mock("@core/database/client", () => ({
   prisma: {
     product: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
     material: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    supplier: { findUnique: vi.fn(), update: vi.fn() },
+    move: { findFirst: vi.fn() },
+    orderItem: { findFirst: vi.fn() },
+    buyItem: { findFirst: vi.fn() },
+    bomItem: { findFirst: vi.fn() },
+    $transaction: vi.fn((work: (db: typeof prisma) => unknown) => work(prisma)),
   },
 }));
 
@@ -38,6 +44,8 @@ const mocked = vi.mocked(prisma) as unknown as {
     create: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
+  supplier: { findUnique: ReturnType<typeof vi.fn> };
+  move: { findFirst: ReturnType<typeof vi.fn> };
 };
 
 const PRODUCT_INPUT = {
@@ -94,13 +102,14 @@ describe("listProducts — فهرست مدیریت (admin.js:24)", () => {
 
   it("noMoney (R-32): price و bomCost حذف می‌شوند", async () => {
     mocked.product.findMany.mockResolvedValue([
-      { id: "p1", bom: [], price: 100000, colors: [] },
+      { id: "p1", bom: [], price: 100000, colors: [], variants: [{ name: "کرم", price: 120000 }] },
     ]);
     mocked.material.findMany.mockResolvedValue([]);
 
     const rows = await listProducts(true);
     expect(rows[0]!.price).toBeUndefined();
     expect(rows[0]!.bomCost).toBeUndefined();
+    expect(rows[0]!.variants).toEqual([{ name: "کرم" }]);
   });
 });
 
@@ -143,7 +152,7 @@ describe("createProduct / updateProduct", () => {
 
   it("ویرایش محصول — rev یک واحد افزایش می‌یابد (R-06)", async () => {
     mocked.product.findUnique
-      .mockResolvedValueOnce({ id: "p1", code: "BR-101" })
+      .mockResolvedValueOnce({ id: "p1", code: "BR-101", line: "prod", unit: "مترمربع" })
       .mockResolvedValueOnce(null); // بررسی کد جدید
     mocked.product.update.mockImplementation(async (a: never) => a as never);
 
@@ -154,6 +163,22 @@ describe("createProduct / updateProduct", () => {
     };
     expect(call.where.id).toBe("p1");
     expect(call.data.rev).toEqual({ increment: 1 });
+  });
+
+  it("کالای نمایندگی جدید به نمایندگی معتبر نیاز دارد", async () => {
+    mocked.product.findUnique.mockResolvedValue(null);
+    mocked.product.create.mockResolvedValue({ id: "p1" });
+    mocked.supplier.findUnique.mockResolvedValue({ id: "s1", kind: "raw" });
+    await expect(createProduct({ ...PRODUCT_INPUT, line: "agency" })).rejects.toMatchObject({ status: 400 });
+    await expect(createProduct({ ...PRODUCT_INPUT, line: "agency", supplierId: "s1" })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("ویرایش قدیمی و تغییر واحد محصول دارای سابقه رد می‌شوند", async () => {
+    mocked.product.findUnique.mockResolvedValue({ ...PRODUCT_INPUT, id: "p1", rev: 5 });
+    mocked.move.findFirst.mockResolvedValue({ id: "move-1" });
+    await expect(updateProduct("p1", { ...PRODUCT_INPUT, rev: 4 })).rejects.toMatchObject({ status: 409 });
+    await expect(updateProduct("p1", { ...PRODUCT_INPUT, rev: 5, unit: "عدد" })).rejects.toMatchObject({ status: 409 });
+    expect(mocked.product.update).not.toHaveBeenCalled();
   });
 });
 

@@ -6,6 +6,8 @@ import { JalaliDateInput } from "@components/shared";
 import { useAddFollowupMutation } from "../hooks/useLeadMutations";
 import { createFollowupSchema } from "../schemas/lead.schema";
 import { FOLLOWUP_RESULTS } from "../constants/lists";
+import { useLeadColsQuery } from "@modules/admin/hooks/useAdmin";
+import { FollowupCalendar } from "./FollowupCalendar";
 
 export type FollowupDialogProps = {
   open: boolean;
@@ -24,9 +26,14 @@ export function FollowupDialog({ open, leadId, onClose }: FollowupDialogProps) {
   const [result, setResult] = useState<string>("");
   const [note, setNote] = useState<string>("");
   const [nextAt, setNextAt] = useState<string>("");
+  const [nextAction, setNextAction] = useState("");
+  const [nextTime, setNextTime] = useState("");
+  const [calendar, setCalendar] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const addFollowup = useAddFollowupMutation();
+  const settings = useLeadColsQuery();
+  const rule = settings.data?.rules?.find(({ title }) => title === result);
 
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
@@ -34,6 +41,8 @@ export function FollowupDialog({ open, leadId, onClose }: FollowupDialogProps) {
       result: result.trim(),
       note: note.trim(),
       ...(nextAt.length > 0 ? { nextAt } : {}),
+      ...(nextAction.trim() ? { nextAction } : {}),
+      ...(nextTime ? { nextTime } : {}),
     });
     if (!parsed.success) {
       const fields: Record<string, string> = {};
@@ -62,15 +71,14 @@ export function FollowupDialog({ open, leadId, onClose }: FollowupDialogProps) {
       open={open}
       onClose={onClose}
       size="md"
-      title="چی شد؟"
-      description="ثبت نتیجه تماس و یادداشت در تاریخچه سرنخ."
+      title="ثبت پیگیری"
       footer={
         <>
           <Button type="button" variant="ghost" onClick={onClose} disabled={addFollowup.isPending}>
             انصراف
           </Button>
           <Button type="submit" form="followup-form" isLoading={addFollowup.isPending}>
-            ثبت پیگیری
+            ذخیره پیگیری
           </Button>
         </>
       }
@@ -90,11 +98,17 @@ export function FollowupDialog({ open, leadId, onClose }: FollowupDialogProps) {
             id="followup-result"
             className="select"
             value={result}
-            onChange={(e) => setResult(e.target.value)}
+            onChange={(e) => {
+              const title = e.target.value;
+              const current = settings.data?.rules?.find((entry) => entry.title === title);
+              setResult(title);
+              if (!nextAction || nextAction === rule?.action) setNextAction(current?.schedule === "none" ? "" : current?.action ?? "");
+              setCalendar(current?.schedule === "calendar");
+            }}
             disabled={addFollowup.isPending}
           >
             <option value="">— انتخاب نتیجه —</option>
-            {FOLLOWUP_RESULTS.map((r) => (
+            {(settings.data?.rules?.map(({ title }) => title) ?? FOLLOWUP_RESULTS).map((r) => (
               <option key={r} value={r}>
                 {r}
               </option>
@@ -104,7 +118,7 @@ export function FollowupDialog({ open, leadId, onClose }: FollowupDialogProps) {
 
         <div className="field">
           <label className="field-label" htmlFor="followup-note">
-            یادداشت
+            یادداشت تماس جدید
           </label>
           <textarea
             id="followup-note"
@@ -122,6 +136,8 @@ export function FollowupDialog({ open, leadId, onClose }: FollowupDialogProps) {
           ) : null}
         </div>
 
+        <label className="field">اقدام بعدی<input className="input" maxLength={100} value={nextAction}
+          placeholder="مثلاً تماس دوباره" onChange={(event) => setNextAction(event.target.value)} /></label>
         <JalaliDateInput
           id="followup-next"
           name="nextAt"
@@ -132,6 +148,12 @@ export function FollowupDialog({ open, leadId, onClose }: FollowupDialogProps) {
           error={fieldErrors.nextAt}
           disabled={addFollowup.isPending}
         />
+        <div><Button variant="ghost" size="sm" aria-expanded={calendar} onClick={() => setCalendar(!calendar)}>انتخاب تاریخ از تقویم</Button></div>
+        {calendar ? <FollowupCalendar value={nextAt} onChange={setNextAt} onClose={() => setCalendar(false)} /> : null}
+        <label className="field">ساعت تهران (اختیاری)<input className="input" type="time" value={nextTime}
+          onChange={(event) => setNextTime(event.target.value)} /></label>
+        {rule?.schedule === "calendar" ? <p className="hint">تاریخ پیگیری را از تقویم انتخاب کنید.</p> : null}
+        {rule?.schedule === "delay" ? <p className="hint">اگر تاریخ انتخاب نشود، زمان‌بندی از تنظیمات نتیجه تماس اعمال می‌شود.</p> : null}
       </form>
     </Dialog>
   );

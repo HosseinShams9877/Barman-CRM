@@ -6,10 +6,11 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { useUrlHash } from "@core/utils/useUrlHash";
 import { ROLE_LABELS } from "@core/permissions";
+import { featureForRoute } from "@core/permissions/features";
 import { Icon } from "@components/ui/Icon";
 import { PANEL_NAVIGATION, panelHome, visibleEntries, type NavGroup } from "./panelNavigation";
 
-export type SidebarProps = { open: boolean; onClose: () => void };
+export type SidebarProps = { open: boolean; onClose: () => void; onToggleInline?: () => void };
 
 function readMenuState(key: string): string | null {
   try {
@@ -101,7 +102,7 @@ function MenuGroup({ group, menuKey, current, onClose }: GroupProps) {
   );
 }
 
-export function Sidebar({ open, onClose }: SidebarProps) {
+export function Sidebar({ open, onClose, onToggleInline }: SidebarProps) {
   const me = useMeQuery();
   const pathname = usePathname();
   const search = useSearchParams();
@@ -111,8 +112,13 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const role = me.data?.roles[0];
   const menuKey = role && me.data ? `barman.panel-menu:${me.data.id}:${role}` : null;
   const permissions = new Set(me.data?.permissions ?? []);
+  const panelFeatures = me.data?.panelFeatures;
+  const isVisible = (href: string) => {
+    const feature = featureForRoute(href.split(/[?#]/, 1)[0] ?? "", role);
+    return !feature || !panelFeatures || panelFeatures.includes(feature);
+  };
   const groups = role
-    ? PANEL_NAVIGATION[role].map((group) => visibleEntries(group, permissions))
+    ? PANEL_NAVIGATION[role].map((group) => visibleEntries(group, permissions, isVisible))
     : [];
   const searchKey = search.toString();
 
@@ -158,13 +164,15 @@ export function Sidebar({ open, onClose }: SidebarProps) {
           </svg>
           بارمان
         </Link>
+        {onToggleInline ? <button type="button" className="btn subtle menu-toggle" aria-controls="catalog-panel-nav" aria-expanded={open} onClick={onToggleInline}>منو</button> :
         <button type="button" className="sidebar-close" aria-label="بستن منو" onClick={onClose}>
           <Icon name="x" size="icon-sm" />
-        </button>
+        </button>}
       </div>
 
       <nav
         ref={nav}
+        id={onToggleInline ? "catalog-panel-nav" : undefined}
         className="side-nav"
         aria-label="صفحات"
         onScroll={(event) => {
@@ -186,6 +194,9 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 />
               ))
           : null}
+        {onToggleInline && <Link className="side-link home-link" href="/" onClick={onClose}>
+          <Icon name="back" /><span>بازگشت به منوی اصلی</span>
+        </Link>}
       </nav>
 
       {role ? (

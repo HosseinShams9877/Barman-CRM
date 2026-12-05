@@ -24,13 +24,14 @@ export type OrderItemRow = {
   unit: string;
   qty: number;
   price: number;
+  unitCost?: number | null;
   /** درصد تخفیف این قلم (PHASE_04 §۶). */
   discount: number;
   color: string;
 };
 
 /** قلم سفارش — نسخه noMoney (بدون قیمت و تخفیف). */
-export type OrderItemRowNoMoney = Omit<OrderItemRow, "price" | "discount">;
+export type OrderItemRowNoMoney = Omit<OrderItemRow, "price" | "discount" | "unitCost">;
 
 // --- محاسبه مبالغ (Demo calc(o) — app/core.js:231-240) -------------------
 
@@ -135,6 +136,8 @@ export type OrderListItem = {
   createdByName?: string | null;
   deliveredAt?: number;
   confirmedAt?: number;
+  netProfit?: number | null;
+  directExpenses?: number | null;
   stage: number;
   stageKey: OrderStageKey;
   status: OrderStatus;
@@ -165,7 +168,7 @@ export type OrderListItem = {
 /** آیتم لیست — نسخه noMoney: بدون calc/paid/balance/diskPct (R-32). */
 export type OrderListItemNoMoney = Omit<
   OrderListItem,
-  "calc" | "paid" | "balance" | "discPct"
+  "calc" | "paid" | "balance" | "discPct" | "netProfit" | "directExpenses"
 >;
 
 // --- جزئیات ----------------------------------------------------------------
@@ -264,7 +267,7 @@ export type OrderDetail = OrderListItem & {
 /** جزئیات — نسخه noMoney: اقلام بدون قیمت و بدون فیلدهای پولی. */
 export type OrderDetailNoMoney = Omit<
   OrderDetail,
-  "calc" | "paid" | "balance" | "discPct" | "discAmt" | "ship" | "install" | "items" | "payments" | "cheques"
+  "calc" | "paid" | "balance" | "discPct" | "discAmt" | "ship" | "install" | "items" | "payments" | "cheques" | "netProfit" | "directExpenses"
 > & {
   items: OrderItemRowNoMoney[];
   payments: Omit<PaymentRow, "amount">[];

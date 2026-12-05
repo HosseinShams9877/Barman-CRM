@@ -52,7 +52,7 @@ export async function PUT(
     const raw = await req.json().catch(() => null);
     const input = parseOrFail(bomSaveSchema, raw, faErrorMap);
 
-    const bom = await saveBom(id, input);
+    const bom = await saveBom(id, input, shouldHideMoney(session));
 
     return NextResponse.json(bom, { status: 200 });
   } catch (error) {

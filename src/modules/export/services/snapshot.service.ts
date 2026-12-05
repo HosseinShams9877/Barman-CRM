@@ -100,7 +100,7 @@ export async function buildSnapshot(): Promise<Snapshot> {
     prisma.role.findMany(),
     prisma.setting.findMany(),
     prisma.list.findMany(),
-    prisma.product.findMany({ include: { bom: true } }),
+    prisma.product.findMany({ include: { bom: { orderBy: [{ position: "asc" }, { id: "asc" }] } } }),
     prisma.material.findMany(),
     prisma.supplier.findMany(),
     prisma.account.findMany({ include: { phones: true, contacts: true } }),
@@ -138,7 +138,7 @@ export async function buildSnapshot(): Promise<Snapshot> {
       cat: {
         products: products.map((p) => ({
           ...p,
-          bom: p.bom.map((b) => ({ m: b.materialId, q: b.qty })),
+          bom: p.bom.map((b) => ({ m: b.materialId, q: b.qty, inputQty: b.inputQty ?? undefined, inputUnit: b.inputUnit ?? undefined })),
         })),
         materials,
         suppliers,

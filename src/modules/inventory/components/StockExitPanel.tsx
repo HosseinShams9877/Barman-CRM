@@ -76,7 +76,7 @@ export function StockExitPanel({ warehouse, manager = false, inline = false }: {
     ...(raw && money ? [{
       key: "price", header: "ارزش خروج (تومان)", render: (row: StockExitRow) => {
         const line = row.lines[0];
-        return line?.price != null ? formatToman(Math.round(line.qty * line.price)) : "—";
+        return typeof line?.price === "number" ? formatToman(Math.round(line.qty * line.price)) : "—";
       },
     }] : []),
     { key: "date", header: raw && tab === "archive" ? "تاریخ خروج" : "تاریخ درخواست", render: (row) => <bdi>{toFaDigits(row.exitDate ?? instantToJalaliIso(row.createdAt))}</bdi> },
@@ -185,7 +185,7 @@ function StockExitDialog({ warehouse, modal, onClose, onSaved }: {
                 return kind === "review"
                   ? <MoneyInput label={`قیمت هر ${line.unit}`} value={prices[index] ?? ""}
                     onChange={(value) => setPrices((prior) => prior.map((price, i) => i === index ? value : price))} />
-                  : line.price == null ? "—" : formatToman(line.price);
+                  : typeof line.price === "number" ? formatToman(line.price) : "—";
               },
             }] : []),
           ]} />

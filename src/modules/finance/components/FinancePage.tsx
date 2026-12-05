@@ -34,10 +34,13 @@ export function FinancePage() {
   const expenses = hash === "expenses";
   const sub = hash.endsWith("-d") ? "d" : hash.endsWith("-c") ? "c" : hash.endsWith("-i") ? "i" : "";
   const openDialog = (): void => setDialogOpen(true);
+  const fixedTitles: Record<string, string> = {
+    rec: "حساب‌های دریافتنی", pay: "حساب‌های پرداختنی", "rec-c": "چک‌های دریافتنی", "pay-c": "چک‌های پرداختنی",
+  };
 
   return (
     <>
-      <PageHeader icon="coins" title={expenses ? "هزینه‌ها" : "حسابداری"}>
+      <PageHeader icon="coins" title={expenses ? "هزینه‌ها" : fixedTitles[hash] ?? "حسابداری"}>
         {canCreate ? (
           <Button onClick={openDialog} leadingIcon={<span aria-hidden="true">+</span>}>
             {expenses ? "ثبت هزینه" : "ثبت هزینه / دریافت"}

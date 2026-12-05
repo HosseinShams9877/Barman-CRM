@@ -17,8 +17,10 @@
  */
 import { z } from "zod";
 import { prisma } from "@core/database/client";
-import { notFound } from "@core/errors";
-import { formatJalaliIso, parseJalali } from "@core/calendar";
+import { badRequest, notFound } from "@core/errors";
+import { addDays, formatJalaliIso, instantToJalali, parseJalali } from "@core/calendar";
+import { getLeadSettings } from "@modules/admin/services/leadcols.service";
+import { stageLabel } from "../constants/STAGE";
 import { createFollowupSchema } from "../schemas/lead.schema";
 import type { FollowupRow } from "../types/lead.types";
 
@@ -50,6 +52,8 @@ function toRow(f: {
   result: string;
   note: string;
   nextAt: string | null;
+  nextAction?: string | null;
+  nextTime?: string | null;
   byUserId: string | null;
   byName: string | null;
 }): FollowupRow {
@@ -60,6 +64,8 @@ function toRow(f: {
     result: f.result,
     note: f.note,
     nextAt: f.nextAt,
+    ...(f.nextAction ? { nextAction: f.nextAction } : {}),
+    ...(f.nextTime ? { nextTime: f.nextTime } : {}),
     byUserId: f.byUserId,
     byName: f.byName,
   };
@@ -92,14 +98,29 @@ export async function addFollowup(
   await requireLead(leadId);
 
   const now = Date.now();
-  let nextAt: string | null = null;
-  if (input.nextAt) {
-    const parsed = parseJalali(input.nextAt);
-    if (parsed) nextAt = formatJalaliIso(parsed);
-  }
-
   const f = await prisma.$transaction(async (tx) => {
-    await tx.lead.update({ where: { id: leadId }, data: { updatedAt: now } });
+    const settings = input.result ? await getLeadSettings(tx) : undefined;
+    const rule = settings?.rules.find(({ title }) => title === input.result);
+    const enteredDate = parseJalali(input.nextAt);
+    const date = enteredDate ?? (rule?.schedule === "delay" ? addDays(instantToJalali(now), rule.days) : null);
+    if (!date && (rule?.schedule === "calendar" || input.nextAction || input.nextTime)) {
+      throw badRequest("تاریخ پیگیری بعدی را انتخاب کنید.");
+    }
+    const nextAt = date ? formatJalaliIso(date) : null;
+    const lead = await tx.lead.update({ where: { id: leadId }, data: { updatedAt: now } });
+    const column = rule?.destination ? settings?.columns.find((entry) => entry.stage + ":" + entry.key === rule.destination) : null;
+    if (column && (lead.stage === column.stage || (lead.stage === "raw" && column.stage === "opp"))) {
+      if (lead.stage !== column.stage) {
+        await tx.lead.update({ where: { id: leadId }, data: { stage: column.stage } });
+      }
+      const key = "lead-position:" + leadId + ":" + column.stage;
+      const items = { key: column.key };
+      await tx.list.upsert({ where: { key }, create: { key, items, updatedAt: now }, update: { items, updatedAt: now, rev: { increment: 1 } } });
+      await tx.leadFollowup.create({ data: {
+        leadId, at: now, kind: "stage", byUserId,
+        note: "انتقال به ستون «" + column.label + "» (" + stageLabel(column.stage) + ") بر اساس نتیجه تماس",
+      } });
+    }
     return tx.leadFollowup.create({
       data: {
         leadId,
@@ -108,6 +129,10 @@ export async function addFollowup(
         result: input.result,
         note: input.note,
         nextAt,
+        ...(nextAt && (input.nextAction || rule?.action || input.nextTime) ? {
+          nextAction: input.nextAction || rule?.action || "تماس پیگیری",
+          nextTime: input.nextTime,
+        } : {}),
         byUserId,
       },
     });

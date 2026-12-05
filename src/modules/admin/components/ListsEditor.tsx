@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Button } from "@components/ui";
-import { EmptyState } from "@components/shared";
+import { Icon } from "@components/ui/Icon";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
@@ -37,8 +36,6 @@ export function ListsEditor({ canEdit }: Props) {
     return map;
   }, [query.data]);
 
-  const dirty = Object.keys(edits).length > 0;
-
   const save = (): void => {
     const lists = {} as Record<ListKey, string[]>;
     for (const key of LIST_KEYS) {
@@ -49,7 +46,7 @@ export function ListsEditor({ canEdit }: Props) {
       {
         onSuccess: () => {
           setEdits({});
-          toast.push("فهرست‌ها ذخیره شد.", "success");
+          toast.push("فهرست‌ها ذخیره شد", "success");
         },
         onError: (err) => toast.push(err instanceof ApiError ? err.message : "خطای غیرمنتظره.", "danger"),
       },
@@ -58,39 +55,36 @@ export function ListsEditor({ canEdit }: Props) {
 
   if (query.isLoading) return <LoadingState label="در حال بارگذاری فهرست‌ها…" />;
   if (query.isError) return <ErrorState message={query.error?.message ?? "خطا در بارگذاری."} />;
-  if (!query.data || query.data.items.length === 0) {
-    return <EmptyState title="فهرستی وجود ندارد" description="۷ فهرست ثابت در seed ساخته می‌شوند." />;
-  }
-
   return (
-    <div className="flex flex-col gap-4">
-      <p className="hint">هر مورد در یک خط (admin.js:133).</p>
-      <div className="grid2">
+    <>
+      <div className="ad-lists">
         {LIST_KEYS.map((key) => {
           const value = edits[key] ?? serverTexts[key] ?? "";
           return (
-            <section key={key} className="card flex flex-col gap-2">
-              <h3 className="m-0 text-base">{LIST_LABELS[key]}</h3>
+            <section key={key} className="card os-sec">
+              <h3><Icon name="list" size="icon-sm" /> {LIST_LABELS[key]}</h3>
               <textarea
                 className="input"
                 rows={7}
+                data-list={key}
                 aria-label={LIST_LABELS[key]}
-                disabled={!canEdit}
+                disabled={!canEdit || saveMutation.isPending}
                 value={value}
                 onChange={(e) => setEdits((prev) => ({ ...prev, [key]: e.target.value }))}
               />
-              <small className="hint">{linesToList(value).length} مورد</small>
+              <small className="hint">هر مورد در یک خط</small>
             </section>
           );
         })}
       </div>
       {canEdit ? (
-        <div className="flex justify-end">
-          <Button variant="primary" onClick={save} isLoading={saveMutation.isPending} disabled={!dirty}>
+        <div className="os-bar">
+          <button type="button" className="btn btn-primary" data-lsave="" onClick={save} disabled={saveMutation.isPending}>
+            <Icon name="checkCircle" size="icon-sm" />
             ذخیره فهرست‌ها
-          </Button>
+          </button>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

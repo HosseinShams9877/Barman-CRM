@@ -51,6 +51,8 @@ export type FollowupRow = {
   note: string;
   /** تاریخ پیگیری بعدی — `YYYY/MM/DD` ارقام ASCII یا null. */
   nextAt: string | null;
+  nextAction?: string;
+  nextTime?: string;
   byUserId: string | null;
   byName: string | null;
 };

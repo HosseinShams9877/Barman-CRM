@@ -12,13 +12,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const SECRET = "test-secret-for-hmac-signing-0123456789";
 
 vi.mock("@modules/admin/services/leadcols.service", () => ({
-  getLeadCols: vi.fn(),
+  getLeadSettings: vi.fn(),
   saveLeadCols: vi.fn(),
   LEADCOLS_LIST_KEY: "leadcols",
   LEADCOLS_STAGES: ["raw", "opp", "pf"],
 }));
 
-const { getLeadCols, saveLeadCols } = await import("@modules/admin/services/leadcols.service");
+const { getLeadSettings, saveLeadCols } = await import("@modules/admin/services/leadcols.service");
 
 const ACTIVE: { role: string } = { role: "sales" };
 
@@ -84,7 +84,7 @@ describe("/api/admin/leadcols", () => {
     vi.clearAllMocks();
     cookieValue = undefined;
     process.env["AUTH_SECRET"] = SECRET;
-    vi.mocked(getLeadCols).mockResolvedValue([COLUMN]);
+    vi.mocked(getLeadSettings).mockResolvedValue({ columns: [COLUMN], rules: [], configured: false });
     vi.mocked(saveLeadCols).mockResolvedValue([COLUMN]);
   });
 

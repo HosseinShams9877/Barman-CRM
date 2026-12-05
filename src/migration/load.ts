@@ -103,6 +103,10 @@ export async function loadAll(
       phone: s.phone,
       terms: s.terms,
       items: s.items as object,
+      bank: s.bank,
+      email: s.email,
+      address: s.address,
+      invoiceNumber: s.invoiceNumber,
       createdAt: s.createdAt,
       updatedAt: s.createdAt,
       rev: 0,
@@ -134,6 +138,7 @@ export async function loadAll(
       days: p.days,
       supplierId: p.supplierId,
       colors: p.colors as object,
+      bomVersion: p.bomVersion,
       createdAt: p.createdAt,
       updatedAt: p.createdAt,
       rev: 0,
@@ -141,7 +146,7 @@ export async function loadAll(
   });
   if (data.bom.length > 0) {
     await tx.bomItem.createMany({
-      data: data.bom.map((b) => ({ productId: b.productId, materialId: b.materialId, qty: b.qty })),
+      data: data.bom,
     });
   }
 

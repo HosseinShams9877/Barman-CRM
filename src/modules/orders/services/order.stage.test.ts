@@ -210,6 +210,7 @@ async function expectApiError(fn: () => Promise<unknown>, status: number, fragme
 describe("updateOrder — ویرایش (PHASE_04 §۶)", () => {
   it("فیلدهای اختیاری فقط همانهایی که ارسال شده‌اند را تغییر می‌دهند", async () => {
     p.order.findUnique.mockResolvedValue(rowFn({ stage: 2 }));
+    tx.order.update.mockResolvedValue(rowFn({ stage: 2, ship: 50000 }));
 
     await updateOrder(
       "PF-1201",

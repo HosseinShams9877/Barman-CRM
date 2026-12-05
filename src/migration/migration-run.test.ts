@@ -16,14 +16,14 @@
  * **هیچ فایلی در Demo نوشته نمی‌شود** — فقط خواندن.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
 
-const DEMO_DATA = join(process.cwd(), "پلتفرم نهایی تیم بارمان", "data");
+const DEMO_DATA = process.env["MIGRATION_DATA_DIR"] ?? join(process.cwd(), "پلتفرم نهایی تیم بارمان", "data");
 const REPORT_OUT = process.env["MIGRATION_REPORT_OUT"] ?? join(process.cwd(), "docs", "reports", "MIGRATION_REPORT.md");
 const DB_FILE = process.env["MIGRATION_TEST_DB"] ?? join(tmpdir(), `barman-migration-${Date.now()}.db`);
 const DB_URL = `file:${DB_FILE}`;
@@ -65,20 +65,28 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
         .replace(/provider = "postgresql"/, 'provider = "sqlite"')
         .replace('provider = "prisma-client-js"', `provider = "prisma-client-js"\n  output = "${clientOut}"`),
     );
-    execSync(`npx prisma generate --schema "${tempSchema}"`, {
-      env: { ...process.env, DATABASE_URL: DB_URL },
-      stdio: "pipe",
-      cwd: process.cwd(),
-      timeout: 180_000,
-    });
-    execSync(`npx prisma db push --skip-generate --accept-data-loss --schema "${tempSchema}"`, {
-      env: { ...process.env, DATABASE_URL: DB_URL },
-      stdio: "pipe",
-      cwd: process.cwd(),
-      timeout: 180_000,
-    });
-    rmSync(tempSchema, { force: true });
     const require = createRequire(import.meta.url);
+    const cli = require.resolve("prisma/build/index.js");
+    const options = {
+      env: { ...process.env, DATABASE_URL: DB_URL },
+      stdio: "pipe" as const,
+      cwd: process.cwd(),
+      timeout: 180_000,
+    };
+    try {
+      execFileSync(process.execPath, [cli, "generate", "--schema", tempSchema], options);
+      const ddl = execFileSync(process.execPath, [
+        cli, "migrate", "diff", "--from-empty", "--to-schema-datamodel", tempSchema, "--script",
+      ], { ...options, encoding: "utf8" });
+      // Prisma 6 emits JSON collection defaults as bare tokens in SQLite DDL.
+      const sqliteDdl = ddl.replace(/(^\s*"[^"]+" JSONB[^\r\n]* DEFAULT )(\[\]|\{\})(?=,?\r?$)/gm, "$1'$2'");
+      writeFileSync(DB_FILE, "");
+      execFileSync(process.execPath, [cli, "db", "execute", "--schema", tempSchema, "--stdin"], {
+        ...options, input: sqliteDdl,
+      });
+    } finally {
+      rmSync(tempSchema, { force: true });
+    }
     const isolatedClient = require(join(clientOut, "index.js")) as { PrismaClient: typeof PrismaClient };
     prisma = new isolatedClient.PrismaClient({ datasources: { db: { url: DB_URL } } });
     holder.client = prisma;

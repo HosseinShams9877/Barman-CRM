@@ -142,6 +142,7 @@ export const queryKeys = {
   },
   /** مدیریت و کاتالوگ (فاز ۷) */
   admin: {
+    access: () => [...queryKeys.admin.all, "access"] as const,
     all: ["admin"] as const,
     products: () => [...queryKeys.admin.all, "products"] as const,
     materials: () => [...queryKeys.admin.all, "materials"] as const,

@@ -9,6 +9,7 @@ import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission, shouldHideMoney } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { parseOrFail, faErrorMap, idParamSchema } from "@core/validation";
 import { updateUser } from "@modules/admin/services/user.service";
 import { userUpdateSchema } from "@modules/admin/schemas/admin.schema";
@@ -22,6 +23,7 @@ export async function PATCH(
     const store = await cookies();
     const session = await requireSession(store.get(SESSION_COOKIE)?.value);
     requirePermission(session, "admin.users");
+    requireFeature(session, "view:users");
 
     // ۳) اعتبارسنجی — params + body
     const { id } = await ctx.params;
@@ -30,7 +32,7 @@ export async function PATCH(
     const input = parseOrFail(userUpdateSchema, raw, faErrorMap);
 
     // ۴) سرویس
-    const user = await updateUser(id, input);
+    const user = await updateUser(id, input, session.name);
 
     // ۵) پاسخ
     return NextResponse.json(user, { status: 200 });

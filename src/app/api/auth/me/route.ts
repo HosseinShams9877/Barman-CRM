@@ -17,7 +17,7 @@ export async function GET(): Promise<Response> {
     // ۲) مجوز: هر کاربری مجوز خواندن نشست خود را دارد.
     // ۳) اعتبارسنجی: بدون ورودی.
     // ۴) سرویس: اطلاعات عمومی از نشست (بدون کوئری اضافی — نقش‌ها در نشست هستند)
-    const user = toPublicUser(session.userId, session.name, session.title, session.roles);
+    const user = toPublicUser(session.userId, session.name, session.title, session.roles, session.effectivePermissions, session.panelFeatures);
 
     // ۵) پاسخ
     return NextResponse.json({ user }, { status: 200 });

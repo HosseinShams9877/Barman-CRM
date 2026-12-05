@@ -138,20 +138,20 @@ describe("BuysList", () => {
   it("فیلتر وضعیت پارامتر status را در کوئری قرار می‌دهد (CD-09)", async () => {
     renderList();
     await awaitRow();
-    fireEvent.change(screen.getByLabelText("وضعیت"), { target: { value: "recv" } });
+    fireEvent.change(screen.getByLabelText("مرحله"), { target: { value: "recv" } });
     await waitFor(() => expect(lastBuysUrl()).toContain("status=recv"));
     expect(lastBuysUrl()).toContain("page=1");
   });
 
   it("دکمه درخواست خرید جدید فقط با مجوز purchasing.edit نمایش داده می‌شود", async () => {
     renderList();
-    expect(await screen.findByRole("button", { name: "درخواست خرید جدید" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "ثبت خرید" })).toBeInTheDocument();
   });
 
   it("نقش بدون purchasing.edit دکمه ثبت ندارد", async () => {
     renderList(["purchasing.view"]);
     await awaitRow();
-    expect(screen.queryByRole("button", { name: "درخواست خرید جدید" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "ثبت خرید" })).not.toBeInTheDocument();
   });
 
   it("حالت خالی — توضیح پیش‌فرض و دکمه ایجاد اولین خرید", async () => {
@@ -166,7 +166,7 @@ describe("BuysList", () => {
     listPayload = { items: [], total: 0, page: 1, pageSize: 20 };
     renderList();
     expect(await screen.findByText("هنوز درخواست خریدی ثبت نشده است.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("وضعیت"), { target: { value: "recv" } });
+    fireEvent.change(screen.getByLabelText("مرحله"), { target: { value: "recv" } });
     await waitFor(() => expect(screen.getByText("نتیجه‌ای برای فیلترهای شما پیدا نشد.")).toBeInTheDocument());
     expect(lastBuysUrl()).toContain("status=recv");
   });

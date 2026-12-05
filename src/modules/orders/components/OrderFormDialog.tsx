@@ -44,6 +44,7 @@ export type OrderFormDialogProps = {
   leadId?: string | null;
   /** حساب پیش‌فرض (مثلاً از صفحه مشتری). */
   accountId?: string | null;
+  canRecordCosts?: boolean;
 };
 
 type ItemForm = {
@@ -54,6 +55,7 @@ type ItemForm = {
   price: string;
   discount: string;
   color: string;
+  unitCost: string;
 };
 
 type FormState = {
@@ -69,6 +71,7 @@ type FormState = {
   paymentBank: string;
   paymentAccount: string;
   noVat: boolean;
+  directExpenses: string;
 };
 
 type BuilderForm = {
@@ -87,6 +90,7 @@ const EMPTY_ITEM: ItemForm = {
   price: "",
   discount: "0",
   color: "",
+  unitCost: "",
 };
 
 const EMPTY_FORM: FormState = {
@@ -102,6 +106,7 @@ const EMPTY_FORM: FormState = {
   paymentBank: "",
   paymentAccount: "",
   noVat: false,
+  directExpenses: "",
 };
 
 const DEFAULT_BUILDER: BuilderForm = {
@@ -129,6 +134,7 @@ function itemsFromOrder(order: OrderDetail | OrderDetailNoMoney): ItemForm[] {
     price: "price" in it ? String(it.price) : "",
     discount: "discount" in it ? String(it.discount) : "0",
     color: it.color,
+    unitCost: "unitCost" in it && typeof it.unitCost === "number" ? formatTomanInput(it.unitCost) : "",
   }));
 }
 
@@ -142,6 +148,7 @@ export function OrderFormDialog({
   order = null,
   leadId = null,
   accountId = null,
+  canRecordCosts = false,
 }: OrderFormDialogProps) {
   const editing = order !== null;
   const [tab, setTab] = useState(0);
@@ -162,6 +169,7 @@ export function OrderFormDialog({
     paymentBank: order?.paymentBank ?? "",
     paymentAccount: order?.paymentAccount ?? "",
     noVat: order?.noVat ?? false,
+    directExpenses: order && "directExpenses" in order && typeof order.directExpenses === "number" ? formatTomanInput(order.directExpenses) : "",
   }));
   const [builder, setBuilder] = useState<BuilderForm>(() =>
     order?.planBuilder
@@ -222,6 +230,7 @@ export function OrderFormDialog({
       price: num(it.price),
       discount: it.discount.trim().length === 0 ? 0 : num(it.discount),
       color: it.color.trim(),
+      ...(canRecordCosts ? { unitCost: it.unitCost ? parseTomanInputToRial(it.unitCost) : null } : {}),
     }));
 
   const planBuilder = useMemo(() => {
@@ -256,14 +265,14 @@ export function OrderFormDialog({
     };
     // buildItems از items/form مشتق است؛ وابستگی‌های مستقیم کافی‌اند.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, items, form, customPlan, planBuilder]);
+  }, [tab, items, form, customPlan, planBuilder, canRecordCosts]);
 
   const preview = useOrderPreviewQuery(previewParams);
 
   /** خطای هر فیلد را به تب مربوطه نگاشت می‌کند (UX). */
   const tabOfError = (key: string): number => {
     if (key.startsWith("items")) return 1;
-    if (["discPct", "discAmt", "ship", "install", "validDays", "noVat", "note"].includes(key)) return 2;
+    if (["discPct", "discAmt", "ship", "install", "validDays", "noVat", "note", "directExpenses"].includes(key)) return 2;
     if (key.startsWith("plan") || key === "preset") return 3;
     return 0;
   };
@@ -281,6 +290,7 @@ export function OrderFormDialog({
         accountId: form.accountId.length > 0 ? form.accountId : null,
         line: form.line,
         items: buildItems() as UpdateOrderInput["items"],
+        ...(canRecordCosts ? { directExpenses: form.directExpenses ? parseTomanInputToRial(form.directExpenses) : null } : {}),
         discPct: num(form.discPct),
         discAmt: parseTomanInputToRial(form.discAmt),
         ship: parseTomanInputToRial(form.ship),
@@ -309,6 +319,7 @@ export function OrderFormDialog({
       ...(leadId && leadId.length > 0 ? { leadId } : {}),
       line: form.line,
       items: buildItems() as CreateOrderInput["items"],
+      ...(canRecordCosts ? { directExpenses: form.directExpenses ? parseTomanInputToRial(form.directExpenses) : null } : {}),
       discPct: num(form.discPct),
       discAmt: parseTomanInputToRial(form.discAmt),
       ship: parseTomanInputToRial(form.ship),
@@ -589,6 +600,8 @@ export function OrderFormDialog({
                     حذف
                   </Button>
                 </div>
+                {canRecordCosts ? <MoneyInput label={"بهای واحد · ردیف " + toFaDigits(i + 1)} name={"cost-" + i}
+                  value={it.unitCost} onChange={(value) => setItem(i, { unitCost: value })} /> : null}
               </div>
             );
           })}
@@ -608,6 +621,8 @@ export function OrderFormDialog({
 
         {/* ۳) تخفیف و هزینه */}
         <section role="tabpanel" aria-label="تخفیف و هزینه" hidden={tab !== 2} className="stack gap-3">
+          {canRecordCosts ? <MoneyInput label="هزینهٔ مستقیم فاکتور (تومان، اختیاری)" name="directExpenses"
+            value={form.directExpenses} onChange={(value) => setForm((draft) => ({ ...draft, directExpenses: value }))} /> : null}
           <div className="grid gap-4 sm:grid-cols-3">
             <Input
               id="order-discpct"

@@ -69,6 +69,7 @@ export const orderItemSchema = z.object({
   qty: z.number({ message: "تعداد الزامی است." }).positive({ message: "تعداد باید بزرگ‌تر از ۰ باشد." }).max(1_000_000),
   /** قیمت واحد به ریال — مثبت (order.js:147 ok2). */
   price: positiveIntSchema,
+  unitCost: z.int().nonnegative().nullish(),
   /** درصد تخفیف قلم — ۰..۱۰۰ (PHASE_04 §۶). */
   discount: discountPctSchema.default(0),
   color: z.string().trim().max(64).default(""),
@@ -134,6 +135,7 @@ export const createOrderSchema = z
     leadId: z.string().trim().min(1).max(64).optional(),
     line: orderLineSchema.default("prod"),
     items: z.array(orderItemSchema).min(1).max(200),
+    directExpenses: z.int().nonnegative().nullish(),
     discPct: discountPctSchema.default(0),
     discAmt: moneySchema.default(0),
     ship: moneySchema.default(0),
@@ -169,6 +171,7 @@ export const updateOrderSchema = z.object({
   contactId: z.string().trim().min(1).max(64).nullable().optional(),
   line: orderLineSchema.optional(),
   items: z.array(orderItemEditSchema).min(1).max(200).optional(),
+  directExpenses: z.int().nonnegative().nullish(),
   discPct: discountPctSchema.optional(),
   discAmt: moneySchema.optional(),
   ship: moneySchema.optional(),
@@ -383,8 +386,17 @@ const deliverActionSchema = z.object({
   action: z.literal("deliver"),
   /** نام تحویل‌گیرنده — اجباری (order.js:573-576). */
   to: z.string().trim().min(1).max(96),
+  date: jalaliDateSchema.optional(),
   note: z.string().trim().max(2048).optional(),
 });
+
+export const depotInspectionLine = z.object({
+  id: z.string().min(1).max(64),
+  qty: z.number().nonnegative().max(1_000_000).refine((qty) => Math.abs(qty * 1000 - Math.round(qty * 1000)) < 0.000001),
+  matched: z.boolean(),
+  reason: z.string().trim().max(500),
+});
+export const depotInspection = z.array(depotInspectionLine).min(1).max(200);
 
 /**
  * بدنه `POST /api/orders/[id]/stage` — اتحاد متمایز روی `action`.
@@ -403,6 +415,8 @@ export const stageActionSchema = z.discriminatedUnion("action", [
   receiveActionSchema,
   dacceptActionSchema,
   prepActionSchema,
+  z.object({ action: z.literal("depotInspect"), lines: depotInspection }),
+  z.object({ action: z.literal("depotReturn"), note: z.string().trim().min(1).max(500) }),
   deliverActionSchema,
 ]);
 

@@ -19,6 +19,7 @@ import type { LeadsReport } from "../services/leads.report";
 import type { SalesReport } from "../services/sales.report";
 import type { ProdReport } from "../services/prod.report";
 import type { FinReport } from "../services/fin.report";
+import { FinancePanelReport, LeadTeamPanelReport } from "./PanelReports";
 
 /**
  * صفحه گزارش‌ها — PHASE_07 §۱۰ (بازسازی reports.js).
@@ -27,6 +28,19 @@ import type { FinReport } from "../services/fin.report";
  * داده‌های محدود می‌بیند — فیلتر در سرور اجرا می‌شود (PHASE_07 §۸).
  */
 export function ReportsPage() {
+  const me = useMeQuery();
+  const hash = useUrlHash().slice(1);
+  if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
+  if (me.data?.roles.includes("management") && (hash === "fin" || hash === "profit")) {
+    return <FinancePanelReport profit={hash === "profit"} />;
+  }
+  if (me.data?.roles.includes("salesManager") && (!hash || hash === "leads")) {
+    return <LeadTeamPanelReport />;
+  }
+  return <GeneralReports />;
+}
+
+function GeneralReports() {
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
 
@@ -79,7 +93,7 @@ export function ReportsPage() {
         {kind === "leads" || kind === "sales" ? (
           <div className="field">
             <label className="field-label" htmlFor="r-line">
-              نوع محصول
+              خط محصول
             </label>
             <select
               id="r-line"
@@ -87,12 +101,13 @@ export function ReportsPage() {
               value={line ?? ""}
               onChange={(e) => setLine((e.target.value || null) as "prod" | "agency" | null)}
             >
-              <option value="">همه</option>
+              <option value="">همه خطوط</option>
               <option value="prod">تولیدی</option>
               <option value="agency">نمایندگی</option>
             </select>
           </div>
         ) : null}
+        <button className="btn btn-ghost" type="button" onClick={() => { setDays(90); setLine(null); }}>پاک کردن فیلترها</button>
       </div>
 
       <div className="seg-tabs card" role="tablist" aria-label="نوع گزارش">
@@ -201,7 +216,7 @@ function LeadsView({ report }: { report: LeadsReport }) {
                   <th scope="col">فرصت</th>
                   <th scope="col">قطعی</th>
                   {report.byOwner[0]?.rev !== undefined ? <th scope="col">فروش</th> : null}
-                  <th scope="col">پیگیری معوق</th>
+                  <th scope="col">پیگیری امروز</th>
                 </tr>
               </thead>
               <tbody>
@@ -302,8 +317,9 @@ function SalesView({ report }: { report: SalesReport }) {
             <thead>
               <tr>
                 <th scope="col">محصول</th>
+                <th scope="col">نوع</th>
                 <th scope="col">مقدار</th>
-                {report.byProduct[0]?.amount !== undefined ? <th scope="col">مبلغ</th> : null}
+                {report.tiles.total !== undefined ? <><th scope="col">مبلغ</th><th scope="col"><span className="sr-only">مقایسه مبلغ</span></th></> : null}
               </tr>
             </thead>
             <tbody>
@@ -313,13 +329,14 @@ function SalesView({ report }: { report: SalesReport }) {
                     <td>
                       <b>{row.name}</b> <small className="ltr">{row.code}</small>
                     </td>
+                    <td>{row.line === "prod" ? "تولیدی" : row.line === "agency" ? "نمایندگی" : "—"}</td>
                     <td>
                       {toFaDigits(row.qty)} {row.unit}
                     </td>
                     {row.amount !== undefined ? (
-                      <td>
+                      <><td>
                         <b>{formatToman(row.amount)}</b>
-                      </td>
+                      </td><td><ReportBar value={row.amount} max={Math.max(1, ...report.byProduct.map((entry) => entry.amount ?? 0))} /></td></>
                     ) : null}
                   </tr>
                 ))
@@ -332,7 +349,7 @@ function SalesView({ report }: { report: SalesReport }) {
           </table>
         </div>
       </section>
-      {report.byMonth.length > 0 ? (
+      {report.tiles.total !== undefined ? (
         <section className="card">
           <h3 className="report-section-title">
             <Icon name="chart" size="icon-sm" />
@@ -341,12 +358,6 @@ function SalesView({ report }: { report: SalesReport }) {
           <div className="tbl-wrap">
             <table className="tbl">
               <caption className="sr-only">فروش ماهانه</caption>
-              <thead>
-                <tr>
-                  <th scope="col">ماه</th>
-                  <th scope="col">فروش (تومان)</th>
-                </tr>
-              </thead>
               <tbody>
                 {report.byMonth.map((row) => (
                   <tr key={row.month}>

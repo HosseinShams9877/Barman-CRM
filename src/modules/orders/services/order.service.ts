@@ -38,7 +38,8 @@ import { DEPOT_FULFILLMENT_STAGES, ORDER_BUCKETS } from "../constants/buckets";
 import { isIncompleteCheque } from "../lib/cheque";
 import { canActOnStage, canCancelOrder } from "../lib/order-permissions";
 import { ROLE_TASKS, matchesTask } from "@modules/home/constants/tasks";
-import { instantToJalaliIso, startOfToday } from "@core/calendar";
+import { instantToJalaliIso, jalaliToInstant, parseJalali, startOfToday } from "@core/calendar";
+import { depotInspection } from "../schemas/order.schema";
 import { prisma } from "@core/database/client";
 import { nextPrefixedId, newMoveId } from "@core/database";
 import { issueDocumentNumber } from "@modules/settings/services/document-numbering.service";
@@ -46,6 +47,7 @@ import { badRequest, conflict, forbidden, notFound } from "@core/errors";
 import type { Role } from "@core/permissions";
 import { getSettings, type DiscountCapMap } from "@modules/settings";
 import { Prisma } from "@prisma/client";
+import { invoiceProfit, recordedInvoiceProfit } from "../lib/invoiceProfit";
 import { computeOnHand } from "@modules/inventory/services/stock.service";
 import { computeReservedMap, freeQtyOfStock, reservedOf, addReservation, setOrderReservations, releaseReservations, reservationsOfOrder } from "@modules/inventory/services/reservation.service";
 import { signedQty } from "@modules/inventory/lib/kinds";
@@ -247,7 +249,7 @@ type OrderRow = Prisma.OrderGetPayload<{
 }>;
 
 /** تبدیل رکورد Prisma به آیتم لیست (نسخه کامل). */
-function toListItem(row: ListRow, settings: { vat: number }): OrderListItem {
+function toListItem(row: ListRow, settings: { vat: number }, showProfit = false): OrderListItem {
   const calc = calcOrder(row.items, {
     discPct: row.discPct,
     discAmt: row.discAmt,
@@ -267,6 +269,7 @@ function toListItem(row: ListRow, settings: { vat: number }): OrderListItem {
     ...(row.createdBy?.name ? { createdByName: row.createdBy.name } : {}),
     ...(delivered?.t ? { deliveredAt: delivered.t } : {}),
     ...(confirmed?.t ? { confirmedAt: confirmed.t } : {}),
+    ...(showProfit ? { netProfit: recordedInvoiceProfit(row, calc.net).net } : {}),
     stage: row.stage,
     stageKey: key ?? "draft",
     status: row.status as OrderListItem["status"],
@@ -408,7 +411,7 @@ export async function listOrders(
   ]);
 
   const settings = await getSettings();
-  const items = rows.map((r) => stripListItem(toListItem(r, settings), hideMoney));
+  const items = rows.map((r) => stripListItem(toListItem(r, settings, !hideMoney && scope.role === "management" && !!params.invoiceState), hideMoney));
   return { items, total, page: params.page, pageSize: params.pageSize };
 }
 
@@ -416,7 +419,9 @@ export async function listOrders(
 function stripListItem(item: OrderListItem, hideMoney: boolean): OrderListItem | OrderListItemNoMoney {
   if (!hideMoney) return item;
   // تخریب واقعی نه فقط Type-cast — وگرنه فیلدها در JSON باقی می‌مانند (R-32).
-  const { calc, paid, balance, discPct, ...rest } = item;
+  const { calc, paid, balance, discPct, netProfit, directExpenses, ...rest } = item;
+  void netProfit;
+  void directExpenses;
   void calc;
   void paid;
   void balance;
@@ -426,7 +431,7 @@ function stripListItem(item: OrderListItem, hideMoney: boolean): OrderListItem |
 
 // --- جزئیات -----------------------------------------------------------------
 
-export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDetail | OrderDetailNoMoney> {
+export async function getOrder(id: string, hideMoney: boolean, allowCosts = false): Promise<OrderDetail | OrderDetailNoMoney> {
   const row = await prisma.order.findUnique({
     where: { id },
     include: {
@@ -445,7 +450,8 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
 
   const settings = await getSettings();
   const handoffNames = await resolveHandoffNames(row.handoffs);
-  const base = toListItem(row, settings);
+  const showCosts = allowCosts && !hideMoney;
+  const base = toListItem(row, settings, showCosts);
   const stageKey = stageKeyOf(row.stage) ?? "draft";
   // رزروهای فعال این سفارش — o.resv در Demo (app/order.js:557)
   const resv = await reservationsOfOrder(row.id);
@@ -475,7 +481,11 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
     cancelReason: row.cancelReason,
     resv,
     agencyShort: agencyShortOf(row, resv),
-    items: row.items.map(toItemRow),
+    ...(showCosts ? { directExpenses: (row.directExpenses ?? null) === null ? null : Number(row.directExpenses) } : {}),
+    items: row.items.map((item) => ({
+      ...toItemRow(item),
+      ...(showCosts ? { unitCost: (item.unitCost ?? null) === null ? null : Number(item.unitCost) } : {}),
+    })),
     payments: row.payments.map(toPaymentRow),
     cheques: row.cheques.map(toChequeRow),
     stageLog: row.stageLog.map(toStageLogRow),
@@ -490,9 +500,9 @@ export async function getOrder(id: string, hideMoney: boolean): Promise<OrderDet
 
 /** حذف فیلدهای پولی از جزئیات + اقلام + فیلتر ورودی‌های پولی تاریخچه. */
 function stripDetail(detail: OrderDetail): OrderDetailNoMoney {
-  const { calc, paid, balance, discPct, discAmt, ship, install, ...rest } = detail;
+  const { calc, paid, balance, discPct, discAmt, ship, install, netProfit, directExpenses, ...rest } = detail;
   const items = detail.items.map((it) => {
-    const { price, discount, ...restItem } = it;
+    const { price, discount, unitCost, ...restItem } = it;
     return restItem as OrderItemRowNoMoney;
   });
   const payments = detail.payments.map(({ amount, ...payment }) => {
@@ -641,6 +651,8 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
   const id = nextPrefixedId("PF", existing.map((o) => o.id));
   const now = Date.now();
   const stage1: OrderStageKey = "draft";
+  const canRecordCosts = actor.roles.includes("management");
+  if (!canRecordCosts && (input.directExpenses !== undefined || input.items.some((item) => item.unitCost !== undefined))) throw forbidden();
 
   await prisma.$transaction(async (tx) => {
     await tx.order.create({
@@ -658,6 +670,7 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
         ship: input.ship,
         install: input.install,
         noVat: input.noVat,
+        ...(typeof input.directExpenses === "number" ? { directExpenses: BigInt(input.directExpenses) } : {}),
         validDays: input.validDays,
         note: input.note,
         preset: input.preset,
@@ -678,6 +691,7 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
             price: it.price,
             discount: it.discount,
             color: it.color,
+            ...(typeof it.unitCost === "number" ? { unitCost: BigInt(it.unitCost) } : {}),
           })),
         },
       },
@@ -705,6 +719,7 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
         where: { id },
         data: {
           stage: to,
+          issuedProfit: invoiceProfit(calcOrder(input.items, { ...input, vat: settings.vat }).net, input),
           stageAt: now,
           due: now + (toKey ? stageDueMs(toKey) : 0),
           times: { draft: now, ...(toKey ? { [toKey]: now } : {}) },
@@ -746,6 +761,7 @@ export async function updateOrder(
   }
 
   const settings = await getSettings();
+  if (!actor.roles.includes("management") && (input.directExpenses !== undefined || input.items?.some((item) => item.unitCost !== undefined))) throw forbidden();
   const nextDiscPct = input.discPct ?? row.discPct;
   if (input.discPct !== undefined || input.discAmt !== undefined) {
     assertDiscountCap(
@@ -764,6 +780,7 @@ export async function updateOrder(
   if (input.ship !== undefined) data.ship = input.ship;
   if (input.install !== undefined) data.install = input.install;
   if (input.noVat !== undefined) data.noVat = input.noVat;
+  if (input.directExpenses !== undefined) data.directExpenses = input.directExpenses === null ? null : BigInt(input.directExpenses);
   if (input.validDays !== undefined) data.validDays = input.validDays;
   if (input.note !== undefined) data.note = input.note;
   if (input.preset !== undefined) data.preset = input.preset;
@@ -778,6 +795,12 @@ export async function updateOrder(
     if (products.length !== new Set(productIds).size) {
       throw badRequest("یک یا چند محصول پیدا نشد.");
     }
+    const oldItems = new Map(row.items.map((item) => [item.id, item]));
+    const itemsChanged = input.items.length !== row.items.length || input.items.some((item) => {
+      const old = oldItems.get(item.id);
+      return old?.productId !== item.productId || old.qty !== item.qty;
+    });
+    if (itemsChanged || input.items.some((item) => typeof item.unitCost === "number")) data.costOfGoodsSold = null;
     data.items = {
       deleteMany: { orderId: id },
       create: input.items.map((it) => ({
@@ -786,12 +809,20 @@ export async function updateOrder(
         price: it.price,
         discount: it.discount,
         color: it.color,
+        unitCost: it.unitCost === undefined ? (oldItems.get(it.id)?.productId === it.productId ? oldItems.get(it.id)?.unitCost : null)
+          : it.unitCost === null ? null : BigInt(it.unitCost),
       })),
     };
   }
 
-  await prisma.order.update({ where: { id }, data });
-  return getOrder(id, hideMoney);
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.order.update({ where: { id, stage: row.stage, status: "open" }, data, include: { items: true } });
+    if (row.stage > 1) {
+      const revenue = calcOrder(updated.items, { ...updated, vat: settings.vat }).net;
+      await tx.order.update({ where: { id }, data: { issuedProfit: invoiceProfit(revenue, updated) } });
+    }
+  });
+  return getOrder(id, hideMoney, actor.roles.includes("management"));
 }
 
 // --- ماشین حالت مرحله -----------------------------------------------------------
@@ -844,6 +875,10 @@ export async function applyStageAction(
       return doDaccept(row, action, actor, hideMoney);
     case "prep":
       return doPrep(row, action, actor, hideMoney);
+    case "depotInspect":
+      return inspectDepot(row, action, actor, hideMoney);
+    case "depotReturn":
+      return returnDepot(row, action, actor, hideMoney);
     case "deliver":
       return doDeliver(row, action, actor, hideMoney);
   }
@@ -878,11 +913,13 @@ async function doSubmit(row: Prisma.OrderGetPayload<{ include: { items: true } }
   const now = Date.now();
   const toKey = stageKeyOf(to);
   const fromKey = stageKeyOf(row.stage);
+  const { vat } = await getSettings();
   await prisma.$transaction(async (tx) => {
     await tx.order.update({
       where: { id: row.id },
       data: {
         accountId,
+        issuedProfit: invoiceProfit(calcOrder(row.items, { ...row, vat }).net, row),
         stage: to,
         stageAt: now,
         due: now + (toKey ? stageDueMs(toKey) : 0),
@@ -1428,6 +1465,84 @@ async function doDaccept(row: Prisma.OrderGetPayload<{ include: { items: true } 
 }
 
 /** آماده‌سازی بار — ۱۰→۱۱ (prep — order.js:762). */
+async function assertDepotAllocation(tx: Prisma.TransactionClient, row: { id: string; items: { productId: string; qty: number }[] }) {
+  const required = new Map<string, number>();
+  for (const line of row.items) required.set(line.productId, round3((required.get(line.productId) ?? 0) + line.qty));
+  const items = [...required.keys()];
+  const [stock, orders, exits] = await Promise.all([
+    tx.move.groupBy({ by: ["item"], where: { wh: "depot", item: { in: items } }, _sum: { qty: true } }),
+    tx.reservation.groupBy({ by: ["productId"], where: { orderId: { not: row.id }, productId: { in: items } }, _sum: { qty: true } }),
+    tx.stockExitLine.groupBy({ by: ["itemId"], where: { itemId: { in: items }, exit: { warehouse: "depot", status: "approved" } }, _sum: { qty: true } }),
+  ]);
+  for (const [id, qty] of required) {
+    const available = round3((stock.find(({ item }) => item === id)?._sum.qty ?? 0)
+      - (orders.find(({ productId }) => productId === id)?._sum.qty ?? 0)
+      - (exits.find(({ itemId }) => itemId === id)?._sum.qty ?? 0));
+    if (available < qty) throw conflict("موجودی قابل تخصیص تغییر کرده است.");
+  }
+}
+
+async function inspectDepot(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "depotInspect" }>, actor: Actor, hideMoney: boolean) {
+  if (row.stage !== 10 || !actor.roles.includes("depot")) throw forbidden("این سفارش در صف آماده‌سازی دپو نیست.");
+  const lines = new Map(action.lines.map((line) => [line.id, line]));
+  if (action.lines.length !== row.items.length || lines.size !== row.items.length || row.items.some(({ id }) => !lines.has(id))) {
+    throw conflict("وضعیت یا اقلام سفارش تغییر کرده است.");
+  }
+  const discrepancies = row.items.filter((item) => {
+    const line = lines.get(item.id)!;
+    return round3(line.qty) !== round3(item.qty) || !line.matched;
+  });
+  if (discrepancies.some(({ id }) => !lines.get(id)?.reason)) throw badRequest("دلیل مغایرت را وارد کنید.");
+  const now = Date.now();
+  await prisma.$transaction(async (tx) => {
+    if (!discrepancies.length) await assertDepotAllocation(tx, row);
+    await tx.order.update({
+      where: { id: row.id, stage: 10, status: "open", updatedAt: row.updatedAt },
+      data: discrepancies.length ? { prep: { inspection: action.lines }, updatedAt: now } : {
+        stage: 11, stageAt: now, due: now + stageDueMs("deliver"), times: { ...asTimes(row.times), prep: now },
+        updatedAt: now, prep: { t: now, by: actor.userId },
+      },
+    });
+    await logEntry(tx, row.id, 10, discrepancies.length ? 10 : 11, actor,
+      discrepancies.length ? "مغایرت آماده‌سازی ثبت شد" : "آماده تحویل به مشتری", "stage", now);
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  return getOrder(row.id, hideMoney);
+}
+
+async function returnDepot(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "depotReturn" }>, actor: Actor, hideMoney: boolean) {
+  if (row.stage !== 11 || !actor.roles.includes("depot")) throw forbidden("سفارش آماده تحویل نیست.");
+  const now = Date.now();
+  await prisma.$transaction(async (tx) => {
+    await tx.order.update({ where: { id: row.id, stage: 11, status: "open", updatedAt: row.updatedAt }, data: {
+      stage: 10, stageAt: now, updatedAt: now, due: now + stageDueMs("prep"), prep: Prisma.DbNull,
+    } });
+    await logEntry(tx, row.id, 11, 10, actor, "بازگشت به آماده‌سازی · " + action.note, "stage", now);
+  });
+  return getOrder(row.id, hideMoney);
+}
+
+export async function readDepotQueue() {
+  const rows = await prisma.order.findMany({
+    where: { OR: [{ stage: { in: [10, 11] }, status: "open" }, { status: "done", delivered: { not: Prisma.DbNull } }] },
+    select: { id: true, saleNumber: true, invoiceNumber: true, stage: true, stageAt: true, times: true, prep: true, delivered: true,
+      account: { select: { name: true } }, items: { orderBy: { id: "asc" }, select: {
+        id: true, qty: true, color: true, product: { select: { name: true, unit: true } },
+      } } },
+  });
+  return rows.map((row) => {
+    const prep = isRecord(row.prep) ? row.prep : {};
+    const check = depotInspection.safeParse(prep.inspection);
+    const receipt = asDelivered(row.delivered);
+    const delivered = isRecord(row.delivered) ? row.delivered : {};
+    return { id: row.id, reference: row.saleNumber ?? row.invoiceNumber ?? row.id, customer: row.account?.name ?? "—",
+      stage: row.stage, at: Number(row.stageAt), queuedAt: asTimes(row.times).daccept ?? Number(row.stageAt),
+      inspection: check.success ? check.data : [], readyAt: typeof prep.t === "number" ? prep.t : Number(row.stageAt),
+      lines: row.items.map((line) => ({ id: line.id, qty: line.qty, color: line.color, ...line.product })),
+      receipt: receipt?.t ? { ...receipt, note: typeof delivered.note === "string" ? delivered.note : "" } : null };
+  });
+}
+export type DepotQueueRow = Awaited<ReturnType<typeof readDepotQueue>>[number];
+
 async function doPrep(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "prep" }>, actor: Actor, hideMoney: boolean) {
   if (row.stage !== 10) throw badRequest("آماده‌سازی فقط در مرحله خودش ممکن است.");
   const now = Date.now();
@@ -1458,7 +1573,21 @@ async function doPrep(row: Prisma.OrderGetPayload<{ include: { items: true } }>,
 async function doDeliver(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "deliver" }>, actor: Actor, hideMoney: boolean) {
   if (row.stage !== 11) throw badRequest("تحویل فقط در مرحله آخر ممکن است.");
   const now = Date.now();
+  const date = parseJalali(action.date);
+  if (action.date && action.date > instantToJalaliIso(now)) throw badRequest("تاریخ تحویل معتبر وارد کنید.");
+  const deliveredAt = date ? jalaliToInstant(date) : now;
   await prisma.$transaction(async (tx) => {
+    if (action.date) await assertDepotAllocation(tx, row);
+    await tx.order.update({
+      where: { id: row.id, stage: 11, status: "open" },
+      data: {
+        stageAt: now,
+        times: { ...asTimes(row.times), deliver: deliveredAt },
+        updatedAt: now,
+        status: "done",
+        delivered: { t: deliveredAt, to: action.to, ...(action.note ? { note: action.note } : {}) },
+      },
+    });
     // order.js:573 — حرکت‌های sale به‌ازای هر قلم سفارش
     for (const it of row.items) {
       await tx.move.create({
@@ -1469,22 +1598,12 @@ async function doDeliver(row: Prisma.OrderGetPayload<{ include: { items: true } 
           qty: signedQty("sale", round3(it.qty)),
           kind: "sale",
           ref: row.id,
-          at: BigInt(now),
+          at: BigInt(deliveredAt),
           byUserId: actor.userId,
           note: "تحویل به مشتری",
         },
       });
     }
-    await tx.order.update({
-      where: { id: row.id },
-      data: {
-        stageAt: now,
-        times: { ...asTimes(row.times), deliver: now },
-        updatedAt: now,
-        status: "done",
-        delivered: { t: now, to: action.to },
-      },
-    });
     // order.js:575 — o.resv = {}؛ بار تحویل شد و رزرو آزاد می‌شود.
     await releaseReservations(tx, row.id);
     await logEntry(tx, row.id, 11, 11, actor, `تحویل به ${action.to}${action.note ? " — " + action.note : ""}`, "done", now);

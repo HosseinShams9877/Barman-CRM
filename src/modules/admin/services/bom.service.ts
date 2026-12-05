@@ -11,7 +11,9 @@
  *    (دروازه خروج ۲ PHASE_07).
  */
 import { prisma } from "@core/database/client";
-import { conflict, notFound } from "@core/errors";
+import { Prisma } from "@prisma/client";
+import { badRequest, conflict, notFound } from "@core/errors";
+import { formulaInputQuantity, formulaUnits, quantityInMaterialUnit } from "../lib/bom";
 import type { BomSaveInput } from "../schemas/catalog.schema";
 
 /** ردیف BOM با اطلاعات ماده برای نمایش. */
@@ -21,6 +23,8 @@ export type BomRow = {
   materialName: string;
   unit: string;
   qty: number;
+  inputQty: number;
+  inputUnit: string;
   /** هزینه این ردیف — فقط برای نقش‌های دارای money.view. */
   cost?: number;
 };
@@ -30,6 +34,7 @@ export type BomResult = {
   productId: string;
   productName: string;
   productUnit: string;
+  version: number;
   items: BomRow[];
   /** جمع هزینه مواد هر واحد — فقط برای نقش‌های دارای money.view. */
   totalCost?: number;
@@ -39,7 +44,7 @@ export type BomResult = {
 export async function getBom(productId: string, hideMoney: boolean): Promise<BomResult> {
   const product = await prisma.product.findUnique({
     where: { id: productId },
-    include: { bom: { include: { material: true } } },
+    include: { bom: { include: { material: true }, orderBy: [{ position: "asc" }, { id: "asc" }] } },
   });
   if (!product) throw notFound("محصول پیدا نشد.");
 
@@ -49,6 +54,8 @@ export async function getBom(productId: string, hideMoney: boolean): Promise<Bom
     materialName: b.material.name,
     unit: b.material.unit,
     qty: b.qty,
+    inputQty: b.inputQty ?? b.qty,
+    inputUnit: b.inputUnit ?? b.material.unit,
     ...(hideMoney ? {} : { cost: Math.round(b.material.price * b.qty) }),
   }));
 
@@ -56,6 +63,7 @@ export async function getBom(productId: string, hideMoney: boolean): Promise<Bom
     productId: product.id,
     productName: product.name,
     productUnit: product.unit,
+    version: product.bomVersion,
     items,
     ...(hideMoney
       ? {}
@@ -68,31 +76,47 @@ export async function getBom(productId: string, hideMoney: boolean): Promise<Bom
  *
  * مواد تکراری رد می‌شوند (محدودیت unique در طرح داده).
  */
-export async function saveBom(productId: string, input: BomSaveInput): Promise<BomResult> {
+export async function saveBom(productId: string, input: BomSaveInput, hideMoney = false): Promise<BomResult> {
   const product = await prisma.product.findUnique({ where: { id: productId } });
   if (!product) throw notFound("محصول پیدا نشد.");
+  if (product.line === "agency") throw badRequest("فرمول فقط برای محصول تولیدی قابل ثبت است.");
+  const changed = "فرمول تغییر کرده است. دوباره باز کنید.";
+  if (input.version !== undefined && input.version !== product.bomVersion) throw conflict(changed);
 
   const ids = input.items.map((i) => i.materialId);
   if (new Set(ids).size !== ids.length) {
     throw conflict("یک ماده نمی‌تواند دو بار در یک فرمول باشد.");
   }
+  if (!ids.length) throw badRequest("مواد بدون تکرار و مقدار مثبت را وارد کنید.");
 
   const materials = await prisma.material.findMany({ where: { id: { in: ids } } });
-  if (materials.length !== new Set(ids).size) {
+  if (materials.length !== ids.length) {
     throw notFound("یکی از مواد انتخاب‌شده وجود ندارد.");
   }
+  const unitsByMaterial = new Map(materials.map(({ id, unit }) => [id, unit]));
+  const lines = input.items.map((item, position) => {
+    const line = { productId, materialId: item.materialId, position };
+    if ("qty" in item) return { ...line, qty: item.qty };
+    const unit = unitsByMaterial.get(item.materialId);
+    if (!unit || !formulaUnits(unit).includes(item.inputUnit)) throw badRequest("واحد ماده اولیه معتبر نیست.");
+    const qty = quantityInMaterialUnit(formulaInputQuantity(String(item.inputQty)), item.inputUnit, unit);
+    if (!Number.isFinite(qty) || qty <= 0) throw badRequest("مواد بدون تکرار و مقدار مثبت را وارد کنید.");
+    return { ...line, inputQty: item.inputQty, inputUnit: item.inputUnit, qty };
+  });
 
-  const now = Date.now();
-  await prisma.$transaction([
-    prisma.bomItem.deleteMany({ where: { productId } }),
-    prisma.bomItem.createMany({
-      data: input.items.map((i) => ({ productId, materialId: i.materialId, qty: i.qty })),
-    }),
-    prisma.product.update({
-      where: { id: productId },
-      data: { updatedAt: now, rev: { increment: 1 } },
-    }),
-  ]);
+  try {
+    await prisma.$transaction([
+      prisma.product.update({
+        where: { id: productId, bomVersion: input.version, line: "prod" },
+        data: { updatedAt: Date.now(), rev: { increment: 1 }, bomVersion: { increment: 1 } },
+      }),
+      prisma.bomItem.deleteMany({ where: { productId } }),
+      prisma.bomItem.createMany({ data: lines }),
+    ]);
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") throw conflict(changed);
+    throw error;
+  }
 
-  return getBom(productId, false);
+  return getBom(productId, hideMoney);
 }

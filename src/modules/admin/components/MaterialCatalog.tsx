@@ -1,287 +1,130 @@
 "use client";
 
-import { useState } from "react";
-import {
-  useCatalogMaterialsQuery,
-  useCatalogProductsQuery,
-} from "@modules/inventory/hooks/useCatalog";
-import {
-  formatToman,
-  formatTomanInput,
-  parseFaNumber,
-  parseTomanInputToRial,
-  toFaDigits,
-} from "@core/formatting";
-import { Button, DataTable, Dialog, Input, MoneyInput } from "@components/ui";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { toEnDigits, toFaDigits } from "@core/formatting";
 import { Icon } from "@components/ui/Icon";
-import { EmptyState } from "@components/shared";
-import { ErrorState, LoadingState } from "@components/feedback";
-import { useToast } from "@components/feedback";
-import { ApiError } from "@core/errors";
-import type { MaterialAdminRow } from "../services/catalog.service";
-import {
-  useAdminMaterialsQuery,
-  useCreateMaterialMutation,
-  useUpdateMaterialMutation,
-} from "../hooks/useAdmin";
+import { useCatalogMaterialsQuery } from "@modules/inventory/hooks/useCatalog";
+import { useAdminMaterialsQuery, useCreateMaterialMutation, useUpdateMaterialMutation } from "../hooks/useAdmin";
 import { MATERIAL_UNITS } from "../constants/units";
+import type { MaterialAdminRow } from "../services/catalog.service";
+import { CatalogTable, catalogMoney, normalizeCatalogSearch } from "./ProductCatalog";
 
-type Props = {
-  /** مجوز ویرایش (catalog.materials.edit). */
-  canEdit: boolean;
-};
+const headers = ["ماده اولیه", "کد", "واحد", "موجودی انبار", "حداقل موجودی", "قیمت خرید واحد (تومان)", "وضعیت موجودی"];
+const searchLabel = "جست‌وجوی نام یا کد ماده اولیه";
+const quantity = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
+const thresholdInput = new Intl.NumberFormat("fa-IR", { maximumSignificantDigits: 21 });
 
-type FormState = {
-  code: string;
-  name: string;
-  unit: string;
-  price: string;
-  min: string;
-};
-
-function emptyForm(): FormState {
-  return { code: "", name: "", unit: MATERIAL_UNITS[0], price: "", min: "۰" };
+function stockStatus(stock: number, minimum: number) {
+  if (stock < 0) return <span className="pill amber">کسری موجودی</span>;
+  if (stock === 0) return <span className="pill amber">ناموجود</span>;
+  if (stock < minimum) return <span className="pill amber">کمتر از حداقل</span>;
+  return <span className="pill">موجود</span>;
 }
 
-function toForm(m: MaterialAdminRow): FormState {
-  return {
-    code: m.code,
-    name: m.name,
-    unit: m.unit,
-    price: formatTomanInput(m.price ?? 0),
-    min: String(m.min),
-  };
-}
+function MaterialEditor({ material, onClose }: { material: MaterialAdminRow | null; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState("");
+  const create = useCreateMaterialMutation();
+  const update = useUpdateMaterialMutation();
+  const saving = create.isPending || update.isPending;
+  const close = () => dialog.current?.close();
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const unit = material?.unit || "کیلو";
 
-/**
- * کاتالوگ مواد اولیه — فهرست + ایجاد/ویرایش (PHASE_07 §۱۰).
- *
- * فیلدهای دیالوگ مطابق admin.js:58-65: کد و نام اجباری، قیمت می‌تواند
- * صفر باشد. قیمت/موجودی برای نقش‌های فاقد money.view فیلتر شده‌اند.
- */
-export function MaterialCatalog({ canEdit }: Props) {
-  const stock = useCatalogMaterialsQuery();
-  const products = useCatalogProductsQuery();
-  const query = useAdminMaterialsQuery();
-  const createMutation = useCreateMaterialMutation();
-  const updateMutation = useUpdateMaterialMutation();
-  const toast = useToast();
-
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<MaterialAdminRow | null>(null);
-  const [form, setForm] = useState<FormState>(emptyForm);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [search, setSearch] = useState("");
-  const [availability, setAvailability] = useState("");
-
-  const openCreate = (): void => {
-    setEditing(null);
-    setForm(emptyForm());
-    setErrors({});
-    setOpen(true);
-  };
-
-  const openEdit = (m: MaterialAdminRow): void => {
-    setEditing(m);
-    setForm(toForm(m));
-    setErrors({});
-    setOpen(true);
-  };
-
-  const submit = (e: React.FormEvent): void => {
-    e.preventDefault();
-    const payload = {
-      code: form.code.trim(),
-      name: form.name.trim(),
-      unit: form.unit as (typeof MATERIAL_UNITS)[number],
-      price: parseTomanInputToRial(form.price),
-      min: parseFaNumber(form.min),
-    };
-
-    if (!payload.code) setErrors((s) => ({ ...s, code: "کد ماده را وارد کنید." }));
-    if (!payload.name) setErrors((s) => ({ ...s, name: "نام ماده را وارد کنید." }));
-    if (!payload.code || !payload.name) return;
-
-    const onOk = (): void => {
-      toast.push(editing ? "ماده ذخیره شد." : "ماده اولیه ساخته شد.", "success");
-      setOpen(false);
-    };
-    const onErr = (err: unknown): void => {
-      const message = err instanceof ApiError ? err.message : "خطای غیرمنتظره.";
-      if (message.includes("کد")) setErrors((st) => ({ ...st, code: message }));
-      else toast.push(message, "danger");
-    };
-    if (editing) {
-      updateMutation.mutate({ id: editing.id, data: payload }, { onSuccess: onOk, onError: onErr });
-    } else {
-      createMutation.mutate(payload, { onSuccess: onOk, onError: onErr });
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const values = new FormData(event.currentTarget);
+    const value = (id: string) => String(values.get(id) ?? "").trim();
+    const code = toEnDigits(value("m-c")).toUpperCase();
+    const name = value("m-n");
+    if (!code || !name) return setError("کد و نام را وارد کنید");
+    const priceInput = toEnDigits(value("m-p"));
+    const minInput = toEnDigits(value("m-min"));
+    if (![priceInput, minInput].every((number) => /^\d+(?:\.\d+)?$/.test(number))) {
+      return setError("قیمت و حداقل موجودی معتبر وارد کنید");
     }
-  };
-
-  const dialog = (
-    <Dialog
-      open={open}
-      title={editing ? "ویرایش ماده اولیه" : "ماده اولیه جدید"}
-      onClose={() => setOpen(false)}
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => setOpen(false)}>
-            انصراف
-          </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form="material-form"
-            isLoading={createMutation.isPending || updateMutation.isPending}
-          >
-            ذخیره
-          </Button>
-        </>
-      }
-    >
-      <form id="material-form" className="grid2" onSubmit={submit} noValidate>
-        <Input
-          label="کد"
-          name="mcode"
-          value={form.code}
-          onChange={(e) => setForm((s) => ({ ...s, code: e.target.value }))}
-          error={errors["code"]}
-          placeholder="RM-117"
-          className="ltr"
-          required
-        />
-        <Input
-          label="نام"
-          name="mname"
-          value={form.name}
-          onChange={(e) => setForm((s) => ({ ...s, name: e.target.value }))}
-          error={errors["name"]}
-          required
-        />
-        <div className="field">
-          <label className="field-label" htmlFor="m-unit">
-            واحد
-          </label>
-          <select
-            id="m-unit"
-            className="select"
-            value={form.unit}
-            onChange={(e) => setForm((s) => ({ ...s, unit: e.target.value }))}
-          >
-            {MATERIAL_UNITS.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
-        </div>
-        <MoneyInput
-          label="قیمت خرید هر واحد (تومان)"
-          name="mprice"
-          value={form.price}
-          onChange={(price) => setForm((s) => ({ ...s, price }))}
-          hint="با هر خرید مواد، این قیمت خودکار به آخرین قیمت خرید به‌روزرسانی می‌شود"
-        />
-        <Input
-          label="حداقل موجودی (هشدار)"
-          name="mmin"
-          inputMode="numeric"
-          value={form.min}
-          onChange={(e) => setForm((s) => ({ ...s, min: e.target.value }))}
-        />
-      </form>
-    </Dialog>
-  );
-
-  if (query.isLoading) return <LoadingState label="در حال بارگذاری مواد…" />;
-  if (query.isError) return <ErrorState message={query.error?.message ?? "خطا در بارگذاری."} />;
-
-  const items = query.data?.items ?? [];
-  if (items.length === 0) {
-    return (
-      <>
-        <EmptyState
-          title="ماده اولیه‌ای ثبت نشده"
-          description={canEdit ? "اولین ماده اولیه را ایجاد کنید." : "هنوز ماده‌ای وجود ندارد."}
-          action={
-            canEdit ? (
-              <Button variant="primary" onClick={openCreate}>
-                ماده جدید
-              </Button>
-            ) : undefined
-          }
-        />
-        {canEdit ? dialog : null}
-      </>
-    );
+    const data = {
+      code, name, unit: value("m-u"), price: Math.round(Number(priceInput) * 10),
+      min: Number(minInput), rev: material?.rev,
+    };
+    setError("");
+    try {
+      if (material) await update.mutateAsync({ id: material.id, data });
+      else await create.mutateAsync(data);
+      close();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "ذخیره انجام نشد. فرم را دوباره باز کنید.");
+    }
   }
 
-  return (
-    <div>
-      <div className="admin-toolbar">
-        <input className="input" type="search" aria-label="جست‌وجوی نام یا کد ماده اولیه" placeholder="جست‌وجوی نام یا کد ماده اولیه"
-          value={search} onChange={(event) => setSearch(event.target.value)} />
-        <select className="select" aria-label="موجودی" value={availability} onChange={(event) => setAvailability(event.target.value)}>
-          <option value="">همه</option><option value="in">موجود</option><option value="out">ناموجود</option>
-        </select>
-        <Button variant="ghost" onClick={() => { setSearch(""); setAvailability(""); }}>پاک کردن فیلترها</Button>
-        {canEdit ? (
-          <Button
-            variant="primary"
-            leadingIcon={<Icon name="plus" size="icon-sm" />}
-            onClick={openCreate}
-          >
-            ثبت ماده اولیه
-          </Button>
-        ) : null}
+  return <dialog className="admin-edit-dialog" data-catalog-editor="" ref={dialog} aria-labelledby="admin-edit-title" onClose={onClose}>
+    <header className="dialog-head">
+      <h2 id="admin-edit-title"><Icon name="flask" /> {material ? "ویرایش ماده اولیه" : "ماده اولیه جدید"}</h2>
+      <button type="button" className="btn subtle" data-close="" aria-label="بستن" onClick={close}>×</button>
+    </header>
+    <form className="dialog-body" onSubmit={save}>
+      <div className="admin-fields"><div className="grid2">
+        <label className="field"><span>کد *</span><input className="input ltr" id="m-c" name="m-c" defaultValue={material?.code ?? ""} placeholder="RM-117" /></label>
+        <label className="field"><span>نام *</span><input className="input" id="m-n" name="m-n" defaultValue={material?.name ?? ""} /></label>
+        <label className="field"><span>واحد</span><select id="m-u" name="m-u" defaultValue={unit}>
+          {[...new Set([...MATERIAL_UNITS, unit])].map((option) => <option key={option} value={option}>{option}</option>)}
+        </select></label>
+        <label className="field"><span>قیمت خرید هر واحد</span><input className="input num-in" id="m-p" name="m-p" data-nf="" inputMode="numeric" defaultValue={catalogMoney(material?.price ?? 0)} /></label>
+        <label className="field"><span>حداقل موجودی (هشدار)</span><input className="input num-in" id="m-min" name="m-min" data-nf="" inputMode="decimal" defaultValue={thresholdInput.format(material?.min ?? 0)} /></label>
+      </div></div>
+      <p className="error" data-editor-error="" role="alert">{error}</p>
+      <div className="admin-edit-actions">
+        <button className="btn primary" type="submit" disabled={saving}>ذخیره</button>
+        <button className="btn subtle" type="button" data-close="" onClick={close}>انصراف</button>
       </div>
-      <DataTable<MaterialAdminRow>
-        caption="فهرست مواد اولیه"
-        rows={items.filter((row) => [row.code, row.name].some((value) => value.toLowerCase().includes(search.trim().toLowerCase())) &&
-          (!availability || ((stock.data?.items.find((item) => item.id === row.id)?.onHand ?? 0) > 0) === (availability === "in")))}
-        rowKey={(m) => m.id}
-        columns={[
-          { key: "code", header: "کد", render: (m) => <b className="ltr">{m.code}</b> },
-          { key: "name", header: "ماده", render: (m) => <b>{m.name}</b> },
-          { key: "unit", header: "واحد", render: (m) => m.unit },
-          {
-            key: "price",
-            header: "آخرین قیمت خرید",
-            render: (m) => (m.price !== undefined ? formatToman(m.price) : "—"),
-          },
-          { key: "min", header: "حداقل موجودی", render: (m) => m.min },
-          {
-            key: "stock",
-            header: "موجودی",
-            render: (m) => toFaDigits(stock.data?.items.find((s) => s.id === m.id)?.onHand ?? 0),
-          },
-          {
-            key: "bomCount",
-            header: "در فرمول چند محصول",
-            render: (m) =>
-              toFaDigits(
-                products.data?.items.filter((p) => p.bom.some((b) => b.materialId === m.id))
-                  .length ?? 0,
-              ),
-          },
-          {
-            key: "actions",
-            header: "",
-            render: (m) =>
-              canEdit ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={<Icon name="edit" size="icon-sm" />}
-                  onClick={() => openEdit(m)}
-                >
-                  ویرایش
-                </Button>
-              ) : null,
-          },
-        ]}
-      />
-      {canEdit ? dialog : null}
-    </div>
-  );
+    </form>
+  </dialog>;
+}
+
+export function MaterialCatalog({ canEdit, title }: { canEdit: boolean; title?: string }) {
+  const query = useAdminMaterialsQuery();
+  const stock = useCatalogMaterialsQuery();
+  const [editor, setEditor] = useState<{ item: MaterialAdminRow | null } | null>(null);
+  const [search, setSearch] = useState("");
+  const [availability, setAvailability] = useState("");
+  const balances = new Map((stock.data?.items ?? []).map(({ id, onHand }) => [id, onHand]));
+  const needle = normalizeCatalogSearch(search);
+  const visible = [...(query.data?.items ?? [])]
+    .sort((first, second) => (first.createdAt ?? 0) - (second.createdAt ?? 0) || first.code.localeCompare(second.code))
+    .filter(({ name, code }) => !needle || [name, code].some((text) => normalizeCatalogSearch(text).includes(needle)))
+    .map((item) => ({ item, stock: balances.get(item.id) ?? 0 }))
+    .filter(({ stock }) => !availability || (availability === "available" ? stock > 0 : stock <= 0));
+  return <div className="demo-products" data-section="products">
+    {title && <div className="page-head"><div className="title-group"><h1>{title}</h1></div></div>}
+    <section className="product-catalog">
+      <div className="product-tabs" role="group" aria-label="خط محصول" />
+      <div className="product-filters">
+        <input type="search" id="product-query" aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={(event) => setSearch(event.target.value)} />
+        <label hidden>دسته‌بندی<select id="product-category" /></label>
+        <label>موجودی<select id="product-stock" value={availability} onChange={(event) => setAvailability(event.target.value)}>
+          <option value="">همه</option><option value="available">موجود</option><option value="empty">ناموجود</option>
+        </select></label>
+        {canEdit && <button type="button" className="btn primary" data-admin-new="" onClick={() => setEditor({ item: null })}>{"\uFF0B ثبت ماده اولیه"}</button>}
+        <button type="button" className="btn subtle reset-toolbar" data-reset-toolbar="" onClick={() => { setSearch(""); setAvailability(""); }}>پاک کردن فیلترها</button>
+      </div>
+      <div id="product-results" aria-live="polite">
+        {query.isPending || stock.isPending ? <p className="product-empty">در حال بارگذاری مواد…</p>
+          : query.isError || stock.isError ? <div className="product-empty error">دریافت محصولات انجام نشد. <button className="btn subtle" data-retry="" type="button" onClick={() => { void query.refetch(); void stock.refetch(); }}>تلاش دوباره</button></div>
+            : visible.length ? <CatalogTable headers={canEdit ? [...headers, "اقدام"] : headers} rows={visible.map(({ item, stock }) => ({
+              key: item.id,
+              cells: [
+                item.name, <bdi key="code">{toFaDigits(item.code || "—")}</bdi>, item.unit || "—",
+                <strong key="stock">{quantity.format(stock)}</strong>, quantity.format(item.min),
+                <strong key="price">{item.price === undefined ? "قیمت ثبت نشده" : catalogMoney(item.price)}</strong>,
+                stockStatus(stock, item.min),
+                ...(canEdit ? [<button key="edit" className="btn subtle" data-admin-edit={item.id} onClick={() => setEditor({ item })}>ویرایش</button>] : []),
+              ],
+            }))} />
+              : <p className="product-empty">ماده‌ای با این جست‌وجو یا فیلتر پیدا نشد.</p>}
+      </div>
+    </section>
+    {canEdit && editor && createPortal(<MaterialEditor material={editor.item} onClose={() => setEditor(null)} />, document.body)}
+  </div>;
 }

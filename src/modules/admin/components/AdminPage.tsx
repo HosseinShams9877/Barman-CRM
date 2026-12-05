@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { LoadingState } from "@components/feedback";
 import { PageHeader } from "@components/shared/PageHeader";
-import type { IconName } from "@components/ui/Icon";
+import { Icon, type IconName } from "@components/ui/Icon";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { AccountList } from "@modules/customers/components/AccountList";
 import { ADMIN_TABS, type AdminTabKey } from "../constants/tabs";
@@ -11,7 +11,7 @@ import { ProductCatalog } from "./ProductCatalog";
 import { MaterialCatalog } from "./MaterialCatalog";
 import { BomEditor } from "./BomEditor";
 import { SuppliersPanel } from "./SuppliersPanel";
-import { UserManager } from "./UserManager";
+import { AccessPanel } from "./AccessPanel";
 import { ListsEditor } from "./ListsEditor";
 import { SettingsPanel } from "./SettingsPanel";
 import { LeadColsPanel } from "./LeadColsPanel";
@@ -35,11 +35,12 @@ const TAB_ICONS: Readonly<Record<AdminTabKey, IconName>> = {
  * تب‌های قابل دیدن بر اساس مجوز نشست فیلتر می‌شوند (SEE در
  * admin.js:11) — سرور همچنان منبع حقیقت هر مسیر API است (R-02).
  */
-export function AdminPage({ initialTab = "products", title }: { initialTab?: AdminTabKey; title?: string }) {
+export function AdminPage({ initialTab = "products", title, initialProductId }: { initialTab?: AdminTabKey; title?: string; initialProductId?: string }) {
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
   const visibleTabs = ADMIN_TABS.filter((t) => permissions.has(t.read));
-  const current = visibleTabs.find((t) => t.key === initialTab) ?? visibleTabs[0];
+  const requested = visibleTabs.find((t) => t.key === initialTab);
+  const current = requested ?? (initialTab === "lists" ? undefined : visibleTabs[0]);
 
   if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
 
@@ -48,10 +49,39 @@ export function AdminPage({ initialTab = "products", title }: { initialTab?: Adm
   }
 
   const canEdit = permissions.has(current.write);
+  if (current.key === "lists") {
+    return (
+      <div className="admin-lists-page col" id="page">
+        <header className="ac-head">
+          <div className="ac-head-t">
+            <span className="ac-head-i"><Icon name="list" /></span>
+            <div><h2>{current.label}</h2></div>
+          </div>
+        </header>
+        <section className="card ld-card">
+          {me.data?.roles[0] !== "admin" ? (
+            <div className="seg-tabs ld-tabs" role="tablist" aria-label="بخش‌های مدیریت">
+              {visibleTabs.filter(({ key }) => key !== "accounttypes" && key !== "leadcols").map((tab) => (
+                <Link key={tab.key} href={`/admin/${tab.key}`} role="tab" aria-selected={tab.key === "lists"}>
+                  {tab.key === "users" ? "کاربران و دسترسی" : tab.label}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+          <ListsEditor canEdit={canEdit} />
+        </section>
+      </div>
+    );
+  }
+  const products = current.key === "products";
+  const materials = current.key === "materials";
+  const bom = current.key === "bom";
+  const suppliers = current.key === "suppliers";
+  const users = current.key === "users";
 
   return (
     <div className="flex flex-col gap-6">
-      {current.key !== "customers" ? <PageHeader title={title ?? current.label} icon={TAB_ICONS[current.key]} /> : null}
+      {current.key !== "customers" && !products && !materials && !bom && !suppliers && !users ? <PageHeader title={title ?? current.label} icon={TAB_ICONS[current.key]} /> : null}
 
       {me.data?.roles.includes("management") && !title ? <div className="seg-tabs" role="tablist" aria-label="بخش‌های مدیریت">
         {visibleTabs.map((t) => (
@@ -66,18 +96,17 @@ export function AdminPage({ initialTab = "products", title }: { initialTab?: Adm
         ))}
       </div> : null}
 
-      <section className={current.key === "customers" ? "stack gap-4" : ["products", "materials", "suppliers", "users"].includes(current.key) ? "card admin-table-panel" : "card"} role="tabpanel" aria-label={current.label}>
-        {current.key === "products" ? <ProductCatalog canEdit={canEdit} /> : null}
-        {current.key === "materials" ? <MaterialCatalog canEdit={canEdit} /> : null}
-        {current.key === "bom" ? <BomEditor canEdit={canEdit} /> : null}
-        {current.key === "suppliers" ? <SuppliersPanel canEdit={canEdit} /> : null}
+      {products ? <ProductCatalog canEdit={canEdit} title={title ?? current.label} /> :
+      materials ? <MaterialCatalog canEdit={canEdit} title={title ?? current.label} /> :
+      bom ? <BomEditor canEdit={canEdit} title={title ?? current.label} includeInactive={me.data?.roles[0] !== "production"} initialProductId={initialProductId} /> :
+      suppliers ? <SuppliersPanel canEdit={canEdit} title={title ?? current.label} /> :
+      users ? <AccessPanel canEdit={canEdit} title={title ?? current.label} /> :
+      <section className={current.key === "customers" ? "stack gap-4" : "card"} role="tabpanel" aria-label={current.label}>
         {current.key === "customers" ? <AccountList /> : null}
-        {current.key === "users" ? <UserManager canEdit={canEdit} /> : null}
-        {current.key === "lists" ? <ListsEditor canEdit={canEdit} /> : null}
         {current.key === "leadcols" ? <LeadColsPanel canEdit={canEdit} /> : null}
         {current.key === "accounttypes" ? <AccountTypesPanel canEdit={canEdit} /> : null}
         {current.key === "settings" ? <SettingsPanel canEdit={canEdit} /> : null}
-      </section>
+      </section>}
     </div>
   );
 }

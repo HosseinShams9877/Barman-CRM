@@ -8,24 +8,13 @@
  * مدیریت فهرست‌ها (admin.lists)؛ PUT فقط admin.lists (admin/management).
  */
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requireAnyPermission } from "@core/permissions";
 import { parseOrFail, faErrorMap } from "@core/validation";
-import { getLeadCols, saveLeadCols, type LeadColumnDef } from "@modules/admin/services/leadcols.service";
-
-const columnSchema = z.object({
-  stage: z.string().min(1),
-  key: z.string().min(1).max(32),
-  label: z.string().trim().min(1).max(48),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-});
-
-const leadColsSaveSchema = z.object({
-  columns: z.array(columnSchema).max(32),
-});
+import { getLeadSettings, saveLeadCols } from "@modules/admin/services/leadcols.service";
+import { defaultLeadRules, leadSettingsSchema } from "@modules/admin/schemas/lead-settings.schema";
 
 /** GET /api/admin/leadcols — ستون‌های بورد (پیش‌فرض‌های Demo در نبود داده). */
 export async function GET(): Promise<Response> {
@@ -34,8 +23,8 @@ export async function GET(): Promise<Response> {
     const session = await requireSession(store.get(SESSION_COOKIE)?.value);
     requireAnyPermission(session, ["leads.view", "admin.lists"]);
 
-    const columns = await getLeadCols();
-    return NextResponse.json({ columns }, { status: 200 });
+    const { columns, rules } = await getLeadSettings();
+    return NextResponse.json({ columns, rules }, { status: 200 });
   } catch (error) {
     return errorToResponse(error);
   }
@@ -49,10 +38,10 @@ export async function PUT(req: Request): Promise<Response> {
     requireAnyPermission(session, ["admin.lists"]);
 
     const raw = await req.json().catch(() => null);
-    const input = parseOrFail(leadColsSaveSchema, raw, faErrorMap);
+    const input = parseOrFail(leadSettingsSchema, raw, faErrorMap);
 
-    const columns = await saveLeadCols(input as { columns: LeadColumnDef[] });
-    return NextResponse.json({ columns }, { status: 200 });
+    const columns = await saveLeadCols(input);
+    return NextResponse.json({ columns, rules: input.rules ?? defaultLeadRules }, { status: 200 });
   } catch (error) {
     return errorToResponse(error);
   }

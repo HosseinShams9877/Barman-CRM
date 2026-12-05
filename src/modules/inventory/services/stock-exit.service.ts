@@ -177,7 +177,7 @@ export async function changeStockExit(id: string, command: ChangeStockExit, acto
         data.approvedAt = at;
         data.feedback = "";
         data.lines = { update: current.lines.map((line, index) => ({
-          where: { id: line.id }, data: { price: command.prices[index] == null ? null : BigInt(command.prices[index]!) },
+          where: { id: line.id }, data: { price: typeof command.prices[index] === "number" ? BigInt(command.prices[index]) : null },
         })) };
         action = "تأیید درخواست";
         break;

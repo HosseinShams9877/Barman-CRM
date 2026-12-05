@@ -41,6 +41,22 @@
   --palette-panel-accent: #24594f;
   --palette-panel-accent-hover: #18483e;
   --palette-panel-accent-soft: #e8f1eb;
+  --palette-production-row: #e4ebe5;
+  --palette-production-row-mobile: #d7e2db;
+  --palette-buy-table-line: #d0d8d3;
+  --palette-buy-table-heading: #dceae2;
+  --palette-access-line: #dce8e2;
+  --palette-access-panel-line: #d5e1d9;
+  --palette-access-tab: #24564b;
+  --palette-access-tabs: #eaf1ec;
+  --palette-access-tab-hover: #dceae1;
+  --palette-access-scope-line: #d2e0d9;
+  --palette-access-scope-bg: #e8f2ed;
+  --palette-access-scope-selected: #639483;
+  --palette-access-menu-shadow: #173a302a;
+  --palette-access-feature-line: #e1ebe6;
+  --palette-access-feature-heading: #edf4ef;
+  --palette-access-error: #9e342b;
   --palette-panel-control: #bfcac4;
   --palette-panel-button: #8aa79c;
   --palette-panel-focus: #609184;
@@ -51,6 +67,23 @@
   --palette-panel-sidebar-hover: #ffffff16;
   --palette-panel-sidebar-rule: #ffffff32;
   --palette-card: #ffffff;
+  --palette-catalog-pill-text: #214d42;
+  --palette-catalog-empty-stock-bg: #fff2d5;
+  --palette-catalog-empty-stock-text: #815205;
+  --palette-catalog-error: #a02b27;
+  --palette-catalog-dialog-shadow: #182e2930;
+  --palette-catalog-dialog-backdrop: #172e2855;
+  --palette-admin-legacy-bg: #e8edf5;
+  --palette-admin-legacy-border: #d8e0ec;
+  --palette-admin-legacy-card-border: #d3dceb;
+  --palette-admin-legacy-control-border: #d9e1ee;
+  --palette-admin-legacy-tabs: #f8fafd;
+  --palette-admin-legacy-button-top: #1a6ce6;
+  --palette-admin-legacy-button-bottom: #1258c9;
+  --palette-admin-legacy-button-hover-top: #1663d6;
+  --palette-admin-legacy-button-shadow: rgba(22, 98, 216, .28);
+  --palette-admin-legacy-control-focus: rgba(22, 98, 216, .15);
+  --shadow-admin-legacy-card: 0 1px 2px rgba(15, 35, 80, .07), 0 6px 18px rgba(15, 35, 80, .07);
 
   /* =========================================================
    * پوسته سایدبار/توپ‌بار — مقادیر خام Demo (app/br.css بخش .side)

@@ -169,7 +169,7 @@ describe("mapMeta — مرحله ۲", () => {
     const { products, materials, suppliers, bom } = mapMeta({
       cat: {
         products: [
-          { id: "p1", code: "BR-101", name: "پنل", line: "prod", cat: "پنل", unit: "مترمربع", price: 1000000, days: 2, bom: [{ m: "m1", q: 8.1 }] },
+          { id: "p1", code: "BR-101", name: "پنل", line: "prod", cat: "پنل", unit: "مترمربع", price: 1000000, days: 2, bomVersion: 3, bom: [{ m: "m1", q: 8.1, inputQty: 8100, inputUnit: "گرم" }] },
           { id: "a1", code: "AG-201", name: "PVC", line: "agency", cat: "PVC", unit: "مترمربع", price: 690000, sup: "s5" },
         ],
         materials: [{ id: "m1", code: "RM-101", name: "گچ", unit: "کیلو", price: 9000, min: 2500 }],
@@ -180,10 +180,10 @@ describe("mapMeta — مرحله ۲", () => {
     });
     expect(products).toHaveLength(2);
     expect(products[1]).toMatchObject({ supplierId: "s5" });
-    expect(products[0]).toMatchObject({ supplierId: null, days: 2 });
+    expect(products[0]).toMatchObject({ supplierId: null, days: 2, bomVersion: 3 });
     expect(materials[0]).toMatchObject({ min: 2500 });
     expect(suppliers[0]).toMatchObject({ kind: "agency" });
-    expect(bom).toEqual([{ productId: "p1", materialId: "m1", qty: 8.1 }]);
+    expect(bom).toEqual([{ productId: "p1", materialId: "m1", qty: 8.1, inputQty: 8100, inputUnit: "گرم", position: 0 }]);
   });
 
   it("BOM با ماده ناموجود → گزارش فیلد رهاشده", () => {

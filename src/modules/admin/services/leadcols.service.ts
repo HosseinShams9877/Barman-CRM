@@ -10,6 +10,8 @@
  * مقادیر پیش‌فرض — app/lead-core.js COLS0.
  */
 import { prisma } from "@core/database/client";
+import type { Prisma } from "@prisma/client";
+import { defaultLeadRules, leadRulesSchema, type LeadRule, type LeadSettings } from "../schemas/lead-settings.schema";
 import type { LeadStageKey } from "@modules/leads/constants/STAGE";
 import {
   LEADCOLS_DEFAULT_COLOR,
@@ -59,27 +61,31 @@ function normalize(raw: unknown): LeadColumnDef[] {
  * خواندن ستون‌های بورد — در صورت نبود ردیف، پیش‌فرض‌های Demo.
  * نیازی به نوشتن ندارد (GET خالص).
  */
-export async function getLeadCols(): Promise<LeadColumnDef[]> {
-  const row = await prisma.list.findUnique({ where: { key: LEADCOLS_LIST_KEY } });
-  const stored = normalize(row?.items);
-  return stored.length > 0 ? stored : [...LEADCOLS_DEFAULTS] as LeadColumnDef[];
+export async function getLeadSettings(db: Pick<Prisma.TransactionClient, "list"> = prisma) {
+  const row = await db.list?.findUnique({ where: { key: LEADCOLS_LIST_KEY } });
+  const raw = row?.items;
+  const stored = normalize(isRecord(raw) ? raw.columns : raw);
+  const rules = leadRulesSchema.safeParse(isRecord(raw) ? raw.rules : undefined);
+  return { columns: stored.length > 0 ? stored : [...LEADCOLS_DEFAULTS], rules: rules.success ? rules.data : defaultLeadRules, configured: rules.success };
 }
 
-/** ذخیره ستون‌های بورد — upsert ردیف List. */
-export async function saveLeadCols(input: { columns: LeadColumnDef[] }): Promise<LeadColumnDef[]> {
-  const columns = input.columns.filter(
-    (c) => c.stage && c.key && c.label.length > 0 && c.label.length <= 48,
-  );
+export async function getLeadCols(): Promise<LeadColumnDef[]> {
+  return (await getLeadSettings()).columns;
+}
+
+/** ذخیره هم‌زمان ستون‌ها و مقصدهای پیگیری در همان ردیف List. */
+export async function saveLeadCols({ columns, rules }: { columns: LeadSettings["columns"]; rules?: LeadRule[] }): Promise<LeadSettings["columns"]> {
+  const items = rules ? { columns, rules } : columns;
   await prisma.list.upsert({
     where: { key: LEADCOLS_LIST_KEY },
     create: {
       key: LEADCOLS_LIST_KEY,
-      items: columns as unknown as object,
+      items,
       updatedAt: Date.now(),
       rev: 0,
     },
     update: {
-      items: columns as unknown as object,
+      items,
       updatedAt: Date.now(),
       rev: { increment: 1 },
     },

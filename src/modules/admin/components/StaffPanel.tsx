@@ -64,9 +64,9 @@ function StaffEditor({ editor, data, onClose }: { editor: Editor; data: StaffDir
   const [positionId, setPosition] = useState(editor.kind === "employee" ? editor.item?.positionId ?? "" : "");
   const [mode, setMode] = useState<PayMode | "">(item?.mode ?? (kind === "position" ? "fixed" : ""));
   const [rates, setRates] = useState({
-    hourly: item?.hourly == null ? "" : formatTomanInput(item.hourly),
-    daily: item?.daily == null ? "" : formatTomanInput(item.daily),
-    fixed: item?.fixed == null ? "" : formatTomanInput(item.fixed),
+    hourly: typeof item?.hourly === "number" ? formatTomanInput(item.hourly) : "",
+    daily: typeof item?.daily === "number" ? formatTomanInput(item.daily) : "",
+    fixed: typeof item?.fixed === "number" ? formatTomanInput(item.fixed) : "",
   });
   const save = useSaveStaff();
   const position = data.positions.find((entry) => entry.id === positionId);
@@ -96,7 +96,7 @@ function StaffEditor({ editor, data, onClose }: { editor: Editor; data: StaffDir
           </select>
         </label>
         {rateKeys.map((key) => <MoneyInput key={key} label={rateLabels[key] + " (تومان)"} value={rates[key]}
-          placeholder={position?.[key] != null ? formatTomanInput(position[key]) : kind === "employee" ? "طبق سمت" : undefined}
+          placeholder={typeof position?.[key] === "number" ? formatTomanInput(position[key]) : kind === "employee" ? "طبق سمت" : undefined}
           onChange={(value) => setRates((prior) => ({ ...prior, [key]: value }))} />)}
         {kind === "employee" ? <p className="field-hint">برای استفاده از نرخ سمت، نرخ شخصی را خالی بگذارید.</p> : null}
         {save.isError ? <p className="field-error" role="alert">{save.error instanceof Error ? save.error.message : "ذخیره انجام نشد."}</p> : null}

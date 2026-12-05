@@ -10,6 +10,7 @@
 import type { Session } from "../auth/session";
 import { forbidden, unauthorized } from "../errors";
 import { PERMISSIONS, ROLES, rolesHavePermission, type Permission, type Role } from "./matrix";
+import type { Feature } from "./features";
 
 export type { Permission, Role } from "./matrix";
 export { PERMISSIONS, ROLES } from "./matrix";
@@ -17,7 +18,7 @@ export { PERMISSIONS, ROLES } from "./matrix";
 /** آیا session این مجوز را دارد؟ (نسخه خواندنی — برای UX در کلاینت) */
 export function hasPermission(session: Session | null, permission: Permission): boolean {
   if (!session) return false;
-  return rolesHavePermission(session.roles, permission);
+  return session.effectivePermissions?.includes(permission) ?? rolesHavePermission(session.roles, permission);
 }
 
 /**
@@ -26,15 +27,19 @@ export function hasPermission(session: Session | null, permission: Permission): 
  */
 export function requirePermission(session: Session | null, permission: Permission): void {
   if (!session) throw unauthorized();
-  if (!rolesHavePermission(session.roles, permission)) {
+  if (!hasPermission(session, permission)) {
     throw forbidden();
   }
+}
+
+export function requireFeature(session: Session, feature: Feature): void {
+  if (session.panelFeatures && !session.panelFeatures.includes(feature)) throw forbidden();
 }
 
 /** اجرای داشتن حداقل یکی از مجوزها. */
 export function requireAnyPermission(session: Session | null, permissions: Permission[]): void {
   if (!session) throw unauthorized();
-  if (!permissions.some((p) => rolesHavePermission(session.roles, p))) {
+  if (!permissions.some((p) => hasPermission(session, p))) {
     throw forbidden();
   }
 }
@@ -47,13 +52,13 @@ export function requireAnyPermission(session: Session | null, permissions: Permi
  */
 export function shouldHideMoney(session: Session | null): boolean {
   if (!session) return true;
-  return !rolesHavePermission(session.roles, "money.view");
+  return !hasPermission(session, "money.view");
 }
 
 /** فهرست مجوزهای یک session — برای نمایش در UI مدیریت کاربران. */
 export function listPermissions(session: Session | null): Permission[] {
   if (!session) return [];
-  return PERMISSIONS.filter((p) => rolesHavePermission(session.roles, p));
+  return PERMISSIONS.filter((p) => hasPermission(session, p));
 }
 
 /** نقش‌های مجاز یک session — برای نمایش. */

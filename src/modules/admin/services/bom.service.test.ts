@@ -39,6 +39,8 @@ const PRODUCT = {
   id: "p1",
   name: "پنل سه‌بعدی",
   unit: "مترمربع",
+  line: "prod",
+  bomVersion: 1,
   bom: [
     {
       materialId: "m1",
@@ -100,8 +102,8 @@ describe("saveBom", () => {
       data: { productId: string; materialId: string; qty: number }[];
     };
     expect(createArgs.data).toEqual([
-      { productId: "p1", materialId: "m1", qty: 3 },
-      { productId: "p1", materialId: "m2", qty: 1.5 },
+      { productId: "p1", materialId: "m1", qty: 3, position: 0 },
+      { productId: "p1", materialId: "m2", qty: 1.5, position: 1 },
     ]);
   });
 

@@ -1,345 +1,160 @@
 "use client";
 
-import { useState } from "react";
-import { Button, DataTable, Dialog, Input } from "@components/ui";
-import { Icon } from "@components/ui/Icon";
-import { EmptyState } from "@components/shared";
-import { ErrorState, LoadingState } from "@components/feedback";
-import { useToast } from "@components/feedback";
-import { ApiError } from "@core/errors";
-import { ROLES, ROLE_LABELS, type Role } from "@core/permissions";
-import { ROLE_DESCRIPTIONS } from "../constants/roleDescriptions";
+import { Fragment, useState, type FormEvent, type MouseEvent } from "react";
+import { normalizePhone, toEnDigits, toFaDigits } from "@core/formatting";
 import type { AdminUserRow } from "../services/user.service";
-import {
-  useAdminUsersQuery,
-  useCreateUserMutation,
-  useUpdateUserMutation,
-} from "../hooks/useAdmin";
+import type { AccessRole } from "../services/access.service";
+import { roleScopes } from "../constants/accessScopes";
+import { useAdminUsersQuery, useCreateUserMutation, useUpdateUserMutation } from "../hooks/useAdmin";
+import { AccessDialog, AccessTable } from "./AccessUi";
 
-/** نقش‌های قابل تخصیص در فرم — admin.js:124 (select تک‌انتخابی). */
-const ASSIGNABLE_ROLES: readonly Role[] = ROLES;
-const PAGE_SIZE = 10;
+const statuses = { active: "فعال", pending: "در انتظار فعال‌سازی", disabled: "غیرفعال" } as const;
+const userHeaders = ["نام و نام کاربری", "نقش", "محدوده دسترسی", "وضعیت", "اقدام"];
+const searchLabel = "جست‌وجوی نام یا نام کاربری";
+const size = 10;
 
-type Props = {
-  /** مجوز ویرایش (admin.users) — فقط admin/management (FULL). */
+export function accountStatus(user: AdminUserRow) {
+  return user.off ? "disabled" : user.pending ? "pending" : "active";
+}
+
+export function accountScopes(user: AdminUserRow, role?: AccessRole): readonly string[] {
+  return user.scopes?.length ? user.scopes : role ? roleScopes[role.base] : [];
+}
+
+function UserEditor({ user, roles, onClose }: { user: AdminUserRow | null; roles: AccessRole[]; onClose: () => void }) {
+  const [roleKey, setRole] = useState(user?.roles[0] ?? "sales");
+  const [selected, setSelected] = useState<Record<string, string[]>>({});
+  const [error, setError] = useState("");
+  const create = useCreateUserMutation();
+  const update = useUpdateUserMutation();
+  const role = roles.find(({ key }) => key === roleKey);
+  const allowed = role ? roleScopes[role.base] : [];
+  const active = selected[roleKey] ?? (user && user.roles[0] === roleKey ? accountScopes(user, role) : allowed.slice(0, 1));
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    const fields = new FormData(event.currentTarget);
+    const text = (key: string) => String(fields.get(key) ?? "").trim();
+    const name = text("full");
+    const username = text("username").toLowerCase();
+    const mobile = normalizePhone(text("mobile"));
+    const password = String(fields.get("password") ?? "");
+    if (!name) return setError("نام را وارد کنید.");
+    if (!/^[a-z0-9][a-z0-9._-]{1,39}$/.test(username) && username !== user?.name) return setError("نام کاربری معتبر وارد کنید.");
+    if (!(user && !mobile) && !/^09\d{9}$/.test(mobile)) return setError("شماره موبایل معتبر وارد کنید.");
+    if (!role || !active.length) return setError("نقش و دست‌کم یک محدوده را انتخاب کنید.");
+    if ((!user || password) && password.length < 6) return setError("رمز حداقل ۶ نویسه است.");
+
+    setError("");
+    const data = { name, role: roleKey, mobile, scopes: [...active] };
+    try {
+      if (user) await update.mutateAsync({ id: user.id, data: {
+        ...data, ...(/^[a-z0-9][a-z0-9._-]{1,39}$/.test(username) ? { username } : {}), ...(password ? { password } : {}),
+      } });
+      else await create.mutateAsync({ ...data, username, password, pending: true });
+      onClose();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "ذخیره انجام نشد.");
+    }
+  }
+
+  return <AccessDialog title={user ? "ویرایش کاربر" : "افزودن کاربر"} layout="user" submit={user ? "ذخیره تغییرات" : "ایجاد کاربر"} onClose={onClose} onSubmit={submit} error={error} busy={create.isPending || update.isPending}>
+    <div className="access-grid">
+      <label><span>نام و نام خانوادگی</span><input name="full" type="text" defaultValue={user?.displayName ?? user?.name} /></label>
+      <label><span>نام کاربری</span><input name="username" type="text" defaultValue={user?.name} /></label>
+      <label><span>موبایل</span><input name="mobile" type="tel" defaultValue={user?.mobile ?? ""} /></label>
+      <label><span>نقش</span><select name="role" value={roleKey} onChange={(event) => setRole(event.target.value)}>
+        {roles.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+      </select></label>
+    </div>
+    <fieldset className="access-scope">
+      <legend data-scope-title="">{role?.base === "depot" ? "دپوهای مجاز" : "محدوده دسترسی"}</legend>
+      <p className="hint" data-scope-hint="">{allowed.length > 1 ? "یک یا چند محدوده را انتخاب کنید." : "محدودهٔ پیش‌فرض این نقش"}</p>
+      <div data-scope="">{allowed.map((scope) => <label className="access-scope-option" key={scope}>
+        <input type="checkbox" name="scope" value={scope} checked={active.includes(scope)} onChange={(event) => setSelected({ ...selected, [roleKey]: event.target.checked ? [...active, scope] : active.filter((value) => value !== scope) })} /><span>{scope}</span>
+      </label>)}</div>
+    </fieldset>
+    <label className="access-password"><span>{user ? "رمز جدید (اختیاری)" : "رمز اولیه"}</span><input name="password" type="password" autoComplete="new-password" /></label>
+  </AccessDialog>;
+}
+
+function StatusDialog({ user, role, onClose }: { user: AdminUserRow; role?: AccessRole; onClose: () => void }) {
+  const update = useUpdateUserMutation();
+  const deactivate = accountStatus(user) === "active";
+  return <AccessDialog title={deactivate ? "غیرفعال‌کردن حساب" : "فعال‌کردن حساب"} submit="تأیید" error={update.error?.message} busy={update.isPending} onClose={onClose}
+    onSubmit={() => update.mutate({ id: user.id, data: { off: deactivate, pending: false } }, { onSuccess: onClose })}>
+    <p>{[user.displayName ?? user.name, role?.name, ...accountScopes(user, role)].filter(Boolean).join(" · ")}</p>
+  </AccessDialog>;
+}
+
+function positionMenu(event: MouseEvent<HTMLButtonElement>) {
+  const menu = document.getElementById(event.currentTarget.getAttribute("popovertarget") ?? "");
+  if (!menu) return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  const above = window.innerHeight - rect.bottom < 165 && rect.top > 165;
+  menu.style.setProperty("--menu-left", `${Math.max(8, Math.min(rect.right - 220, window.innerWidth - 228))}px`);
+  menu.style.top = above ? "auto" : `${rect.bottom + 6}px`;
+  menu.style.bottom = above ? `${window.innerHeight - rect.top + 6}px` : "auto";
+}
+
+export function UserManager({ canEdit, roles, onInspect, onFeatures }: {
   canEdit: boolean;
-};
-
-type FormState = {
-  name: string;
-  role: Role;
-  title: string;
-  off: boolean;
-  password: string;
-};
-
-function emptyForm(): FormState {
-  return { name: "", role: "sales", title: "", off: false, password: "" };
-}
-
-function toForm(u: AdminUserRow): FormState {
-  return { name: u.name, role: u.roles[0] ?? "sales", title: u.title, off: u.off, password: "" };
-}
-
-/**
- * مدیریت کاربران — فهرست + ایجاد/ویرایش/غیرفعال‌سازی (PHASE_07 §۱۰).
- *
- * هر کاربر دقیقاً یک نقش دارد (admin.js:124). غیرفعال‌سازی کاربر را حذف
- * نمی‌کند — نشست او در سرور باطل می‌شود (دروازه خروج ۱).
- */
-export function UserManager({ canEdit }: Props) {
+  roles: AccessRole[];
+  onInspect: (user: AdminUserRow) => void;
+  onFeatures: (user: AdminUserRow) => void;
+}) {
   const query = useAdminUsersQuery();
-  const createMutation = useCreateUserMutation();
-  const updateMutation = useUpdateUserMutation();
-  const toast = useToast();
-
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [page, setPage] = useState(1);
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<AdminUserRow | null>(null);
-  const [form, setForm] = useState<FormState>(emptyForm);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [page, setPage] = useState(0);
+  const [editor, setEditor] = useState<{ user: AdminUserRow | null } | null>(null);
+  const [statusUser, setStatusUser] = useState<AdminUserRow | null>(null);
+  const rolesByKey = new Map(roles.map((role) => [role.key, role]));
+  const needle = toEnDigits(search).trim().toLowerCase();
+  const rows = (query.data?.items ?? []).filter((user) => (!roleFilter || user.roles[0] === roleFilter) &&
+    (!statusFilter || accountStatus(user) === statusFilter) && [user.name, user.displayName ?? ""].some((value) => value.toLowerCase().includes(needle)));
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const current = Math.min(page, pages - 1);
 
-  const openCreate = (): void => {
-    setEditing(null);
-    setForm(emptyForm());
-    setErrors({});
-    setOpen(true);
-  };
-
-  const openEdit = (u: AdminUserRow): void => {
-    setEditing(u);
-    setForm(toForm(u));
-    setErrors({});
-    setOpen(true);
-  };
-
-  const submit = (e: React.FormEvent): void => {
-    e.preventDefault();
-    if (!form.name.trim()) {
-      setErrors((s) => ({ ...s, name: "نام کاربر را وارد کنید." }));
-      return;
-    }
-    if (!editing && form.password.length < 6) {
-      setErrors((s) => ({ ...s, password: "رمز حداقل ۶ نویسه است." }));
-      return;
-    }
-
-    const onOk = (): void => {
-      toast.push(editing ? "کاربر ذخیره شد." : "کاربر ساخته شد.", "success");
-      setOpen(false);
-    };
-    const onErr = (err: unknown): void => {
-      const message = err instanceof ApiError ? err.message : "خطای غیرمنتظره.";
-      if (message.includes("نام")) setErrors((st) => ({ ...st, name: message }));
-      else toast.push(message, "danger");
-    };
-    if (editing) {
-      updateMutation.mutate(
-        {
-          id: editing.id,
-          data: {
-            name: form.name.trim(),
-            role: form.role,
-            title: form.title.trim(),
-            off: form.off,
-            ...(form.password ? { password: form.password } : {}),
-          },
-        },
-        { onSuccess: onOk, onError: onErr },
-      );
-    } else {
-      createMutation.mutate(
-        {
-          name: form.name.trim(),
-          role: form.role,
-          title: form.title.trim(),
-          off: form.off,
-          password: form.password,
-        },
-        { onSuccess: onOk, onError: onErr },
-      );
-    }
-  };
-
-  const dialog = (
-    <Dialog
-      open={open}
-      title={editing ? "ویرایش کاربر" : "کاربر جدید"}
-      onClose={() => setOpen(false)}
-      size="lg"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => setOpen(false)}>
-            انصراف
-          </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form="user-form"
-            isLoading={createMutation.isPending || updateMutation.isPending}
-          >
-            ذخیره
-          </Button>
-        </>
-      }
-    >
-      <form id="user-form" className="grid2" onSubmit={submit} noValidate>
-        <Input
-          label="نام"
-          name="uname"
-          value={form.name}
-          onChange={(e) => setForm((s) => ({ ...s, name: e.target.value }))}
-          error={errors["name"]}
-          required
-        />
-        <div className="field">
-          <label className="field-label" htmlFor="u-role">
-            نقش
-          </label>
-          <select
-            id="u-role"
-            className="select"
-            value={form.role}
-            onChange={(e) => setForm((s) => ({ ...s, role: e.target.value as Role }))}
-          >
-            {ASSIGNABLE_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABELS[r]}
-              </option>
-            ))}
-          </select>
-        </div>
-        <Input
-          label="سمت"
-          name="utitle"
-          value={form.title}
-          onChange={(e) => setForm((s) => ({ ...s, title: e.target.value }))}
-        />
-        <Input
-          label={editing ? "رمز جدید (خالی یعنی بدون تغییر)" : "رمز اولیه"}
-          name="upassword"
-          type="password"
-          value={form.password}
-          onChange={(e) => setForm((s) => ({ ...s, password: e.target.value }))}
-          error={errors["password"]}
-          required={!editing}
-          hint={editing ? undefined : "رمز حداقل ۶ نویسه است"}
-        />
-        <div className="field">
-          <label className="field-label" htmlFor="u-off">
-            وضعیت
-          </label>
-          <select
-            id="u-off"
-            className="select"
-            value={form.off ? "1" : "0"}
-            onChange={(e) => setForm((s) => ({ ...s, off: e.target.value === "1" }))}
-          >
-            <option value="0">فعال</option>
-            <option value="1">غیرفعال</option>
-          </select>
-        </div>
-      </form>
-    </Dialog>
-  );
-
-  if (query.isLoading) return <LoadingState label="در حال بارگذاری کاربران…" />;
-  if (query.isError) return <ErrorState message={query.error?.message ?? "خطا در بارگذاری."} />;
-
-  const items = query.data?.items ?? [];
-  if (items.length === 0) {
-    return (
-      <>
-        <EmptyState
-          title="کاربری ثبت نشده"
-          description="اولین کاربر سیستم را ایجاد کنید."
-          action={
-            canEdit ? (
-              <Button variant="primary" onClick={openCreate}>
-                کاربر جدید
-              </Button>
-            ) : undefined
-          }
-        />
-        {canEdit ? dialog : null}
-      </>
-    );
-  }
-
-  const needle = search.trim().toLocaleLowerCase("fa");
-  const filtered = items.filter((user) =>
-    (!needle || user.name.toLocaleLowerCase("fa").includes(needle)) &&
-    (!roleFilter || user.roles.some((role) => role === roleFilter)) &&
-    (!statusFilter || user.off === (statusFilter === "off")),
-  );
-  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-
-  return (
-    <div className="admin-users-table">
-      <div className="admin-toolbar">
-        <Input
-          aria-label="جست‌وجوی نام یا نام کاربری"
-          placeholder="جست‌وجوی نام یا نام کاربری"
-          value={search}
-          onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-        />
-        <select
-          aria-label="نقش"
-          className="select"
-          value={roleFilter}
-          onChange={(event) => { setRoleFilter(event.target.value); setPage(1); }}
-        >
-          <option value="">همه نقش‌ها</option>
-          {ASSIGNABLE_ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
-        </select>
-        <select
-          aria-label="وضعیت"
-          className="select"
-          value={statusFilter}
-          onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-        >
-          <option value="">همه وضعیت‌ها</option>
-          <option value="active">فعال</option>
-          <option value="off">غیرفعال</option>
-        </select>
-        {canEdit ? (
-          <Button
-            variant="primary"
-            leadingIcon={<Icon name="plus" size="icon-sm" />}
-            onClick={openCreate}
-          >
-            افزودن کاربر
-          </Button>
-        ) : null}
-      </div>
-      <DataTable<AdminUserRow>
-        caption="فهرست کاربران"
-        rows={filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)}
-        rowKey={(u) => u.id}
-        columns={[
-          {
-            key: "name",
-            header: "نام و نام کاربری",
-            render: (u) => (
-              <span className="user-cell">
-                <span className="avatar" data-role={u.roles[0]}>
-                  {u.name[0]}
-                </span>
-                <b>{u.name}</b>
-              </span>
-            ),
-          },
-          {
-            key: "role",
-            header: "نقش",
-            render: (u) => ROLE_LABELS[u.roles[0] ?? "sales"] ?? u.roles[0],
-          },
-          {
-            key: "access",
-            header: "محدوده دسترسی",
-            render: (u) => <small>{u.roles.map((r) => ROLE_DESCRIPTIONS[r]).join("، ")}</small>,
-          },
-          {
-            key: "off",
-            header: "وضعیت",
-            render: (u) =>
-              u.off ? (
-                <span className="tag-chip">غیرفعال</span>
-              ) : (
-                <span className="tag-chip" data-tone="success">
-                  فعال
-                </span>
-              ),
-          },
-          {
-            key: "actions",
-            header: "اقدام",
-            render: (u) =>
-              canEdit ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={<Icon name="edit" size="icon-sm" />}
-                  onClick={() => openEdit(u)}
-                >
-                  ویرایش
-                </Button>
-              ) : null,
-          },
-        ]}
-      />
-      {pageCount > 1 ? (
-        <div className="admin-toolbar" aria-label="صفحه‌بندی کاربران">
-          <Button size="sm" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>قبلی</Button>
-          <span>{currentPage.toLocaleString("fa")} از {pageCount.toLocaleString("fa")}</span>
-          <Button size="sm" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>بعدی</Button>
-        </div>
-      ) : null}
-      {canEdit ? dialog : null}
+  return <>
+    <div className="access-user-tools">
+      <input name="query" type="search" aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+      <select name="roleFilter" aria-label="نقش" value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value); setPage(0); }}>
+        <option value="">همه نقش‌ها</option>{roles.map(({ key, name }) => <option value={key} key={key}>{name}</option>)}
+      </select>
+      <select name="statusFilter" aria-label="وضعیت" value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setPage(0); }}>
+        <option value="">همه وضعیت‌ها</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      {canEdit && <button className="btn primary" type="button" data-action="new-user" data-id="" onClick={() => setEditor({ user: null })}>{"\uFF0B افزودن کاربر"}</button>}
     </div>
-  );
+    {query.isPending ? <p>در حال بارگذاری کاربران…</p> : query.isError ? <p className="error" role="alert">{query.error.message}</p> :
+      <AccessTable headers={userHeaders} rows={rows.slice(current * size, (current + 1) * size).map((user) => {
+        const role = rolesByKey.get(user.roles[0] ?? "");
+        const status = accountStatus(user);
+        const menuId = `access-actions-${user.id}`;
+        const dismiss = (action: () => void) => { document.getElementById(menuId)?.hidePopover(); action(); };
+        return { id: user.id, cells: [
+          <Fragment key="user"><strong>{user.displayName ?? user.name}</strong><small><bdi>{user.name}</bdi></small></Fragment>, role?.name ?? "—",
+          accountScopes(user, role).join("، "), <span className={status === "active" ? "pill" : "pill amber"} key="status">{statuses[status]}</span>,
+          <div className="access-row-actions" key="actions">
+            {canEdit && <button className="btn subtle" type="button" data-action="edit-user" data-id={user.id} onClick={() => setEditor({ user })}>ویرایش</button>}
+            <button className="btn subtle access-more" type="button" popoverTarget={menuId} aria-label={`اقدام‌های ${user.displayName ?? user.name}`} onClick={positionMenu}>{"\u22EF"}</button>
+            <div className="access-row-menu" id={menuId} popover="auto">
+              <button className="btn subtle" type="button" data-action="inspect" data-id={user.id} onClick={() => dismiss(() => onInspect(user))}>مشاهدهٔ مجوزهای عملیاتی</button>
+              {canEdit && <>
+                <button className="btn subtle" type="button" data-action="user-features" data-id={user.id} onClick={() => dismiss(() => onFeatures(user))}>تنظیم دسترسی فردی</button>
+                <button className="btn subtle" type="button" data-action="status" data-id={user.id} onClick={() => dismiss(() => setStatusUser(user))}>{status === "active" ? "غیرفعال‌کردن حساب" : "فعال‌کردن حساب"}</button>
+              </>}
+            </div>
+          </div>,
+        ] };
+      })} />}
+    {pages > 1 && <div className="access-filters">
+      {current > 0 && <button className="btn subtle" type="button" data-action="page" data-id={current - 1} onClick={() => setPage(current - 1)}>قبلی</button>}
+      {toFaDigits(current + 1)} از {toFaDigits(pages)}
+      {current + 1 < pages && <button className="btn subtle" type="button" data-action="page" data-id={current + 1} onClick={() => setPage(current + 1)}>بعدی</button>}
+    </div>}
+    {editor && <UserEditor user={editor.user} roles={roles} onClose={() => setEditor(null)} />}
+    {statusUser && <StatusDialog user={statusUser} role={rolesByKey.get(statusUser.roles[0] ?? "")} onClose={() => setStatusUser(null)} />}
+  </>;
 }

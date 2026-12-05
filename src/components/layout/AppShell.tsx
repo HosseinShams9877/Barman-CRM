@@ -2,6 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { useMeQuery } from "@modules/auth/hooks/useAuth";
+import { featureForRoute } from "@core/permissions/features";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
 
@@ -17,6 +19,10 @@ export type AppShellProps = {
 export function AppShell({ children }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const pathname = usePathname();
+  const me = useMeQuery();
+  const catalogShell = ["/admin/products", "/admin/materials", "/admin/bom", "/admin/suppliers", "/admin/users"].includes(pathname) && me.data?.roles[0] === "admin";
+  const feature = featureForRoute(pathname, me.data?.roles[0]);
+  const restricted = feature && me.data?.panelFeatures && !me.data.panelFeatures.includes(feature);
   const close = () => setDrawerOpen(false);
 
   useEffect(() => {
@@ -28,11 +34,11 @@ export function AppShell({ children }: AppShellProps) {
   if (pathname === "/login") return <>{children}</>;
 
   return (
-    <div className="app-shell">
-      <Navbar sidebarOpen={drawerOpen} onOpenSidebar={() => setDrawerOpen((open) => !open)} />
+    <div className="app-shell" data-catalog-shell={catalogShell || undefined}>
+      {!catalogShell && <Navbar sidebarOpen={drawerOpen} onOpenSidebar={() => setDrawerOpen((open) => !open)} />}
       <div className="app-body">
-        <Sidebar open={drawerOpen} onClose={close} />
-        {drawerOpen ? (
+        <Sidebar open={drawerOpen} onClose={close} onToggleInline={catalogShell ? () => setDrawerOpen((open) => !open) : undefined} />
+        {drawerOpen && !catalogShell ? (
           <button
             type="button"
             className="sidebar-backdrop"
@@ -40,8 +46,8 @@ export function AppShell({ children }: AppShellProps) {
             onClick={close}
           />
         ) : null}
-        <main className="main-content" id="main-content">
-          {children}
+        <main className={catalogShell ? "main-content workspace" : "main-content"} id="main-content">
+          {restricted ? <p className="hint">شما به این بخش دسترسی ندارید.</p> : children}
         </main>
       </div>
     </div>

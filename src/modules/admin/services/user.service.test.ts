@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@core/database/client", () => ({
   prisma: {
     user: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -30,6 +31,7 @@ const mocked = vi.mocked(prisma) as unknown as {
     create: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
+  $transaction: ReturnType<typeof vi.fn>;
 };
 const mockedHash = vi.mocked(hashPassword);
 
@@ -43,6 +45,7 @@ const NEW_USER = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocked.$transaction.mockImplementation(async (work) => work(mocked));
 });
 
 describe("listAdminUsers", () => {
@@ -95,6 +98,13 @@ describe("createUser", () => {
 });
 
 describe("updateUser", () => {
+  it("آخرین حساب فعال مدیریت کاربران غیرفعال نمی‌شود", async () => {
+    mocked.user.findUnique.mockResolvedValue({ id: "admin", name: "admin", off: false, pending: false, roles: [{ roleKey: "admin" }] });
+    mocked.user.findMany.mockResolvedValue([]);
+    await expect(updateUser("admin", { off: true })).rejects.toMatchObject({ status: 409 });
+    expect(mocked.user.update).not.toHaveBeenCalled();
+  });
+
   it("کاربر غایب → notFound", async () => {
     mocked.user.findUnique.mockResolvedValue(null);
     await expect(updateUser("u9", { title: "x" })).rejects.toMatchObject({ status: 404 });

@@ -12,7 +12,12 @@
  *    در سرور اجرا می‌شود و قیمت را برای نقش‌های فاقد money.view حذف می‌کند.
  */
 import { prisma } from "@core/database/client";
-import { conflict, notFound } from "@core/errors";
+import { Prisma } from "@prisma/client";
+import { badRequest, conflict, notFound } from "@core/errors";
+import { toEnDigits } from "@core/formatting";
+import { computeOnHand } from "@modules/inventory/services/stock.service";
+import { computeReservedMap, freeQtyOfStock } from "@modules/inventory/services/reservation.service";
+import { productFieldDefinitions, productVariants, productCustomFields, type ProductVariant } from "../schemas/catalog.schema";
 import type { ProductSaveInput, MaterialSaveInput } from "../schemas/catalog.schema";
 
 /** محصول ذخیره‌شده — شکل امنِ JSON (BigInt → number — CD-07). */
@@ -28,6 +33,10 @@ export type ProductSaved = {
   active: boolean;
   supplierId: string | null;
   colors: string[];
+  brand?: string;
+  specs?: string;
+  customFields?: Record<string, string>;
+  rev?: number;
 };
 
 /** ماده ذخیره‌شده — شکل امنِ JSON. */
@@ -52,6 +61,10 @@ function toProductSaved(p: {
   active: boolean;
   supplierId: string | null;
   colors: unknown;
+  brand?: string;
+  specs?: string;
+  customFields?: unknown;
+  rev?: number;
 }): ProductSaved {
   return {
     id: p.id,
@@ -65,6 +78,10 @@ function toProductSaved(p: {
     active: p.active,
     supplierId: p.supplierId,
     colors: Array.isArray(p.colors) ? (p.colors as string[]) : [],
+    brand: p.brand ?? "",
+    specs: p.specs ?? "",
+    customFields: productCustomFields.safeParse(p.customFields).data ?? {},
+    rev: p.rev,
   };
 }
 
@@ -80,6 +97,13 @@ export type ProductAdminRow = {
   active: boolean;
   supplierId: string | null;
   colors: string[];
+  brand?: string;
+  specs?: string;
+  customFields?: Record<string, string>;
+  variants?: ProductVariant[];
+  rev?: number;
+  bomVersion?: number;
+  createdAt?: number;
   bom: { materialId: string; qty: number }[];
   /** هزینه مواد هر واحد — فقط برای نقش‌های دارای money.view. */
   bomCost?: number;
@@ -93,35 +117,33 @@ export type MaterialAdminRow = {
   name: string;
   unit: string;
   min: number;
+  createdAt?: number;
+  rev?: number;
   price?: number;
 };
 
 const now = () => Date.now();
 
 /** همه محصولات (فعال و غیرفعال) برای مدیریت — admin.js:24 (بدون فیلتر active). */
-export async function listProducts(hideMoney: boolean): Promise<ProductAdminRow[]> {
+export async function listProducts(hideMoney: boolean, catalogOrder = false): Promise<ProductAdminRow[]> {
   const rows = await prisma.product.findMany({
-    orderBy: [{ name: "asc" }],
+    orderBy: catalogOrder ? [{ createdAt: "asc" }, { code: "asc" }] : [{ name: "asc" }],
     include: { bom: { select: { materialId: true, qty: true } } },
   });
   const prices = await prisma.material.findMany({ select: { id: true, price: true } });
   const priceMap = new Map(prices.map((m) => [m.id, m.price]));
 
   return rows.map((p) => {
-    const bomCost = p.bom.reduce((sum, b) => sum + (priceMap.get(b.materialId) ?? 0) * b.qty, 0);
+    const bomCost = p.bom.reduce((sum, b) => sum + Math.round((priceMap.get(b.materialId) ?? 0) * b.qty / 10) * 10, 0);
+    const { price, ...product } = toProductSaved(p);
+    const variants = productVariants.safeParse(p.variants).data ?? [];
     return {
-      id: p.id,
-      code: p.code,
-      name: p.name,
-      line: p.line,
-      category: p.category,
-      unit: p.unit,
-      days: p.days,
-      active: p.active,
-      supplierId: p.supplierId,
-      colors: Array.isArray(p.colors) ? (p.colors as string[]) : [],
+      ...product,
+      bomVersion: p.bomVersion,
+      createdAt: Number(p.createdAt ?? 0),
+      variants: hideMoney ? variants.map(({ price: _price, ...variant }) => variant) : variants,
       bom: p.bom.map((b) => ({ materialId: b.materialId, qty: b.qty })),
-      ...(hideMoney ? {} : { price: p.price, bomCost: Math.round(bomCost) }),
+      ...(hideMoney ? {} : { price, bomCost: Math.round(bomCost) }),
     };
   });
 }
@@ -135,16 +157,83 @@ export async function listMaterials(hideMoney: boolean): Promise<MaterialAdminRo
     name: m.name,
     unit: m.unit,
     min: m.min,
+    createdAt: Number(m.createdAt ?? 0),
+    rev: m.rev,
     ...(hideMoney ? {} : { price: m.price }),
   }));
 }
 
+export const PRODUCT_FIELDS_KEY = "productFields";
+const definitions = async (db: Prisma.TransactionClient) => {
+  const row = await db.list.findUnique({ where: { key: PRODUCT_FIELDS_KEY }, select: { items: true } });
+  return productFieldDefinitions.safeParse(row?.items).data ?? [];
+};
+
+export async function readProductCatalog(hideMoney: boolean, canEdit: boolean) {
+  const [items, fields, onHand, reserved, suppliers] = await Promise.all([
+    listProducts(hideMoney, true), definitions(prisma), computeOnHand(), computeReservedMap(),
+    canEdit ? prisma.supplier.findMany({ where: { kind: "agency" }, select: { id: true, name: true }, orderBy: { createdAt: "asc" } }) : [],
+  ]);
+  const stock = Object.fromEntries(Object.entries(onHand).flatMap(([key, qty]) => {
+    if (!key.startsWith("depot|")) return [];
+    const id = key.slice("depot|".length);
+    return [[id, freeQtyOfStock(qty, reserved[id] ?? 0)]];
+  }));
+  return { items, fields, stock, suppliers };
+}
+export type ProductCatalogResult = Awaited<ReturnType<typeof readProductCatalog>>;
+
+async function validatedCustomFields(db: Prisma.TransactionClient, input: ProductSaveInput, previous?: unknown) {
+  if (!input.customFields) return undefined;
+  const saved = productCustomFields.safeParse(previous).data ?? {};
+  const allowed = (await definitions(db)).filter(({ line }) => line === "all" || line === input.line);
+  const submitted = Object.fromEntries(allowed.flatMap((field) => {
+    const value = input.customFields?.[field.id];
+    if (value === undefined) return [];
+    const normalized = field.kind === "number" ? toEnDigits(value) : value;
+    if (field.kind === "number" && normalized && !/^-?\d+(?:\.\d+)?$/.test(normalized)) {
+      throw badRequest("مقادیر عددی مشخصات را بررسی کنید.");
+    }
+    if (field.kind === "choice" && normalized && !field.choices.includes(normalized) && normalized !== saved[field.id]) {
+      throw badRequest("گزینهٔ مشخصات معتبر نیست.");
+    }
+    return [[field.id, normalized]];
+  }));
+  return { ...saved, ...submitted };
+}
+
+async function updateSupplierItems(db: Prisma.TransactionClient, supplierId: string | null, productId: string) {
+  if (!supplierId) return;
+  const supplier = await db.supplier.findUnique({ where: { id: supplierId } });
+  if (!supplier || supplier.kind !== "agency") throw badRequest("نمایندگی تأمین‌کننده را انتخاب کنید.");
+  const items = Array.isArray(supplier.items) ? supplier.items : [];
+  if (!items.includes(productId)) await db.supplier.update({
+    where: { id: supplier.id },
+    data: { items: [...items, productId], updatedAt: now(), rev: { increment: 1 } },
+  });
+}
+
+async function catalogTransaction<T>(work: (db: Prisma.TransactionClient) => Promise<T>, duplicateCode = "این کد برای محصول دیگری است.") {
+  try {
+    return await prisma.$transaction(work, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") throw conflict(duplicateCode);
+      if (error.code === "P2025" || error.code === "P2034") throw conflict("اطلاعات تغییر کرده است. فرم را دوباره باز کنید.");
+    }
+    throw error;
+  }
+}
+
 /** ایجاد محصول — کد یکتا (admin.js:43). */
 export async function createProduct(input: ProductSaveInput): Promise<ProductSaved> {
-  const dup = await prisma.product.findUnique({ where: { code: input.code } });
+  return catalogTransaction(async (db) => {
+  const dup = await db.product.findUnique({ where: { code: input.code } });
   if (dup) throw conflict("این کد برای محصول دیگری است.");
+  const supplierId = input.line === "agency" ? input.supplierId ?? null : null;
+  if (input.line === "agency" && !supplierId) throw badRequest("نمایندگی تأمین‌کننده را انتخاب کنید.");
 
-  const created = await prisma.product.create({
+  const created = await db.product.create({
     data: {
       code: input.code,
       name: input.name,
@@ -154,26 +243,50 @@ export async function createProduct(input: ProductSaveInput): Promise<ProductSav
       price: input.price,
       colors: input.colors,
       days: input.days,
-      supplierId: input.supplierId ?? null,
+      supplierId: null,
+      brand: input.brand,
+      specs: input.specs,
+      customFields: await validatedCustomFields(db, input),
       active: input.active,
       createdAt: now(),
       updatedAt: now(),
     },
   });
+  if (supplierId) {
+    await updateSupplierItems(db, supplierId, created.id);
+    return toProductSaved(await db.product.update({ where: { id: created.id }, data: { supplierId } }));
+  }
   return toProductSaved(created);
+  });
 }
 
 /** ویرایش محصول — بازنویسی همه فیلدها (admin.js:45-46). */
 export async function updateProduct(id: string, input: ProductSaveInput): Promise<ProductSaved> {
-  const existing = await prisma.product.findUnique({ where: { id } });
+  return catalogTransaction(async (db) => {
+  const existing = await db.product.findUnique({ where: { id } });
   if (!existing) throw notFound("محصول پیدا نشد.");
+  if (input.rev !== undefined && input.rev !== existing.rev) throw conflict("اطلاعات در پنجره دیگری تغییر کرده است. فرم را دوباره باز کنید.");
 
   if (input.code !== existing.code) {
-    const dup = await prisma.product.findUnique({ where: { code: input.code } });
+    const dup = await db.product.findUnique({ where: { code: input.code } });
     if (dup) throw conflict("این کد برای محصول دیگری است.");
   }
 
-  const updated = await prisma.product.update({
+  const supplierId = input.line === "agency" ? (input.supplierId === undefined ? existing.supplierId : input.supplierId) : null;
+  if (input.line === "agency" && !supplierId && (existing.line !== "agency" || existing.supplierId)) {
+    throw badRequest("نمایندگی تأمین‌کننده را انتخاب کنید.");
+  }
+  if (input.line !== existing.line || input.unit !== existing.unit) {
+    const references = await Promise.all([
+      db.move.findFirst({ where: { item: id }, select: { id: true } }),
+      db.orderItem.findFirst({ where: { productId: id }, select: { id: true } }),
+      db.buyItem.findFirst({ where: { productId: id }, select: { id: true } }),
+      db.bomItem.findFirst({ where: { productId: id }, select: { productId: true } }),
+    ]);
+    if (references.some(Boolean)) throw conflict("نوع و واحد محصول دارای سابقه قابل تغییر نیست.");
+  }
+  await updateSupplierItems(db, supplierId, id);
+  const updated = await db.product.update({
     where: { id },
     data: {
       code: input.code,
@@ -183,22 +296,27 @@ export async function updateProduct(id: string, input: ProductSaveInput): Promis
       unit: input.unit,
       price: input.price,
       colors: input.colors,
-      days: input.days,
-      supplierId: input.supplierId ?? null,
+      days: input.line === "prod" ? input.days : existing.days,
+      supplierId,
+      brand: input.brand,
+      specs: input.specs,
+      customFields: await validatedCustomFields(db, input, existing.customFields),
       active: input.active,
       updatedAt: now(),
       rev: { increment: 1 },
     },
   });
   return toProductSaved(updated);
+  });
 }
 
 /** ایجاد ماده — کد یکتا (admin.js:62). */
 export async function createMaterial(input: MaterialSaveInput): Promise<MaterialSaved> {
-  const dup = await prisma.material.findUnique({ where: { code: input.code } });
+  return catalogTransaction(async (db) => {
+  const dup = await db.material.findUnique({ where: { code: input.code } });
   if (dup) throw conflict("این کد تکراری است.");
 
-  const created = await prisma.material.create({
+  const created = await db.material.create({
     data: {
       code: input.code,
       name: input.name,
@@ -217,19 +335,30 @@ export async function createMaterial(input: MaterialSaveInput): Promise<Material
     price: created.price,
     min: created.min,
   };
+  }, "این کد تکراری است.");
 }
 
 /** ویرایش ماده. */
 export async function updateMaterial(id: string, input: MaterialSaveInput): Promise<MaterialSaved> {
-  const existing = await prisma.material.findUnique({ where: { id } });
+  return catalogTransaction(async (db) => {
+  const existing = await db.material.findUnique({ where: { id } });
   if (!existing) throw notFound("ماده اولیه پیدا نشد.");
+  if (input.rev !== undefined && input.rev !== existing.rev) throw conflict("اطلاعات در پنجره دیگری تغییر کرده است. فرم را دوباره باز کنید.");
 
   if (input.code !== existing.code) {
-    const dup = await prisma.material.findUnique({ where: { code: input.code } });
+    const dup = await db.material.findUnique({ where: { code: input.code } });
     if (dup) throw conflict("این کد تکراری است.");
   }
 
-  const updated = await prisma.material.update({
+  if (input.unit !== existing.unit) {
+    const references = await Promise.all([
+      db.move.findFirst({ where: { item: id }, select: { id: true } }),
+      db.bomItem.findFirst({ where: { materialId: id }, select: { id: true } }),
+      db.buyItem.findFirst({ where: { materialId: id }, select: { id: true } }),
+    ]);
+    if (references.some(Boolean)) throw conflict("واحد ماده دارای سابقه قابل تغییر نیست");
+  }
+  const updated = await db.material.update({
     where: { id },
     data: {
       code: input.code,
@@ -249,4 +378,5 @@ export async function updateMaterial(id: string, input: MaterialSaveInput): Prom
     price: updated.price,
     min: updated.min,
   };
+  }, "این کد تکراری است.");
 }

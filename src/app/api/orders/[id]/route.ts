@@ -32,7 +32,7 @@ export async function GET(
     const { id } = parseOrFail(idParamSchema, await ctx.params, faErrorMap);
 
     // ۴) سرویس — noMoney در سطح سرویس فیلتر می‌شود (R-32)
-    const order = await getOrder(id, shouldHideMoney(session));
+    const order = await getOrder(id, shouldHideMoney(session), session.roles.includes("management"));
 
     // ۵) پاسخ
     return NextResponse.json(order, { status: 200 });

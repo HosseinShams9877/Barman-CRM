@@ -1,16 +1,8 @@
 import { AdminPage } from "@modules/admin";
+import type { Metadata } from "next";
 
-/**
- * /admin/suppliers — تب «تأمین‌کننده‌ها و نمایندگی‌ها»
- * (آیتم سایدبار Demo — admin.html#suppliers).
- *
- * همان صفحه /admin با تب اولیه suppliers. مجوز واقعی در مسیر API است
- * (CD-05/R-02)؛ این مسیر فقط لایه نمایش است.
- */
+export const metadata: Metadata = { title: "پنل ادمین | بارمان" };
+
 export default function AdminSuppliersRoute() {
-  return (
-    <div className="container-app py-8">
-      <AdminPage initialTab="suppliers" />
-    </div>
-  );
+  return <div data-admin-products-page=""><AdminPage initialTab="suppliers" /></div>;
 }

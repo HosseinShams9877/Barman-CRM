@@ -151,7 +151,7 @@ function SalaryDialog({ staff, row, onClose, onSaved }: SalaryProps & { staff: S
     setMode(next);
     if (row) return;
     const amount = preset?.[next] ?? defaults?.[next];
-    const display = amount == null ? "" : formatTomanInput(amount);
+    const display = typeof amount === "number" ? formatTomanInput(amount) : "";
     if (next === "fixed") setBase(display);
     else setRate(display);
   }

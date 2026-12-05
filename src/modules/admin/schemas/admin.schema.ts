@@ -16,15 +16,23 @@
  * (در ویرایش اختیاری — خالی یعنی بدون تغییر).
  */
 import { z } from "zod";
+import { normalizePhone } from "@core/formatting";
 import { ROLES } from "@core/permissions";
 import { LIST_KEYS } from "../constants/lists";
 
-const roleKeySchema = z.enum(ROLES as unknown as readonly [string, ...string[]]);
+const roleKeySchema = z.union([z.enum(ROLES), z.string().regex(/^custom-[a-f0-9-]{36}$/)]);
+const username = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{1,39}$/);
+const mobile = z.string().regex(/^09\d{9}$/).or(z.literal(""));
+const scopes = z.array(z.string().trim().min(1).max(64)).min(1, "نقش و دست‌کم یک محدوده را انتخاب کنید.").max(16).optional();
 
 /** ایجاد کاربر — نام، نقش، سمت، وضعیت و رمز اولیه. */
 export const userCreateSchema = z.object({
   name: z.string().trim().min(1, "نام کاربر را وارد کنید.").max(96),
   role: roleKeySchema,
+  username: username.optional(),
+  mobile: mobile.optional(),
+  scopes,
+  pending: z.boolean().optional(),
   title: z.string().trim().max(96).default(""),
   off: z.boolean().default(false),
   password: z.string().min(6, "رمز حداقل ۶ نویسه است.").max(128),
@@ -36,6 +44,10 @@ export type UserCreateInput = z.infer<typeof userCreateSchema>;
 export const userUpdateSchema = z.object({
   name: z.string().trim().min(1, "نام کاربر را وارد کنید.").max(96).optional(),
   role: roleKeySchema.optional(),
+  username: username.optional(),
+  mobile: mobile.optional(),
+  scopes,
+  pending: z.boolean().optional(),
   title: z.string().trim().max(96).optional(),
   off: z.boolean().optional(),
   password: z.string().min(6, "رمز حداقل ۶ نویسه است.").max(128).optional(),
@@ -87,10 +99,15 @@ export type SettingsSaveInput = z.infer<typeof settingsSaveSchema>;
 
 /** ایجاد/ویرایش تأمین‌کننده — فیلدهای دیالوگ Demo (admin.js:107-113). */
 export const supplierSaveSchema = z.object({
-  name: z.string().trim().min(1, "نام تأمین‌کننده را وارد کنید.").max(192),
+  name: z.string().trim().min(1, "نام را وارد کنید.").max(192),
   kind: z.enum(["raw", "agency"]),
-  phone: z.string().trim().max(32).default(""),
+  phone: z.string().trim().max(32).transform(normalizePhone).refine((phone) => !phone || /^0\d{10}$/.test(phone), "تلفن معتبر وارد کنید.").default(""),
   terms: z.string().trim().max(192).default(""),
+  bank: z.string().trim().max(128).optional(),
+  email: z.string().trim().pipe(z.union([z.email("ایمیل معتبر وارد کنید."), z.literal("")])).optional(),
+  address: z.string().trim().max(256).optional(),
+  items: z.array(z.string().min(1).max(64)).max(2048).optional(),
+  rev: z.number().int().nonnegative().optional(),
 });
 
 export type SupplierSaveInput = z.infer<typeof supplierSaveSchema>;

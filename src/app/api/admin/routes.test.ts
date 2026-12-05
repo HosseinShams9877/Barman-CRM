@@ -32,7 +32,7 @@ vi.mock("@modules/admin/services/bom.service", () => ({
   saveBom: vi.fn(),
 }));
 vi.mock("@modules/admin/services/supplier.service", () => ({
-  listAllSuppliers: vi.fn(),
+  readSupplierCatalog: vi.fn(),
   createSupplier: vi.fn(),
   updateSupplier: vi.fn(),
 }));
@@ -282,6 +282,7 @@ describe("مسیرهای کاتالوک — ماتریس SEE/EDIT (admin.js:11-1
       productId: "p1",
       productName: "پنل",
       productUnit: "مترمربع",
+      version: 1,
       items: [],
     });
     const res = await bomGET(new Request("http://x"), { params: Promise.resolve({ id: "p1" }) });
@@ -299,6 +300,7 @@ describe("مسیرهای کاتالوک — ماتریس SEE/EDIT (admin.js:11-1
       productId: "p1",
       productName: "پنل",
       productUnit: "مترمربع",
+      version: 2,
       items: [],
     });
     const res = await bomPUT(
@@ -309,6 +311,7 @@ describe("مسیرهای کاتالوک — ماتریس SEE/EDIT (admin.js:11-1
       { params: Promise.resolve({ id: "p1" }) },
     );
     expect(res.status).toBe(200);
+    expect(bomService.saveBom).toHaveBeenCalledWith("p1", { items: [{ materialId: "m1", qty: 2 }] }, true);
 
     vi.clearAllMocks();
     seedSession(["depot"]);
@@ -336,7 +339,7 @@ describe("مسیرهای کاتالوک — ماتریس SEE/EDIT (admin.js:11-1
 
   it("GET /api/admin/suppliers → ۲۰۰ برای finance، ۴۰۳ برای production", async () => {
     seedSession(["finance"]);
-    vi.mocked(supplierService.listAllSuppliers).mockResolvedValue([]);
+    vi.mocked(supplierService.readSupplierCatalog).mockResolvedValue({ items: [], options: { raw: [], agency: [] } });
     expect((await suppliersGET()).status).toBe(200);
 
     vi.clearAllMocks();

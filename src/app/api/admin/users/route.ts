@@ -9,6 +9,7 @@ import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission, shouldHideMoney } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { parseOrFail, faErrorMap } from "@core/validation";
 import { listAdminUsers, createUser } from "@modules/admin/services/user.service";
 import { userCreateSchema } from "@modules/admin/schemas/admin.schema";
@@ -22,6 +23,7 @@ export async function GET(): Promise<Response> {
 
     // ۲) مجوز — منبع حقیقت در سرور (R-02)
     requirePermission(session, "admin.users");
+    requireFeature(session, "view:users");
 
     // ۳/۴) بدون ورودی — خواندن فهرست
     const users = await listAdminUsers();
@@ -39,13 +41,14 @@ export async function POST(req: Request): Promise<Response> {
     const store = await cookies();
     const session = await requireSession(store.get(SESSION_COOKIE)?.value);
     requirePermission(session, "admin.users");
+    requireFeature(session, "view:users");
 
     // ۳) اعتبارسنجی
     const raw = await req.json().catch(() => null);
     const input = parseOrFail(userCreateSchema, raw, faErrorMap);
 
     // ۴) سرویس
-    const user = await createUser(input);
+    const user = await createUser(input, session.name);
 
     // ۵) پاسخ
     return NextResponse.json(user, { status: 201 });

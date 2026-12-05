@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, DataTable, Dialog, type Column } from "@components/ui";
@@ -11,7 +12,7 @@ import { apiFetch } from "@core/api";
 import { queryKeys } from "@core/query";
 import { instantToJalaliIso } from "@core/calendar";
 import { toEnDigits, toFaDigits } from "@core/formatting";
-import { intakeCategories, type IntakeCommand, type IntakeVoucher, type ReportedLine } from "../schemas/intake.schema";
+import { inspectionImageError, inspectionImageLimit, inspectionImageTypes, intakeCategories, type IntakeCommand, type IntakeVoucher, type ReportedLine } from "../schemas/intake.schema";
 import { useDepotLocations } from "../hooks/useDepotLocations";
 import { invalidateInventory } from "../queries/invalidations";
 
@@ -55,7 +56,7 @@ export function IntakePanel({ warehouse, manager = false }: { warehouse: IntakeV
   });
   const pageCount = Math.max(1, Math.ceil(rows.length / 10));
   const currentPage = Math.min(page, pageCount);
-  const title = raw ? manager ? "مغایرت ورود مواد اولیه" : "ورود مواد اولیه" : manager ? "مغایرت‌های دپو" : "میز کار";
+  const title = raw ? manager ? "مغایرت ورود مواد اولیه" : "ورود مواد اولیه" : manager ? "مغایرت‌های دپو" : "میز کار انبار دپو";
   const columns: Column<DisplayRow>[] = [
     { key: "id", header: raw ? tab === "receipts" ? "شماره رسید" : "شماره خرید" : "حواله", render: ({ voucher, receipt }) => <bdi>{toFaDigits(receipt?.id ?? voucher.document)}</bdi> },
     ...(raw ? [{ key: "reference", header: "شماره حواله", render: ({ voucher }: DisplayRow) => <bdi>{toFaDigits("H-" + voucher.document)}</bdi> }] : []),
@@ -83,7 +84,7 @@ export function IntakePanel({ warehouse, manager = false }: { warehouse: IntakeV
           <Button key={key} aria-pressed={tab === key} variant={tab === key ? "primary" : "ghost"} onClick={() => { setTab(key); setPage(1); }}>{label}</Button>)}
       </div> : null}
       <div className="toolbar panel-filter-bar">
-        <input type="search" className="input" aria-label="جست‌وجوی حواله" placeholder={raw ? "شماره خرید یا حواله" : "شماره حواله یا نام کالا"}
+        <input type="search" className="input" aria-label={raw ? "شماره خرید یا حواله" : "شماره حواله یا نام کالا"} placeholder={raw ? "شماره خرید یا حواله" : "شماره حواله یا نام کالا"}
           value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
         {!raw ? <select className="select" aria-label="مبدأ" value={origin} onChange={(event) => { setOrigin(event.target.value); setPage(1); }}>
           <option value="">همه مبدأها</option><option value="production">تولید</option><option value="agency">نمایندگی</option>
@@ -125,6 +126,9 @@ function IntakeDialog({ row, manager, onClose, onSaved }: { row: DisplayRow; man
   const [category, setCategory] = useState<(typeof intakeCategories)[number] | "">("");
   const [note, setNote] = useState("");
   const [decision, setDecision] = useState<keyof typeof decisions | "">("");
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState("");
+  const [readingPhoto, setReadingPhoto] = useState(false);
   const lines = voucher.lines.filter((line) => {
     if (issue) return issue.lines.some((entry) => entry.lineId === line.id);
     if (receipt) return receipt.lines.some((entry) => entry.lineId === line.id);
@@ -163,17 +167,38 @@ function IntakeDialog({ row, manager, onClose, onSaved }: { row: DisplayRow; man
     }] : []),
   ];
   return <Dialog open size="lg" title={receipt ? "جزئیات رسید" : issue ? "بررسی مغایرت" : "بررسی حواله"} onClose={() => { if (!save.isPending) onClose(); }}>
-    <form className="stack gap-4" onSubmit={(event) => {
+    <form className="stack gap-4" onSubmit={async (event) => {
       event.preventDefault();
-      if (inspect) save.mutate({ ...command, action: "inspect", category: category || null, note, lines: lines.map((line) => ({
-        lineId: line.id, qty: inputQty(amounts[line.id] ?? ""), match: match[line.id] ?? "yes", locationId: places[line.id] || null,
-      })) });
+      if (inspect) {
+        let attachment: string | undefined;
+        if (raw && needsReport && photo) {
+          setReadingPhoto(true);
+          try {
+            attachment = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result));
+              reader.onerror = reject;
+              reader.readAsDataURL(photo);
+            });
+          } catch {
+            setPhotoError("خواندن عکس انجام نشد.");
+            return;
+          } finally {
+            setReadingPhoto(false);
+          }
+        }
+        save.mutate({ ...command, action: "inspect", category: category || null, note, photo: attachment, lines: lines.map((line) => ({
+          lineId: line.id, qty: inputQty(amounts[line.id] ?? ""), match: match[line.id] ?? "yes", locationId: places[line.id] || null,
+        })) });
+      }
       else if (decide && decision) save.mutate({ ...command, action: "decide", issueId: issue.id, decision, note, allowed: raw && acceptance
         ? lines.map((line) => ({ lineId: line.id, qty: inputQty(amounts[line.id] ?? "۰") })) : [] });
       else if (receive) save.mutate({ ...command, action: "receive", issueId: issue.id, places });
     }}>
       <p>حواله <bdi>{toFaDigits(voucher.document)}</bdi> · {voucher.party}</p>
       {issue ? <><h3 className="h3">مقایسه اقلام دریافتی</h3><p>{issue.category} · {issue.note}</p>{issue.decisionNote ? <p>توضیح تصمیم · {issue.decisionNote}</p> : null}</> : null}
+      {issue?.hasPhoto ? <Image unoptimized width={600} height={400} style={{ width: "auto", maxWidth: "100%", height: "auto", maxHeight: 300 }}
+        alt="عکس مغایرت محموله" src={"/api/stock/intake?photo=" + encodeURIComponent(issue.id)} /> : null}
       <DataTable caption="اقلام حواله" columns={columns} rows={lines} rowKey={(line) => line.id} />
       {!raw && (inspect || receive) && !options.length ? <Link href="/stock/locations" className="link">تنظیمات دپو</Link> : null}
       {inspect && !raw ? <label className="field">نوع مغایرت<select className="select" value={category} onChange={(event) => setCategory(event.target.value as typeof category)}>
@@ -182,9 +207,19 @@ function IntakeDialog({ row, manager, onClose, onSaved }: { row: DisplayRow; man
         <option value="">انتخاب کنید</option>{Object.entries(raw ? decisions : depotDecisions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label> : null}
       {needsReport || decide ? <label className="field">{decide ? "توضیح تصمیم" : "توضیح مغایرت"}
         <textarea className="textarea" required={needsReport || raw} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></label> : null}
+      {raw && needsReport ? <details><summary>پیوست عکس (اختیاری)</summary>
+        <input type="file" name="photo" accept={inspectionImageTypes.join(",")} aria-label="پیوست عکس" onChange={(event) => {
+          const file = event.target.files?.[0] ?? null;
+          const invalid = file && (file.size > inspectionImageLimit || !inspectionImageTypes.some((type) => type === file.type));
+          setPhoto(invalid ? null : file);
+          setPhotoError(invalid ? inspectionImageError : "");
+          if (invalid) event.target.value = "";
+        }} />
+        {photoError ? <p className="field-error" role="alert">{photoError}</p> : null}
+      </details> : null}
       {save.isError ? <p className="field-error" role="alert">{save.error.message}</p> : null}
       <div className="toolbar">
-        {inspect || decide || receive ? <Button type="submit" isLoading={save.isPending}>{decide ? "ثبت تصمیم" : needsReport ? "ارسال برای بررسی مدیریت" : "تأیید و ثبت ورود"}</Button> : null}
+        {inspect || decide || receive ? <Button type="submit" isLoading={save.isPending || readingPhoto}>{decide ? "ثبت تصمیم" : needsReport ? "ارسال برای بررسی مدیریت" : "تأیید و ثبت ورود"}</Button> : null}
         <Button variant="ghost" onClick={onClose}>{inspect || decide || receive ? "انصراف" : "بستن"}</Button>
       </div>
     </form>

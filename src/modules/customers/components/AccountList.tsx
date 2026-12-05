@@ -8,7 +8,7 @@ import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { ApiError } from "@core/errors";
-import { formatPhoneFa, formatToman, toFaDigits } from "@core/formatting";
+import { formatPhoneFa, toFaDigits } from "@core/formatting";
 import type { AccountListItem } from "../types/account.types";
 import {
   useAccountsQuery,
@@ -37,7 +37,6 @@ export function AccountList() {
   const permissions = new Set(me.data?.permissions ?? []);
   const canCreate = permissions.has("customers.create");
   const canEdit = permissions.has("customers.edit");
-  const canSeeMoney = permissions.has("money.view");
 
   const [tab, setTab] = useState<Tab>("active");
   const [q, setQ] = useState("");
@@ -102,11 +101,10 @@ export function AccountList() {
       <PageHeader
         icon="users"
         title="مشتریان"
-        description="اطلاعات مشتریان و مخاطبان؛ شماره‌های تماس و مشخصات هر حساب را اینجا نگه دارید."
       >
         {canCreate ? (
           <Button onClick={openCreate} leadingIcon={<span aria-hidden="true">+</span>}>
-            حساب جدید
+            افزودن مشتری
           </Button>
         ) : null}
       </PageHeader>
@@ -150,7 +148,7 @@ export function AccountList() {
           </div>
           <div className="field toolbar-field">
             <label className="field-label" htmlFor="account-kind-filter">
-              نوع حساب
+              نوع مشتری
             </label>
             <select
               id="account-kind-filter"
@@ -169,8 +167,8 @@ export function AccountList() {
               ))}
             </select>
           </div>
-          <Button type="submit" variant="ghost" isLoading={query.isFetching}>
-            جستجو
+          <Button variant="ghost" onClick={() => { setQ(""); setKind(""); setPage(1); }}>
+            پاک کردن فیلترها
           </Button>
         </form>
       </Card>
@@ -208,28 +206,14 @@ export function AccountList() {
             rows={query.data?.items ?? []}
             columns={[
               {
-                key: "id",
-                header: "شناسه",
-                render: (row) => <span dir="ltr">{row.invoiceNumber ?? row.id}</span>,
-              },
-              {
                 key: "name",
-                header: "نام",
-                render: (row) => (
-                  <>
-                    <strong>{row.name || "— بدون نام —"}</strong>
-                    <small>{row.kindLabel}</small>
-                  </>
-                ),
+                header: "نام مشتری",
+                render: (row) => <strong>{row.name || "—"}</strong>,
               },
-              {
-                key: "city",
-                header: "شهر",
-                render: (row) => row.city || <span className="text-muted">—</span>,
-              },
+              { key: "kind", header: "نوع مشتری", render: (row) => row.kindLabel },
               {
                 key: "phones",
-                header: "تلفن‌ها",
+                header: "شماره تماس",
                 render: (row) =>
                   row.phones.length === 0 ? (
                     <span className="text-muted">—</span>
@@ -245,53 +229,17 @@ export function AccountList() {
                   ),
               },
               {
-                key: "contactCount",
-                header: "مخاطبین",
-                render: (row) => toFaDigits(row.contactCount),
+                key: "id", header: "کد مشتری",
+                render: (row) => <bdi>{toFaDigits(row.invoiceNumber ?? row.id)}</bdi>,
               },
               {
-                key: "orderCount",
-                header: "سفارش‌ها",
-                render: (row) => toFaDigits(row.orderCount),
+                key: "details", header: "پرونده",
+                render: (row) => <Button size="sm" variant="ghost" onClick={() => openEdit(row)}>مشاهده پرونده</Button>,
               },
-              ...(canSeeMoney
-                ? [
-                    {
-                      key: "purchaseTotal" as const,
-                      header: "مجموع خرید",
-                      render: (row: AccountListItem) =>
-                        "purchaseTotal" in row ? (
-                          <span dir="ltr">{formatToman(row.purchaseTotal)} تومان</span>
-                        ) : null,
-                    },
-                    {
-                      key: "balance" as const,
-                      header: "مانده بدهی",
-                      render: (row: AccountListItem) =>
-                        "balance" in row && row.balance ? (
-                          <b className="text-warning" dir="ltr">
-                            {formatToman(row.balance)} تومان
-                          </b>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        ),
-                    },
-                  ]
-                : []),
-              {
-                key: "active",
-                header: "وضعیت",
-                render: (row) =>
-                  row.active ? (
-                    <span className="tag-chip" data-tone="success">فعال</span>
-                  ) : (
-                    <span className="tag-chip" data-tone="danger">غیرفعال</span>
-                  ),
-              },
-              {
+              ...(canEdit ? [{
                 key: "actions",
-                header: "عملیات",
-                render: (row) => (
+                header: "اقدام",
+                render: (row: AccountListItem) => (
                   <div className="flex gap-2">
                     {canEdit ? (
                       <Button size="sm" variant="ghost" onClick={() => openEdit(row)}>
@@ -320,7 +268,7 @@ export function AccountList() {
                     ) : null}
                   </div>
                 ),
-              },
+              }] : []),
             ]}
           />
 

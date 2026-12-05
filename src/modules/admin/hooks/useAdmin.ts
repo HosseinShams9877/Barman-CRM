@@ -10,11 +10,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@core/api";
 import { ApiError } from "@core/errors";
 import { queryKeys } from "@core/query";
-import type { ProductAdminRow, MaterialAdminRow } from "../services/catalog.service";
+import type { ProductAdminRow, ProductCatalogResult, MaterialAdminRow } from "../services/catalog.service";
 import type { BomResult } from "../services/bom.service";
 import type { AdminUserRow } from "../services/user.service";
 import type { ListRow } from "../services/lists.service";
-import type { SupplierAdminRow } from "../services/supplier.service";
+import type { SupplierAdminRow, SupplierCatalog } from "../services/supplier.service";
 import type { SettingsUpdateResult } from "../services/settings.service";
 import type { Settings } from "@modules/settings/services/settings.service";
 import type { z } from "zod";
@@ -54,6 +54,13 @@ export function useAdminProductsQuery() {
   });
 }
 
+export function useProductCatalogQuery() {
+  return useQuery<ProductCatalogResult, ApiError>({
+    queryKey: [...queryKeys.admin.products(), "catalog"],
+    queryFn: () => apiFetch<ProductCatalogResult>("/api/admin/products/catalog"),
+  });
+}
+
 /** POST /api/admin/products — ایجاد محصول. */
 export function useCreateProductMutation() {
   const queryClient = useQueryClient();
@@ -63,6 +70,7 @@ export function useCreateProductMutation() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.products() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.catalog.products() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.suppliers() });
     },
   });
 }
@@ -76,6 +84,7 @@ export function useUpdateProductMutation() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.products() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.catalog.products() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.suppliers() });
     },
   });
 }
@@ -148,9 +157,9 @@ export function useSaveBomMutation() {
 
 /** GET /api/admin/suppliers — همه تأمین‌کنندگان. */
 export function useAdminSuppliersQuery() {
-  return useQuery<{ items: SupplierAdminRow[] }, ApiError>({
+  return useQuery<SupplierCatalog, ApiError>({
     queryKey: queryKeys.admin.suppliers(),
-    queryFn: () => apiFetch<{ items: SupplierAdminRow[] }>("/api/admin/suppliers"),
+    queryFn: () => apiFetch<SupplierCatalog>("/api/admin/suppliers"),
   });
 }
 
@@ -192,6 +201,7 @@ export function useCreateUserMutation() {
       apiFetch<AdminUserRow>("/api/admin/users", { method: "POST", json: input }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.users() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.access() });
     },
   });
 }
@@ -204,6 +214,7 @@ export function useUpdateUserMutation() {
       apiFetch<AdminUserRow>(`/api/admin/users/${id}`, { method: "PATCH", json: data }),
     onSuccess: (user) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.admin.users() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.access() });
       void queryClient.invalidateQueries({ queryKey: queryKeys.auth.all });
       // اگر کاربر خودش را غیرفعال کرد، نشست او در سرور باطل شده است.
       if (user.off) void queryClient.invalidateQueries({ queryKey: queryKeys.auth.me() });
@@ -256,28 +267,23 @@ export function useSaveSettingsMutation() {
 // --- ستون‌های بورد سرنخ (فاز ۸) ---------------------------------------------
 
 /** ستون بورد سرنخ — معادل LeadColumnDef سرویس. */
-export type LeadColRow = {
-  stage: string;
-  key: string;
-  label: string;
-  color: string;
-};
+import type { LeadSettings } from "../schemas/lead-settings.schema";
 
 /** خواندن ستون‌های بورد سرنخ (GET /api/admin/leadcols). */
 export function useLeadColsQuery() {
-  return useQuery<{ columns: LeadColRow[] }, ApiError>({
+  return useQuery<LeadSettings, ApiError>({
     queryKey: queryKeys.admin.leadcols(),
-    queryFn: () => apiFetch<{ columns: LeadColRow[] }>("/api/admin/leadcols"),
+    queryFn: () => apiFetch<LeadSettings>("/api/admin/leadcols"),
   });
 }
 
 /** ذخیره ستون‌های بورد سرنخ (PUT /api/admin/leadcols). */
 export function useSaveLeadColsMutation() {
   const qc = useQueryClient();
-  return useMutation<{ columns: LeadColRow[] }, ApiError, { columns: LeadColRow[] }>({
-    mutationFn: (input) => apiFetch<{ columns: LeadColRow[] }>("/api/admin/leadcols", { method: "PUT", json: input }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: queryKeys.admin.leadcols() });
+  return useMutation<LeadSettings, ApiError, LeadSettings>({
+    mutationFn: (input) => apiFetch<LeadSettings>("/api/admin/leadcols", { method: "PUT", json: input }),
+    onSuccess: (data) => {
+      qc.setQueryData(queryKeys.admin.leadcols(), data);
       void qc.invalidateQueries({ queryKey: queryKeys.leads.all });
     },
   });

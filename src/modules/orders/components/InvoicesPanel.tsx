@@ -19,7 +19,7 @@ export function InvoicesPanel() {
   const me = useMeQuery();
   const permissions = me.data?.permissions ?? [];
   const role = me.data?.roles[0];
-  const manager = role === "management";
+  const manager = me.data?.roles.includes("management") ?? false;
   const [tab, setTab] = useState<InvoiceState>("quote");
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState("");
@@ -42,16 +42,23 @@ export function InvoicesPanel() {
       } },
     ...(permissions.includes("money.view") ? [
       { key: "total", header: "مبلغ کل (تومان)", render: (row: Row) => "calc" in row ? formatToman(row.calc.total) : "—" },
-      { key: "payment", header: "وضعیت پرداخت", render: (row: Row) => "paid" in row
-        ? row.balance <= 0 ? "وصول کامل" : row.paid > 0 ? "پرداخت بخشی" : tab === "quote" ? "ثبت نشده" : "در انتظار وصول" : "—" },
     ] : []),
+    ...(manager ? [{ key: "profit", header: "سود خالص فاکتور (تومان)", render: (row: Row) => {
+      const profit = "netProfit" in row ? row.netProfit : null;
+      return typeof profit !== "number" ? <span className="text-muted" title="بهای تمام‌شده ناقص است">ناقص</span>
+        : <><strong className="invoice-profit" data-negative={profit < 0}>{formatToman(profit)}</strong>{tab === "quote" ? <small className="text-muted"> برآوردی</small> : null}</>;
+    } }] : []),
     { key: "stage", header: "مرحلهٔ فعلی", render: (row) => row.stage === 5 ? "در انتظار تأیید مشتری" : ORDER_STAGES.find((step) => step.step === row.stage)?.label || "—" },
+    ...(permissions.includes("money.view") ? [
+      { key: "payment", header: "وضعیت پرداخت", render: (row: Row) => "paid" in row && tab !== "quote"
+        ? row.balance <= 0 ? "وصول کامل" : row.paid > 0 ? "پرداخت بخشی" : "در انتظار وصول" : "—" },
+    ] : []),
     { key: "actions", header: "عملیات", render: (row) => <Button variant="ghost" size="sm" onClick={() => setSelected(row.id)}>مشاهده</Button> },
   ];
   if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
   if (!permissions.includes("orders.view")) return <ErrorState message="دسترسی به فاکتورها را ندارید." />;
   return <>
-    <PageHeader title={title} icon="file">{permissions.includes("orders.create") ? <NewOrderAction>ثبت فاکتور</NewOrderAction> : null}</PageHeader>
+    <PageHeader title={title} icon="file">{permissions.includes("orders.create") ? <NewOrderAction canRecordCosts={manager}>ثبت فاکتور</NewOrderAction> : null}</PageHeader>
     <Card>
       <div className="toolbar" role="group" aria-label="وضعیت فاکتور">
         {filters.filter(([key]) => key !== "delivered" || manager).map(([key, label]) =>

@@ -1,4 +1,7 @@
 import { AdminPage } from "@modules/admin";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "محصولات | بارمان" };
 
 /**
  * /admin/materials — تب «مواد اولیه» (آیتم سایدبار Demo — admin.html#materials).
@@ -7,9 +10,5 @@ import { AdminPage } from "@modules/admin";
  * (CD-05/R-02)؛ این مسیر فقط لایه نمایش است.
  */
 export default function AdminMaterialsRoute() {
-  return (
-    <div className="container-app py-8">
-      <AdminPage initialTab="materials" />
-    </div>
-  );
+  return <div data-admin-products-page=""><AdminPage initialTab="materials" /></div>;
 }

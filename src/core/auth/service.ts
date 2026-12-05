@@ -14,6 +14,8 @@ import { unauthorized } from "../errors";
 import { buildExpiredCookie } from "./cookie";
 import { hashPassword, needsRehash, verifyPassword } from "./passwords";
 import { issueSession } from "./session";
+import { resolvePanelFeatures, resolveRoleAccess, sessionRolesSelection } from "./role-access";
+import type { Feature } from "../permissions/features";
 
 /** اطلاعات عمومی کاربر برای پاسخ API — بدون هیچ داده حساس. */
 export type PublicUser = {
@@ -24,6 +26,7 @@ export type PublicUser = {
   permissions: Permission[];
   /** آیا این کاربر نباید مبالغ را ببیند (R-32 / noMoney)؟ */
   noMoney: boolean;
+  panelFeatures?: Feature[];
 };
 
 /** پیام یکسان خطای ورود — نشت وجود حساب کاربری ممنوع است. */
@@ -43,11 +46,11 @@ export type LoginResult = {
 export async function attemptLogin(name: string, password: string): Promise<LoginResult> {
   const user = await prisma.user.findUnique({
     where: { name },
-    include: { roles: { select: { roleKey: true } } },
+    include: { roles: { select: sessionRolesSelection } },
   });
 
   if (!user) throwLoginFailed();
-  if (user.off) throwLoginFailed();
+  if (user.off || user.pending) throwLoginFailed();
 
   const ok = await verifyPassword(password, user.passwordHash, user.passwordSalt);
   if (!ok) throwLoginFailed();
@@ -61,7 +64,7 @@ export async function attemptLogin(name: string, password: string): Promise<Logi
     });
   }
 
-  const roles = user.roles.map((r) => r.roleKey) as Role[];
+  const { roles, effectivePermissions } = resolveRoleAccess(user.roles);
   const { cookie } = await issueSession({
     id: user.id,
     name: user.name,
@@ -69,7 +72,7 @@ export async function attemptLogin(name: string, password: string): Promise<Logi
     roles,
   });
 
-  return { cookie, user: toPublicUser(user.id, user.name, user.title, roles) };
+  return { cookie, user: toPublicUser(user.id, user.displayName ?? user.name, user.title, roles, effectivePermissions, resolvePanelFeatures(user.roles, user.featureOverrides)) };
 }
 
 /** خروج — باطل‌کردن نشست در سرور (افزایش sessionVersion) + پاک کردن کوکی. */
@@ -87,14 +90,17 @@ export function toPublicUser(
   name: string,
   title: string | null,
   roles: Role[],
+  effectivePermissions?: Permission[],
+  panelFeatures?: Feature[],
 ): PublicUser {
   return {
     id,
     name,
     title,
     roles,
-    permissions: permissionsFor(roles),
-    noMoney: isNoMoneyRole(roles),
+    permissions: effectivePermissions ?? permissionsFor(roles),
+    noMoney: effectivePermissions ? !effectivePermissions.includes("money.view") : isNoMoneyRole(roles),
+    ...(panelFeatures ? { panelFeatures } : {}),
   };
 }
 

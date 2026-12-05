@@ -97,10 +97,10 @@ export function BuysList() {
 
   return (
     <>
-      <PageHeader icon="cart" title={hash === "#in" ? "ورود خرید به انبار" : "خرید و تأمین"} description="مواد اولیه کارگاه و محصولات نمایندگی؛ درخواست، تأیید، پرداخت و ورود به انبار.">
+      <PageHeader icon="cart" title={hash === "#in" ? "ورود خرید به انبار" : "خریدها"}>
         {canCreate ? (
           <Button onClick={() => setDialogOpen(true)} leadingIcon={<span aria-hidden="true">+</span>}>
-            درخواست خرید جدید
+            ثبت خرید
           </Button>
         ) : null}
       </PageHeader>
@@ -118,12 +118,12 @@ export function BuysList() {
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="شناسه خرید یا نام تأمین‌کننده"
+              placeholder="شماره خرید یا نام طرف خرید"
             />
           </div>
           <div className="field toolbar-field">
             <label className="field-label" htmlFor="buys-status">
-              وضعیت
+              مرحله
             </label>
             <select
               id="buys-status"

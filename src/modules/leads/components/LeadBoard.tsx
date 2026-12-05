@@ -126,7 +126,7 @@ export function LeadBoard() {
 
   return (
     <>
-      <PageHeader icon="phone" title="سرنخ‌ها" description="هر شماره از «سرنخ اولیه» شروع می‌شود و مرحله‌به‌مرحله تا «خرید قطعی» جلو می‌رود.">
+      <PageHeader icon="phone" title="سرنخ‌ها و پیگیری‌ها">
         <div className="flex gap-2 flex-wrap">
           {canImport ? (
             <Button variant="ghost" onClick={() => setImportOpen(true)}>

@@ -6,12 +6,16 @@ import { z } from "zod";
 import { addReservation } from "./reservation.service";
 import { depotLocationSnapshot } from "./depot-location.service";
 import { intakeReceiptLineSchema, intakeReportedLineSchema, type IntakeCommand, type IntakeLine, type IntakeSource, type IntakeVoucher, type ReceiptLine } from "../schemas/intake.schema";
+import { inspectionImageError, inspectionImageLimit, inspectionImageUrl } from "../schemas/intake.schema";
 
 type Warehouse = IntakeVoucher["warehouse"];
 type Actor = { userId: string; roles: readonly Role[] };
 type Db = Prisma.TransactionClient;
 type Source = Omit<IntakeVoucher, "version" | "issues" | "receipts" | "lines"> & { lines: IntakeLine[] };
-const included = { issues: { orderBy: { at: "desc" } }, receipts: { orderBy: { at: "desc" } } } as const;
+const included = { issues: { orderBy: { at: "desc" }, select: {
+  id: true, status: true, category: true, note: true, at: true, decision: true,
+  decisionNote: true, lines: true, allowed: true, photoType: true,
+} }, receipts: { orderBy: { at: "desc" } } } as const;
 type State = Prisma.InventoryIntakeGetPayload<{ include: typeof included }>;
 const handoff = z.array(z.object({ productId: z.string(), qty: z.number(), color: z.string().optional() }));
 const allowedSchema = z.array(z.object({ lineId: z.string(), qty: z.number() }));
@@ -97,9 +101,31 @@ function toVoucher(source: Source, state?: State | null): IntakeVoucher {
     issues: (state?.issues ?? []).map((row) => ({
       id: row.id, status: row.status, category: row.category, note: row.note, at: Number(row.at),
       decision: row.decision, decisionNote: row.decisionNote, lines: parseList(intakeReportedLineSchema, row.lines),
-      allowed: parseList(allowedSchema.element, row.allowed),
+      allowed: parseList(allowedSchema.element, row.allowed), hasPhoto: Boolean(row.photoType),
     })),
   };
+}
+
+export async function getInspectionImage(id: string, actor: Actor) {
+  scope("raw", actor);
+  const row = await prisma.intakeIssue.findFirst({
+    where: { id, intake: { warehouse: "raw" } }, select: { photo: true, photoType: true },
+  });
+  if (!row?.photo || !row.photoType) throw notFound("عکس بازرسی پیدا نشد.");
+  return { bytes: row.photo, type: row.photoType };
+}
+
+function inspectionImage(value: string) {
+  const match = inspectionImageUrl.exec(value);
+  if (!match?.[1] || !match[2]) throw badRequest(inspectionImageError);
+  const [, photoType, encoded] = match;
+  const photo = Buffer.from(encoded, "base64");
+  const prefix = (bytes: number[], offset = 0) => bytes.every((byte, index) => photo[index + offset] === byte);
+  const valid = photoType === "image/jpeg" ? prefix([255, 216, 255])
+    : photoType === "image/png" ? prefix([137, 80, 78, 71, 13, 10, 26, 10])
+      : prefix([82, 73, 70, 70]) && prefix([87, 69, 66, 80], 8);
+  if (!valid || photo.length > inspectionImageLimit || photo.toString("base64") !== encoded) throw badRequest(inspectionImageError);
+  return { photo: new Uint8Array(photo), photoType };
 }
 
 export async function listIntake(warehouse: Warehouse, actor: Actor) {
@@ -169,12 +195,13 @@ export async function changeIntake(command: IntakeCommand, actor: Actor) {
         if (remaining.length !== command.lines.length || !remaining.every((line) => entered.has(line.id))) throw badRequest("مقدار همهٔ اقلام حواله را بررسی کنید.");
         const lines = remaining.map((line) => ({ ...entered.get(line.id)!, expected: line.remaining }));
         const different = lines.some((line) => line.qty !== line.expected || line.match !== "yes");
+        if (command.photo && (command.warehouse !== "raw" || !different)) throw badRequest("عکس فقط برای مغایرت ورود مواد اولیه ثبت می‌شود.");
         if (different || command.category) {
           if (!command.note) throw badRequest("توضیح مغایرت را وارد کنید.");
           await db.intakeIssue.create({ data: {
             intakeId: id, category: command.category ?? (lines.some((line) => line.match === "item") ? "کالای متفاوت"
               : lines.some((line) => line.match === "unit") ? "مشخصات متفاوت" : lines.some((line) => line.qty < line.expected) ? "کسری" : "اضافه"),
-            note: command.note, lines, at: BigInt(Date.now()),
+            note: command.note, lines, at: BigInt(Date.now()), ...(command.photo ? inspectionImage(command.photo) : {}),
           } });
         } else closed = await recordReceipt(db, record, id, lines, false, actor);
       } else if (command.action === "decide") {

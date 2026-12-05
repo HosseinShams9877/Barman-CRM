@@ -12,7 +12,9 @@
  * انقضای ۸ ساعته به‌جای ۳۶۵ روز، و بررسی server-side در هر درخواست.
  */
 import { prisma } from "../database/client";
-import { ROLES, type Role } from "../permissions/matrix";
+import type { Role, Permission } from "../permissions/matrix";
+import { resolvePanelFeatures, resolveRoleAccess, sessionRolesSelection } from "./role-access";
+import type { Feature } from "../permissions/features";
 import { SESSION_MAX_AGE_MS, SESSION_RENEW_AFTER_MS, buildSessionCookie } from "./cookie";
 import { issueToken, verifyToken } from "./token";
 import { unauthorized } from "../errors";
@@ -23,6 +25,8 @@ export type Session = {
   name: string;
   title: string | null;
   roles: Role[];
+  effectivePermissions?: Permission[];
+  panelFeatures?: Feature[];
   sessionVersion: number;
   /** زمان انقضای توکن (UTC ms — CD-06). */
   expiresAt: number;
@@ -30,15 +34,11 @@ export type Session = {
   needsRenew: boolean;
 };
 
-function isRole(key: string): key is Role {
-  return (ROLES as ReadonlyArray<string>).includes(key);
-}
-
 /** خواندن کاربر با نقش‌ها از DB. */
 export async function loadUserWithRoles(userId: string) {
   return prisma.user.findUnique({
     where: { id: userId },
-    include: { roles: { select: { roleKey: true } } },
+    include: { roles: { select: sessionRolesSelection } },
   });
 }
 
@@ -74,15 +74,15 @@ export async function resolveSession(
 
   const user = await loadUserWithRoles(payload.sub);
   if (!user) return null;
-  if (user.off) return null; // غیرفعال‌سازی کاربر (R-02 / AUTH §۲.۲ نکته ۵)
+  if (user.off || user.pending) return null;
   if (user.sessionVersion !== payload.sv) return null; // نشست باطل‌شده از سمت سرور
 
-  const roles = user.roles.map((r) => r.roleKey).filter(isRole);
   return {
     userId: user.id,
-    name: user.name,
+    name: user.displayName ?? user.name,
     title: user.title,
-    roles,
+    ...resolveRoleAccess(user.roles),
+    panelFeatures: resolvePanelFeatures(user.roles, user.featureOverrides),
     sessionVersion: user.sessionVersion,
     expiresAt: payload.exp,
     needsRenew: payload.exp - Date.now() < SESSION_RENEW_AFTER_MS,

@@ -107,10 +107,10 @@ describe("حالت‌های کوئری (CD-09)", () => {
     expect(screen.getByText("در حال بارگذاری حساب‌ها…")).toBeInTheDocument();
     await screen.findByText("شرکت نمونه");
 
-    expect(screen.getByText("AC-101")).toBeInTheDocument();
+    expect(screen.getByText("AC-۱۰۱")).toBeInTheDocument();
     expect(screen.getByText("همراه: ۰۹۱۲ ۱۲۳ ۴۵۶۷")).toBeInTheDocument();
-    expect(screen.getByText("۲")).toBeInTheDocument();
-    expect(screen.getByText("فعال")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "نوع مشتری" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "مشاهده پرونده" })).toBeInTheDocument();
     // تب فعال‌ها حساب غیرفعال را نشان نمی‌دهد (فاز ۱۰).
     expect(screen.queryByText("غیرفعال")).not.toBeInTheDocument();
     expect(screen.getByText(/صفحه ۱ از ۲/)).toBeInTheDocument();
@@ -118,8 +118,7 @@ describe("حالت‌های کوئری (CD-09)", () => {
 
     // تب «غیرفعال‌ها» حساب غیرفعال را جدا نشان می‌دهد.
     fireEvent.click(screen.getByRole("tab", { name: "غیرفعال‌ها" }));
-    expect(await screen.findByText("— بدون نام —")).toBeInTheDocument();
-    expect(screen.getByText("غیرفعال")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "فعال‌سازی" })).toBeInTheDocument();
   });
 
   it("لیست خالی → EmptyState", async () => {
@@ -180,7 +179,7 @@ describe("مجوزها در UI (CD-05)", () => {
     });
     renderList();
     await screen.findByText("شرکت نمونه");
-    expect(screen.queryByRole("button", { name: /حساب جدید/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /افزودن مشتری/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "ویرایش" })).not.toBeInTheDocument();
   });
 });

@@ -77,8 +77,8 @@ export const PANEL_NAVIGATION: Readonly<Record<Role, readonly NavGroup[]>> = {
       entries: [
         link("تنظیمات کالا", "/admin/product-settings", "gear", "catalog.products.read"),
         link("تنظیمات فروش", "/admin/sales-settings", "gear", "admin.settings"),
-        link("تنظیمات سرنخ و پیگیری", "/admin/leadcols", "grid", "admin.lists"),
-        link("سمت‌های مخاطبان", "/admin/contact-roles", "users", "admin.lists"),
+        link("تنظیمات سرنخ و پیگیری", "/admin/leadcols", "gear", "admin.lists"),
+        link("سمت‌های مخاطبان", "/admin/contact-roles", "gear", "admin.lists"),
         link("شماره‌گذاری و کدها", "/admin/numbering", "gear", "admin.settings"),
       ],
     },
@@ -139,11 +139,11 @@ export function panelHome(role: Role | undefined): string {
   return "/";
 }
 
-export function visibleEntries(group: NavGroup, permissions: ReadonlySet<Permission>): NavGroup {
+export function visibleEntries(group: NavGroup, permissions: ReadonlySet<Permission>, isVisible: (href: string) => boolean = () => true): NavGroup {
   const entries = group.entries.flatMap<NavItem | NavGroup>((entry) => {
     if ("href" in entry)
-      return !entry.permission || permissions.has(entry.permission) ? [entry] : [];
-    const nested = visibleEntries(entry, permissions);
+      return isVisible(entry.href) && (!entry.permission || permissions.has(entry.permission)) ? [entry] : [];
+    const nested = visibleEntries(entry, permissions, isVisible);
     return nested.entries.length ? [nested] : [];
   });
   return { ...group, entries };

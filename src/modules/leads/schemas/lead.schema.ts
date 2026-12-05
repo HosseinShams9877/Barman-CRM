@@ -120,6 +120,8 @@ export const createFollowupSchema = z
     note: z.string().trim().max(2048).default(""),
     /** تاریخ پیگیری بعدی — `YYYY/MM/DD` ارقام ASCII (CD-06 / PHASE_03 §۹). */
     nextAt: jalaliDateSchema.optional(),
+    nextAction: z.string().trim().max(100).optional(),
+    nextTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),
   })
   .refine((val) => val.result.length > 0 || val.note.length > 0, {
     message: "حداقل یکی از نتیجه یا یادداشت باید پر باشد.",

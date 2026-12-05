@@ -680,7 +680,7 @@ export function OrderDetail({ id }: OrderDetailProps) {
       ) : null}
 
       {editOpen ? (
-        <OrderFormDialog open onClose={() => setEditOpen(false)} order={order} />
+        <OrderFormDialog open onClose={() => setEditOpen(false)} order={order} canRecordCosts={me.data?.roles.includes("management")} />
       ) : null}
     </div>
   );

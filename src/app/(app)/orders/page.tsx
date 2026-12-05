@@ -1,4 +1,4 @@
-import { OrdersList } from "@modules/orders";
+import { OrdersWorkspace } from "@modules/orders/components/DepotQueue";
 
 /**
  * /orders — لیست سفارش‌ها/پیش‌فاکتورها (PHASE_04 §۱۰).
@@ -9,7 +9,7 @@ import { OrdersList } from "@modules/orders";
 export default function OrdersPage() {
   return (
     <div className="container-app py-8 flex flex-col gap-6">
-      <OrdersList />
+      <OrdersWorkspace />
     </div>
   );
 }

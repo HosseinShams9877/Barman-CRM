@@ -16,7 +16,7 @@ export function StockPanel() {
   const depotOperator = me.data?.roles.includes("depot");
   const canMove = me.data?.permissions.includes("inventory.moves");
   const canViewJobs = me.data?.permissions.includes("production.view");
-  return <><PageHeader icon="warehouse" title="موجودی انبارها" description="انبار دپو: محصول تولیدشده و نمایندگی (متری/عددی) · انبار کارگاه: مواد اولیه (کیلویی). همه ورود و خروج‌ها از سفارش، تولید و خرید ثبت می‌شود." />
+  return <><PageHeader icon="warehouse" title={depotOperator ? "موجودی انبار" : "موجودی انبارها"} />
     <div className="seg-tabs panel-tabs card" role="tablist" aria-label="انبارها">{[["depot","انبار دپو (محصولات)"],["raw","مواد اولیه کارگاه"],["in","ورود از تولید"],["out","خروج دستی کالا"],["moves","گردش انبار"]].filter(([key]) => key !== "out" || canMove).map(([key,label]) => <Link key={key} role="tab" aria-selected={tab === key} href={`#${key}`}>{label}</Link>)}</div>
     {tab === "raw" || tab === "depot" ? <StockView key={tab} warehouse={tab} /> : tab === "moves" ? <MovesTable /> : tab === "in" ? canViewJobs ? <JobList initialStatus="sent" /> : <StockView warehouse="depot" /> : depotOperator ? <StockExitPanel warehouse="depot" inline /> : canMove ? <MoveFormDialog open inline defaultWarehouse="depot" onClose={() => { window.location.hash = "moves"; }} /> : <p className="hint">دسترسی ثبت حرکت ندارید.</p>}
   </>;

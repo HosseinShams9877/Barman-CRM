@@ -10,7 +10,7 @@ import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission, shouldHideMoney } from "@core/permissions";
 import { parseOrFail, faErrorMap } from "@core/validation";
-import { listAllSuppliers, createSupplier } from "@modules/admin/services/supplier.service";
+import { readSupplierCatalog, createSupplier } from "@modules/admin/services/supplier.service";
 import { supplierSaveSchema } from "@modules/admin/schemas/admin.schema";
 
 /** GET /api/admin/suppliers — همه تأمین‌کنندگان (raw + agency). */
@@ -20,9 +20,7 @@ export async function GET(): Promise<Response> {
     const session = await requireSession(store.get(SESSION_COOKIE)?.value);
     requirePermission(session, "catalog.suppliers.read");
 
-    const items = await listAllSuppliers();
-
-    return NextResponse.json({ items }, { status: 200 });
+    return NextResponse.json(await readSupplierCatalog(shouldHideMoney(session)), { status: 200 });
   } catch (error) {
     return errorToResponse(error);
   }

@@ -1,130 +1,86 @@
-"use client";
+﻿"use client";
 
-import { useRef, useState } from "react";
-import { Button } from "@components/ui";
+import { useState } from "react";
+import { Button, Card } from "@components/ui";
 import { ErrorState, LoadingState } from "@components/feedback";
-import { useToast } from "@components/feedback";
-import { useLeadColsQuery, useSaveLeadColsMutation, type LeadColRow } from "../hooks/useAdmin";
-import { LEADCOLS_STAGES, LEADCOLS_DEFAULT_COLOR } from "../constants/leadcols";
+import { useLeadColsQuery, useSaveLeadColsMutation } from "../hooks/useAdmin";
+import { LEADCOLS_DEFAULT_COLOR } from "../constants/leadcols";
+import { leadSettingsStages, type LeadColumn, type LeadRule, type LeadSettings } from "../schemas/lead-settings.schema";
 import { stageLabel } from "@modules/leads/constants/STAGE";
 
-/**
- * تب «ستون‌های بورد سرنخ» در /admin — بازگردانده شده از Demo
- * (admin.js:135 leadColsView / lead-core.js colEditor).
- *
- * ساختار ساده: هر مرحله (raw/opp/pf) ستون‌های خود را با عنوان و رنگ
- * نشان می‌دهد؛ ویرایش عنوان/رنگ و افزودن/حذف ستون ممکن است. ذخیره در
- * ردیف List کلید "leadcols" (بدون تغییر schema).
- */
+const schedules = [
+  ["none", "بدون زمان‌بندی خودکار"], ["calendar", "باز کردن تقویم برای کارشناس"], ["delay", "ثبت پیگیری بعد از چند روز"],
+] as const;
+
 export function LeadColsPanel({ canEdit }: { canEdit: boolean }) {
   const query = useLeadColsQuery();
   const save = useSaveLeadColsMutation();
-  const toast = useToast();
-  const [draft, setDraft] = useState<LeadColRow[] | null>(null);
-  const newKey = useRef(0);
+  const [draft, setDraft] = useState<LeadSettings | null>(null);
 
-  if (query.isLoading) return <LoadingState label="در حال خواندن ستون‌ها" />;
-  if (query.isError) return <ErrorState message={query.error?.message ?? "خطا در خواندن ستون‌ها"} />;
-  if (query.data === undefined) return null;
+  if (query.isLoading) return <LoadingState label="در حال خواندن تنظیمات…" />;
+  if (query.isError) return <ErrorState message={query.error.message} />;
+  if (!query.data) return null;
 
-  const columns = draft ?? query.data.columns;
+  const settings = draft ?? query.data;
+  const { columns, rules } = settings;
+  const setColumns = (value: LeadColumn[]) => setDraft({ ...settings, columns: value });
+  const setRules = (value: LeadRule[]) => setDraft({ ...settings, rules: value });
+  const editRule = (index: number, patch: Partial<LeadRule>) => setRules(rules.map((rule, i) => i === index ? { ...rule, ...patch } : rule));
+  const destinations = columns.map((column) => ({ key: column.stage + ":" + column.key, label: stageLabel(column.stage) + " ← " + (column.label || "ستون جدید") }));
 
-  const setColumn = (index: number, patch: Partial<LeadColRow>): void => {
-    setDraft(columns.map((c, i) => (i === index ? { ...c, ...patch } : c)));
-  };
-
-  const addColumn = (stage: string): void => {
-    newKey.current += 1;
-    setDraft([
-      ...columns,
-      { stage, key: `col${newKey.current}`, label: "ستون جدید", color: LEADCOLS_DEFAULT_COLOR },
-    ]);
-  };
-
-  const removeColumn = (index: number): void => {
-    setDraft(columns.filter((_, i) => i !== index));
-  };
-
-  const handleSave = (): void => {
-    if (draft === null) return;
-    save.mutate(
-      { columns: draft },
-      {
-        onSuccess: () => {
-          toast.push("ستون‌های بورد ذخیره شد", "success");
-          setDraft(null);
-        },
-        onError: (err) => toast.push(err.message, "danger"),
-      },
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-6 p-4">
-      <p className="hint">
-        ستون‌های بورد هر مرحله در بخش سرنخ‌ها ({LEADCOLS_STAGES.map((s) => stageLabel(s)).join("، ")}).
-        کارشناس فروش و مدیر فروش از داخل بورد هم می‌توانند ستون‌ها را تغییر دهند (app/lead-core.js colEditor).
-      </p>
-
-      {LEADCOLS_STAGES.map((stage) => (
-        <section key={stage} className="ws-sec">
-          <h3 className="h4">{stageLabel(stage)}</h3>
-          <div className="cnt-list">
-            {columns
-              .map((c, i) => ({ c, i }))
-              .filter(({ c }) => c.stage === stage)
-              .map(({ c, i }) => (
-                <div key={c.key} className="cnt-row">
-                  <span className="color-dot" style={{ background: c.color }} aria-hidden="true" />
-                  <input
-                    className="input"
-                    value={c.label}
-                    disabled={!canEdit}
-                    aria-label="عنوان ستون"
-                    onChange={(e) => setColumn(i, { label: e.target.value })}
-                  />
-                  <input
-                    className="input"
-                    value={c.color}
-                    disabled={!canEdit}
-                    aria-label="رنگ ستون"
-                    onChange={(e) => setColumn(i, { color: e.target.value })}
-                  />
-                  {canEdit ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label="حذف ستون"
-                      onClick={() => removeColumn(i)}
-                    >
-                      حذف
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
-            {canEdit ? (
-              <Button variant="ghost" size="sm" onClick={() => addColumn(stage)}>
-                + ستون جدید
-              </Button>
-            ) : null}
+  return <form className="stack gap-4" onSubmit={(event) => {
+    event.preventDefault();
+    if (canEdit) save.mutate(settings, { onSuccess: () => setDraft(null) });
+  }}>
+    <Card className="stack gap-4">
+      <h2 className="h3">بعد از ثبت نتیجه تماس چه اتفاقی بیفتد؟</h2>
+      <p className="hint">انتقال در همان مرحله یا از سرنخ اولیه به فرصت تجاری انجام می‌شود.</p>
+      {rules.map((rule, index) => (
+        <div className="stack gap-2" key={index}>
+          <div className="toolbar panel-filter-bar">
+            <label className="field">نتیجه تماس<input className="input" required maxLength={80} disabled={!canEdit}
+              value={rule.title} onChange={(event) => editRule(index, { title: event.target.value })} /></label>
+            <label className="field">بعد از انتخاب نتیجه<select className="select" disabled={!canEdit}
+              value={rule.schedule} onChange={(event) => editRule(index, { schedule: event.target.value as LeadRule["schedule"] })}>
+              {schedules.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></label>
+            <label className="field">بعد از ذخیره، انتقال کارت به<select className="select" disabled={!canEdit}
+              value={rule.destination} onChange={(event) => editRule(index, { destination: event.target.value })}>
+              <option value="">کارت در ستون فعلی بماند</option>
+              {destinations.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+              {rule.destination && !destinations.some(({ key }) => key === rule.destination) ?
+                <option value={rule.destination}>ستون حذف شده · مقصد را تغییر دهید</option> : null}
+            </select></label>
+            {canEdit ? <Button variant="ghost" onClick={() => setRules(rules.filter((_, i) => i !== index))}>حذف ردیف</Button> : null}
           </div>
-        </section>
-      ))}
-
-      {canEdit ? (
-        <div className="flex gap-3">
-          <Button variant="primary" onClick={handleSave} disabled={draft === null || save.isPending}>
-            ذخیره ستون‌ها
-          </Button>
-          {draft !== null ? (
-            <Button variant="ghost" onClick={() => setDraft(null)}>
-              انصراف
-            </Button>
-          ) : null}
+          {rule.schedule !== "none" ? <div className="toolbar panel-filter-bar">
+            <label className="field">عنوان پیگیری<input className="input" maxLength={100} placeholder="مثلاً تماس دوباره"
+              value={rule.action} disabled={!canEdit} onChange={(event) => editRule(index, { action: event.target.value })} /></label>
+            {rule.schedule === "delay" ? <label className="field">تعداد روز تا پیگیری (۰ یعنی امروز)
+              <input className="input" type="number" min={0} max={365} disabled={!canEdit} value={rule.days}
+                onChange={(event) => editRule(index, { days: Number(event.target.value) })} /></label> : null}
+          </div> : null}
         </div>
-      ) : (
-        <p className="hint">فقط مشاهده — ویرایش برای مدیران سیستم ممکن است.</p>
-      )}
-    </div>
-  );
+      ))}
+      {canEdit ? <Button variant="ghost" onClick={() => setRules([...rules, { title: "", schedule: "none", destination: "", action: "", days: 0 }])}>+ افزودن نتیجه</Button> : null}
+    </Card>
+    {leadSettingsStages.map((stage) => (
+      <Card className="stack gap-3" key={stage}>
+        <h2 className="h3">{stageLabel(stage)}</h2>
+        {columns.map((column, index) => column.stage === stage ? (
+          <div className="toolbar panel-filter-bar" key={column.key}>
+            <label className="field">عنوان ستون<input className="input" required maxLength={80} disabled={!canEdit} value={column.label}
+              onChange={(event) => setColumns(columns.map((entry, i) => i === index ? { ...entry, label: event.target.value } : entry))} /></label>
+            {canEdit ? <Button variant="ghost" onClick={() => setColumns(columns.filter((_, i) => i !== index))}>حذف ردیف</Button> : null}
+          </div>
+        ) : null)}
+        {canEdit ? <Button variant="ghost" onClick={() => setColumns([...columns, {
+          stage, key: crypto.randomUUID(), label: "", color: LEADCOLS_DEFAULT_COLOR,
+        }])}>+ افزودن ستون</Button> : null}
+      </Card>
+    ))}
+    {save.isError ? <p className="field-error" role="alert">{save.error.message}</p> : null}
+    {save.isSuccess && !draft ? <p role="status">تنظیمات ذخیره شد.</p> : null}
+    {canEdit ? <div><Button type="submit" isLoading={save.isPending}>ذخیره تنظیمات</Button></div> : null}
+  </form>;
 }

@@ -208,6 +208,8 @@ export async function getLead(id: string): Promise<LeadDetail> {
       result: f.result,
       note: f.note,
       nextAt: f.nextAt,
+      ...(f.nextAction ? { nextAction: f.nextAction } : {}),
+      ...(f.nextTime ? { nextTime: f.nextTime } : {}),
       byUserId: f.byUserId,
       byName: f.byUserId ? byNames.get(f.byUserId) ?? null : null,
     })),

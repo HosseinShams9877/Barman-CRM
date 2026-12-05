@@ -34,7 +34,8 @@ export type DemoProduct = {
   active?: boolean;
   days?: number;
   sup?: string;
-  bom?: { m: string; q: number }[];
+  bomVersion?: number;
+  bom?: { m: string; q: number; inputQty?: number; inputUnit?: string }[];
 };
 
 export type DemoMaterial = {
@@ -53,6 +54,10 @@ export type DemoSupplier = {
   phone?: string;
   terms?: string;
   items?: string[];
+  bank?: string;
+  email?: string;
+  address?: string;
+  invoiceNumber?: string;
 };
 
 export type DemoSettings = {

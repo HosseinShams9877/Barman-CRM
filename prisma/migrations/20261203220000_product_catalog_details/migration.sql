@@ -1,0 +1,5 @@
+ALTER TABLE "products"
+  ADD COLUMN "brand" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN "specs" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN "custom_fields" JSONB NOT NULL DEFAULT '{}',
+  ADD COLUMN "variants" JSONB NOT NULL DEFAULT '[]';

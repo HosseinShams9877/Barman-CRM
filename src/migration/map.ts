@@ -105,6 +105,10 @@ export type MappedData = {
     phone: string;
     terms: string;
     items: unknown;
+    bank?: string;
+    email?: string;
+    address?: string;
+    invoiceNumber?: string;
     createdAt: number;
   }[];
   products: {
@@ -119,9 +123,10 @@ export type MappedData = {
     days: number;
     supplierId: string | null;
     colors: unknown;
+    bomVersion?: number;
     createdAt: number;
   }[];
-  bom: { productId: string; materialId: string; qty: number }[];
+  bom: { productId: string; materialId: string; qty: number; inputQty?: number; inputUnit?: string; position?: number }[];
   materials: {
     id: string;
     code: string;
@@ -395,6 +400,10 @@ export function mapMeta(meta: unknown, fallbackUsers: readonly { id: string; nam
     phone: String(sup?.phone ?? ""),
     terms: String(sup?.terms ?? ""),
     items: Array.isArray(sup?.items) ? sup.items : [],
+    bank: sup.bank,
+    email: sup.email,
+    address: sup.address,
+    invoiceNumber: sup.invoiceNumber,
     createdAt: now,
   }));
   const supplierIds = new Set(suppliers.map((x) => x.id));
@@ -413,13 +422,14 @@ export function mapMeta(meta: unknown, fallbackUsers: readonly { id: string; nam
       days: Number(p?.days ?? 0) || 0,
       supplierId,
       colors: Array.isArray(p?.colors) ? p.colors : [],
+      bomVersion: typeof p.bomVersion === "number" && Number.isInteger(p.bomVersion) && p.bomVersion > 0 ? p.bomVersion : undefined,
       createdAt: now,
     };
   });
 
   const bom: MappedData["bom"] = [];
   for (const p of cat?.products ?? []) {
-    for (const entry of p?.bom ?? []) {
+    for (const [position, entry] of (p?.bom ?? []).entries()) {
       const materialId = String(entry?.m ?? "");
       if (!materialIds.has(materialId)) {
         droppedFields.push({
@@ -429,7 +439,11 @@ export function mapMeta(meta: unknown, fallbackUsers: readonly { id: string; nam
         });
         continue;
       }
-      bom.push({ productId: String(p.id), materialId, qty: Number(entry?.q ?? 0) || 0 });
+      bom.push({
+        productId: String(p.id), materialId, qty: Number(entry?.q ?? 0) || 0, position,
+        inputQty: typeof entry.inputQty === "number" && Number.isFinite(entry.inputQty) && entry.inputQty > 0 ? entry.inputQty : undefined,
+        inputUnit: typeof entry.inputUnit === "string" ? entry.inputUnit : undefined,
+      });
     }
   }
   if (m.feed) droppedFields.push({ collection: "meta", id: "meta.json", fields: ["feed (مدل هدف وجود ندارد)"] });
