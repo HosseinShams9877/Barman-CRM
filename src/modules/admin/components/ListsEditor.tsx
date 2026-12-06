@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Icon } from "@components/ui/Icon";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
 import { LIST_KEYS, LIST_LABELS, linesToList, type ListKey } from "../constants/lists";
 import { useListsQuery, useSaveListsMutation } from "../hooks/useAdmin";
+import type { ListRevisions, ListRow } from "../services/lists.service";
 
 type Props = {
   /** مجوز ویرایش (admin.lists) — فقط admin/management (FULL). */
@@ -19,36 +20,36 @@ type Props = {
  * بازسازی admin.js:133: هر فهرست یک textarea با هر مورد در یک خط.
  * ذخیره همه فهرست‌ها با هم انجام می‌شود (admin.js:174).
  *
- * ویرایش‌های محلی روی نقشه `edits` نگه داشته می‌شوند و مقدار نمایش‌داده‌شده
- * پیش‌فرض از داده سرور است (بدون	effect همگان‌سازی — react-hooks lint).
+ * هنگام نخستین ویرایش، نسخه‌های دیده‌شده همراه متن فرم ثبت می‌شوند.
  */
 export function ListsEditor({ canEdit }: Props) {
   const query = useListsQuery();
   const saveMutation = useSaveListsMutation();
   const toast = useToast();
 
-  /** ویرایش‌های محلی به ازای کلید فهرست — مقدار غایب یعنی دست‌نخورده. */
-  const [edits, setEdits] = useState<Partial<Record<ListKey, string>>>({});
-
-  const serverTexts = useMemo(() => {
-    const map: Partial<Record<ListKey, string>> = {};
-    for (const row of query.data?.items ?? []) map[row.key] = row.items.join("\n");
-    return map;
-  }, [query.data]);
+  const [draft, setDraft] = useState<{ baseline: ListRow[]; edits: Partial<Record<ListKey, string>> }>();
+  const baseline = draft?.baseline ?? query.data?.items;
+  const textFor = (key: ListKey) => draft?.edits[key] ?? baseline?.find((row) => row.key === key)?.items.join("\n") ?? "";
+  const saving = saveMutation.isPending || (saveMutation.error?.code === "CONFLICT" && query.isFetching);
 
   const save = (): void => {
-    const lists = {} as Record<ListKey, string[]>;
-    for (const key of LIST_KEYS) {
-      lists[key] = linesToList(edits[key] ?? serverTexts[key] ?? "");
-    }
+    if (!baseline || saving) return;
+    const lists = Object.fromEntries(LIST_KEYS.map((key) => [key, linesToList(textFor(key))]));
+    const revisions = Object.fromEntries(baseline.map(({ key, rev }) => [key, rev])) as ListRevisions;
     saveMutation.mutate(
-      { lists },
+      { lists, revisions },
       {
         onSuccess: () => {
-          setEdits({});
+          setDraft(undefined);
           toast.push("فهرست‌ها ذخیره شد", "success");
         },
-        onError: (err) => toast.push(err instanceof ApiError ? err.message : "خطای غیرمنتظره.", "danger"),
+        onError: async (err) => {
+          toast.push(err instanceof ApiError ? err.message : "خطای غیرمنتظره.", "danger");
+          if (err instanceof ApiError && err.code === "CONFLICT") {
+            const fresh = await query.refetch();
+            if (fresh.isSuccess) setDraft((current) => current === draft ? undefined : current);
+          }
+        },
       },
     );
   };
@@ -59,7 +60,7 @@ export function ListsEditor({ canEdit }: Props) {
     <>
       <div className="ad-lists">
         {LIST_KEYS.map((key) => {
-          const value = edits[key] ?? serverTexts[key] ?? "";
+          const value = textFor(key);
           return (
             <section key={key} className="card os-sec">
               <h3><Icon name="list" size="icon-sm" /> {LIST_LABELS[key]}</h3>
@@ -68,9 +69,16 @@ export function ListsEditor({ canEdit }: Props) {
                 rows={7}
                 data-list={key}
                 aria-label={LIST_LABELS[key]}
-                disabled={!canEdit || saveMutation.isPending}
+                disabled={!canEdit || saving}
                 value={value}
-                onChange={(e) => setEdits((prev) => ({ ...prev, [key]: e.target.value }))}
+                onChange={(event) => {
+                  if (!baseline) return;
+                  const text = event.target.value;
+                  setDraft((previous) => ({
+                    baseline: previous?.baseline ?? baseline,
+                    edits: { ...previous?.edits, [key]: text },
+                  }));
+                }}
               />
               <small className="hint">هر مورد در یک خط</small>
             </section>
@@ -79,7 +87,7 @@ export function ListsEditor({ canEdit }: Props) {
       </div>
       {canEdit ? (
         <div className="os-bar">
-          <button type="button" className="btn btn-primary" data-lsave="" onClick={save} disabled={saveMutation.isPending}>
+          <button type="button" className="btn btn-primary" data-lsave="" onClick={save} disabled={saving}>
             <Icon name="checkCircle" size="icon-sm" />
             ذخیره فهرست‌ها
           </button>

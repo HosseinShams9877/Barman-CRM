@@ -7,6 +7,12 @@ import { featureForRoute } from "@core/permissions/features";
 import { Navbar } from "./Navbar";
 import { Sidebar } from "./Sidebar";
 
+const adminPanelRoutes = new Set([
+  "/admin/products", "/admin/materials", "/admin/bom", "/admin/suppliers",
+  "/admin/users", "/admin/staff", "/admin/leadcols", "/admin/contact-roles",
+  "/admin/sales-settings", "/admin/numbering", "/admin/product-settings",
+]);
+
 export type AppShellProps = {
   children: ReactNode;
 };
@@ -20,8 +26,10 @@ export function AppShell({ children }: AppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const pathname = usePathname();
   const me = useMeQuery();
-  const catalogShell = ["/admin/products", "/admin/materials", "/admin/bom", "/admin/suppliers", "/admin/users"].includes(pathname) && me.data?.roles[0] === "admin";
-  const feature = featureForRoute(pathname, me.data?.roles[0]);
+  const role = me.data?.roles[0];
+  const catalogShell = (role === "admin" && adminPanelRoutes.has(pathname)) ||
+    (role === "finance" && pathname === "/admin/staff");
+  const feature = featureForRoute(pathname, role);
   const restricted = feature && me.data?.panelFeatures && !me.data.panelFeatures.includes(feature);
   const close = () => setDrawerOpen(false);
 

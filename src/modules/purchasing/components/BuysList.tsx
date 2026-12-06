@@ -23,7 +23,7 @@ import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { toFaDigits, formatToman } from "@core/formatting";
 import { formatJalaliFa, parseJalali } from "@core/calendar";
 import { useSummaryQuery } from "@modules/home/hooks/useSummary";
-import { BUY_KIND_LABELS, BUY_STATUS_LABELS, BUY_STATUSES, visibleBuyKinds } from "../constants";
+import { BUY_KIND_LABELS, BUY_STATUS_LABELS, BUY_STATUS_TONE, BUY_STATUSES, visibleBuyKinds } from "../constants";
 import type { BuyKind, BuyStatus } from "../constants";
 import type { BuyListItem, BuyListItemNoMoney } from "../types/buy.types";
 import { useBuysQuery } from "../hooks/useBuys";
@@ -199,7 +199,7 @@ export function BuysList() {
               {key:"items",header:"اقلام",render:(row:Row)=>toFaDigits(row.itemCount)},
               ...moneyColumns,
               {key:"method",header:"روش پرداخت",render:(row:Row)=>row.chequeCount ? "چک" : "—"},
-              {key:"status",header:"وضعیت",render:(row:Row)=><span className="tag-chip" data-tone={statusTone(row.status)}>{BUY_STATUS_LABELS[row.status]}</span>},
+              {key:"status",header:"وضعیت",render:(row:Row)=><span className="tag-chip" data-tone={BUY_STATUS_TONE[row.status]}>{BUY_STATUS_LABELS[row.status]}</span>},
             ]}
           />
 
@@ -232,18 +232,4 @@ export function BuysList() {
       ) : null}
     </>
   );
-}
-
-/** تن رنگ برچسب وضعیت (CD-03 — فقط نام توکن، بدون رنگ خام). */
-function statusTone(status: BuyStatus): "info" | "success" | "warning" {
-  switch (status) {
-    case "req":
-      return "info";
-    case "ok":
-      return "info";
-    case "fin":
-      return "warning";
-    case "recv":
-      return "success";
-  }
 }

@@ -106,7 +106,7 @@ export async function runMigration(args: {
 
   // مرحله ۷ — صحه‌گذاری (شمارش تطبیقی + نمونه‌گیری ۱۰٪)
   // توجه: تعداد اسناد Demo به‌عنوان مبنای «مورد انتظار» گزارش می‌شود —
-  // هر اختلاف (مثل خرید آژانسی رد‌شده) یک ردیف شفاف در گزارش می‌شود.
+  // هر اختلاف شمارش در گزارش ثبت می‌شود.
   const expectedDocCounts: Record<string, number> = {
     accounts: snapshot.docs.accounts.length,
     leads: snapshot.docs.leads.length,

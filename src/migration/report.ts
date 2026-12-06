@@ -177,7 +177,7 @@ function buildDecisionsSection(report: MigrationReport, data: MappedData): strin
     "| `prod.start/end` (ms) → `YYYY/MM/DD` | CD-06 |",
     "| `prod.qc.good/waste` (per-product) → جمع‌جبری اعداد | qc هدف عددی است |",
     "| وضعیت خرید: draft/req→req، fin→ok، wait→fin، done/disc→recv | fin-core.js:14 ST |",
-    "| خرید آژانسی رد می‌شود (BuyItem فقط مواد خام) | schema فاز ۶ |",
+    "| قلم خرید مواد اولیه در materialId و قلم خرید نمایندگی در productId ذخیره می‌شود | Buy.kind و BuyItem در schema فعلی |",
     "| پسورد کاربران: reset هماهنگ با رمز اولیه | MIGRATION_STRATEGY §۴ |",
     "| کاربر `sys` (سیستمی) در LeadFollowup → null + گزارش | core.js:127 |",
     "| `meta.feed` منتقل نمی‌شود — مدل هدف وجود ندارد | — |",

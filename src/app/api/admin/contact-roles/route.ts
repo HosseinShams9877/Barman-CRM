@@ -4,27 +4,35 @@ import { z } from "zod";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { faErrorMap, parseOrFail } from "@core/validation";
 import { listLists, saveLists } from "@modules/admin/services/lists.service";
 
-const schema = z.array(z.string().trim().min(1).max(80)).max(256);
+const schema = z.object({
+  items: z.array(z.string().trim().min(1).max(80))
+    .min(1, "دست‌کم یک سمت تعریف کنید.").max(256)
+    .refine((items) => new Set(items).size === items.length, "عنوان‌ها باید کامل و یکتا باشند."),
+  rev: z.number().int().nonnegative().nullable(),
+});
 async function authorize() {
   const session = await requireSession((await cookies()).get(SESSION_COOKIE)?.value);
   requirePermission(session, "admin.lists");
+  requireFeature(session, "view:contact-roles");
 }
 export async function GET() {
   try {
     await authorize();
     const lists = await listLists();
-    return NextResponse.json({ items: lists.find(({ key }) => key === "roles")?.items ?? [] });
+    const roles = lists.find(({ key }) => key === "roles");
+    return NextResponse.json({ items: roles?.items ?? [], rev: roles?.rev ?? null });
   } catch (error) { return errorToResponse(error); }
 }
 export async function PUT(request: Request) {
   try {
     await authorize();
-    const items = parseOrFail(schema, await request.json().catch(() => null), faErrorMap);
-    const result = [...new Set(items)];
-    await saveLists({ lists: { roles: result } });
-    return NextResponse.json({ items: result });
+    const { items, rev } = parseOrFail(schema, await request.json().catch(() => null), faErrorMap);
+    const lists = await saveLists({ lists: { roles: items } }, { roles: rev });
+    const roles = lists.find(({ key }) => key === "roles");
+    return NextResponse.json({ items: roles?.items ?? [], rev: roles?.rev ?? null });
   } catch (error) { return errorToResponse(error); }
 }

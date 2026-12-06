@@ -63,7 +63,7 @@ function document(title: string, body: string): string {
 <style>
   * { box-sizing: border-box; }
   body { font-family: Tahoma, sans-serif; line-height: 1.6; margin: 0; padding: 16px; }
-  .print-page { max-width: 900px; margin: 0 auto; }
+  .print-page { width: 100%; min-width: 0; }
   .print-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
   .print-toolbar strong { font-size: 1.05rem; }
   .print-toolbar .spacer { flex: 1; }
@@ -71,18 +71,24 @@ function document(title: string, body: string): string {
   .print-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; border-bottom: 2px solid currentColor; padding-bottom: 12px; margin-bottom: 16px; }
   .print-title { font-size: 1.2rem; font-weight: 700; }
   .print-note { font-size: 0.85rem; }
-  .print-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 8px 16px; }
+  .print-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 8px 16px; }
   .print-meta-key { font-size: 0.78rem; opacity: 0.75; }
   h2 { font-size: 1rem; margin: 20px 0 8px; }
   .print-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-  .print-table th, .print-table td { padding: 8px; border-bottom: 1px solid currentColor; text-align: start; }
+  .print-table th, .print-table td { padding: 8px; border-bottom: 1px solid currentColor; text-align: start; overflow-wrap: anywhere; }
   .print-table th { font-weight: 700; }
-  .print-total { display: flex; flex-direction: column; gap: 8px; margin-inline-start: auto; min-width: 16rem; margin-top: 12px; }
+  .print-total { display: flex; flex-direction: column; gap: 8px; margin-inline-start: auto; min-width: min(100%, 16rem); margin-top: 12px; }
   .print-total-row { display: flex; justify-content: space-between; gap: 16px; }
   .print-total-row[data-bold="true"] { font-weight: 800; border-top: 2px solid currentColor; padding-top: 8px; }
   .text-muted { font-size: 0.85rem; }
   footer.print-note { margin-top: 24px; border-top: 1px solid currentColor; padding-top: 8px; }
-  @media print { .no-print { display: none; } body { padding: 0; } }
+  @media screen and (max-width: 500px) {
+    body { padding: 10px; }
+    .print-head, .print-total-row { gap: 8px; overflow-wrap: anywhere; }
+    .print-table { table-layout: fixed; }
+    .print-table th, .print-table td { padding: 4px; }
+  }
+  @media print { .no-print { display: none; } body { padding: 0; } .print-page { max-width: 900px; margin-inline: auto; } }
 </style>
 </head>
 <body>

@@ -2,10 +2,11 @@
  * آزمون سرویس ۷ فهرست و تنظیمات — PHASE_07 §۱۲.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@prisma/client";
 
 vi.mock("@core/database/client", () => ({
   prisma: {
-    list: { findMany: vi.fn(), upsert: vi.fn() },
+    list: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     setting: { findUnique: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   },
@@ -18,7 +19,8 @@ import { saveSettings } from "./settings.service";
 const mocked = vi.mocked(prisma) as unknown as {
   list: {
     findMany: ReturnType<typeof vi.fn>;
-    upsert: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
   };
   setting: {
     findUnique: ReturnType<typeof vi.fn>;
@@ -46,17 +48,28 @@ describe("listLists — ۷ فهرست", () => {
 });
 
 describe("saveLists", () => {
-  it("هر کلید upsert می‌شود و rev افزایش می‌یابد", async () => {
-    mocked.list.upsert.mockImplementation(async (a: never) => a as never);
+  it("requires a revision for every changed list", async () => {
+    await expect(saveLists({ lists: { sources: ["تماس"] } }, {})).rejects.toMatchObject({ status: 400 });
+    expect(mocked.list.update).not.toHaveBeenCalled();
+  });
 
-    await saveLists({ lists: { sources: ["تماس"], lost: ["قیمت"] } });
-    expect(mocked.list.upsert).toHaveBeenCalledTimes(2);
-    const call = mocked.list.upsert.mock.calls[0]![0] as {
-      where: { key: string };
-      update: { items: string[]; rev: { increment: number } };
-    };
-    expect(call.where.key).toBe("sources");
-    expect(call.update.rev).toEqual({ increment: 1 });
+  it("writes only the revisions read by the editor and rejects stale writes", async () => {
+    const revisions = { sources: 3, roles: null, results: null, lost: null, projects: null, channels: null, waste: null };
+    mocked.list.update.mockResolvedValueOnce({});
+    mocked.list.create.mockResolvedValueOnce({});
+    await saveLists({ lists: { sources: ["تماس"], roles: [] } }, revisions);
+    expect(mocked.list.update).toHaveBeenCalledWith({
+      where: { key: "sources", rev: 3 },
+      data: { items: ["تماس"], rev: { increment: 1 }, updatedAt: expect.any(Number) },
+    });
+    expect(mocked.list.create).toHaveBeenCalledWith({
+      data: { key: "roles", items: [], updatedAt: expect.any(Number) },
+    });
+    mocked.list.update.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("stale", {
+      code: "P2025",
+      clientVersion: Prisma.prismaVersion.client,
+    }));
+    await expect(saveLists({ lists: { sources: ["قیمت"] } }, revisions)).rejects.toMatchObject({ status: 409 });
   });
 });
 

@@ -8,7 +8,9 @@
  *  - هر فهرست در یک ردیف `List` با کلید یکتا.
  *  - `rev` در هر ذخیره یک واحد افزایش می‌یابد (R-06).
  */
+import { Prisma } from "@prisma/client";
 import { prisma } from "@core/database/client";
+import { badRequest, conflict } from "@core/errors";
 import { LIST_KEYS, LIST_LABELS, type ListKey } from "../constants/lists";
 import type { ListsSaveInput } from "../schemas/admin.schema";
 
@@ -17,18 +19,25 @@ export type ListRow = {
   key: ListKey;
   label: string;
   items: string[];
+  rev: number | null;
 };
+
+export type ListRevisions = Record<ListKey, number | null>;
 
 /** همه ۷ فهرست — ردیف‌های غایب با فهرست خالی برمی‌گردند. */
 export async function listLists(): Promise<ListRow[]> {
   const rows = await prisma.list.findMany();
-  const map = new Map(rows.map((r) => [r.key, r.items]));
+  const map = new Map(rows.map((row) => [row.key, row]));
 
-  return LIST_KEYS.map((key) => ({
-    key,
-    label: LIST_LABELS[key],
-    items: Array.isArray(map.get(key)) ? (map.get(key) as string[]) : [],
-  }));
+  return LIST_KEYS.map((key) => {
+    const row = map.get(key);
+    return {
+      key,
+      label: LIST_LABELS[key],
+      items: Array.isArray(row?.items) ? row.items.filter((item): item is string => typeof item === "string") : [],
+      rev: row?.rev ?? null,
+    };
+  });
 }
 
 /**
@@ -37,17 +46,24 @@ export async function listLists(): Promise<ListRow[]> {
  * کلیدهای ناشناخته در لایه Zod رد می‌شوند؛ اینجا هر کلید معتبر را
  * upsert می‌کنیم.
  */
-export async function saveLists(input: ListsSaveInput): Promise<ListRow[]> {
+export async function saveLists(input: ListsSaveInput, revisions: Partial<ListRevisions>): Promise<ListRow[]> {
   const ts = Date.now();
-  await prisma.$transaction(
-    Object.entries(input.lists).map(([key, items]) =>
-      prisma.list.upsert({
-        where: { key },
-        update: { items, updatedAt: ts, rev: { increment: 1 } },
-        create: { key, items, updatedAt: ts },
-      }),
-    ),
-  );
+  try {
+    await prisma.$transaction(LIST_KEYS.flatMap((key) => {
+      const items = input.lists[key];
+      if (!items) return [];
+      const create = { key, items, updatedAt: ts };
+      const update = { items, updatedAt: ts, rev: { increment: 1 } };
+      const rev = revisions[key];
+      if (rev === undefined) throw badRequest("نسخهٔ فهرست مشخص نشده است. صفحه را دوباره باز کنید.");
+      return [rev === null ? prisma.list.create({ data: create }) : prisma.list.update({ where: { key, rev }, data: update })];
+    }));
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2025", "P2034"].includes(error.code)) {
+      throw conflict("داده‌ها در پنجره دیگری تغییر کرده‌اند. تغییر را دوباره وارد کنید.");
+    }
+    throw error;
+  }
 
   return listLists();
 }

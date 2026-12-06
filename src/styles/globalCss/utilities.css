@@ -189,6 +189,8 @@
 
   /* === جدول === */
   .tbl-wrap {
+    min-inline-size: 0;
+    max-inline-size: 100%;
     overflow-x: auto;
     border-radius: var(--radius-sm);
   }
@@ -956,7 +958,7 @@
   .grid4 {
     display: grid;
     gap: var(--space-4);
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   @media (min-width: 768px) {

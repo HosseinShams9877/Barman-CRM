@@ -175,6 +175,7 @@ const handoffSchema = z.object({
 const buySchema = z.object({
   id: prefixedId("BY"),
   supplierId: z.string().nullable(),
+  kind: z.enum(["raw", "agency"]),
   status: z.enum(BUY_STATUSES as readonly [string, ...string[]]),
   total: z.number().int().nonnegative(),
   note: z.string(),
@@ -186,10 +187,11 @@ const buySchema = z.object({
 const buyItemSchema = z.object({
   id: z.string().min(1),
   buyId: prefixedId("BY"),
-  materialId: z.string().min(1),
+  materialId: z.string().min(1).nullable(),
+  productId: z.string().min(1).nullable(),
   qty: z.number().nonnegative(),
   price: z.number().int().nonnegative(),
-});
+}).refine(({ materialId, productId }) => (materialId === null) !== (productId === null), "هر قلم خرید باید دقیقاً یک ماده یا کالا داشته باشد.");
 
 const buyChequeSchema = z.object({
   id: z.string().min(1),
@@ -324,9 +326,18 @@ export function validateMapped(data: MappedData, ids: {
       rejected.push({ collection: "order_items", id: it.id, step: "validate", reason: `محصول مرجع وجود ندارد: ${it.productId}` });
     }
   }
+  const buyKinds = new Map(data.buys.map(({ id, kind }) => [id, kind]));
+  const agencyProducts = new Set(data.products.filter(({ line }) => line === "agency").map(({ id }) => id));
   for (const li of data.buyItems) {
-    if (!ids.materialIds.has(li.materialId)) {
+    if (li.materialId !== null && !ids.materialIds.has(li.materialId)) {
       rejected.push({ collection: "buy_items", id: li.id, step: "validate", reason: `ماده مرجع وجود ندارد: ${li.materialId}` });
+    }
+    if (li.productId !== null && !agencyProducts.has(li.productId)) {
+      rejected.push({ collection: "buy_items", id: li.id, step: "validate", reason: `کالای نمایندگی مرجع وجود ندارد: ${li.productId}` });
+    }
+    const kind = buyKinds.get(li.buyId);
+    if ((kind === "raw" && li.productId !== null) || (kind === "agency" && li.materialId !== null)) {
+      rejected.push({ collection: "buy_items", id: li.id, step: "validate", reason: "نوع قلم با نوع سند خرید همخوانی ندارد." });
     }
   }
   for (const b of data.buys) {

@@ -8,10 +8,10 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
-import { requirePermission, shouldHideMoney } from "@core/permissions";
+import { requirePermission } from "@core/permissions";
 import { parseOrFail, faErrorMap } from "@core/validation";
 import { listLists, saveLists } from "@modules/admin/services/lists.service";
-import { listsSaveSchema } from "@modules/admin/schemas/admin.schema";
+import { versionedListsSaveSchema } from "@modules/admin/schemas/admin.schema";
 
 /** GET /api/admin/lists — ۷ فهرست با برچسب فارسی. */
 export async function GET(): Promise<Response> {
@@ -36,9 +36,8 @@ export async function PUT(req: Request): Promise<Response> {
     requirePermission(session, "admin.lists");
 
     const raw = await req.json().catch(() => null);
-    const input = parseOrFail(listsSaveSchema, raw, faErrorMap);
-
-    const items = await saveLists(input);
+    const { lists, revisions } = parseOrFail(versionedListsSaveSchema, raw, faErrorMap);
+    const items = await saveLists({ lists }, revisions);
 
     return NextResponse.json({ items }, { status: 200 });
   } catch (error) {

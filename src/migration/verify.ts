@@ -75,7 +75,7 @@ const FIELD_MAP: Record<string, string[]> = {
     "stageAt",
     "due",
   ],
-  buys: ["supplierId", "status", "total", "createdAt"],
+  buys: ["supplierId", "kind", "status", "total", "createdAt"],
   moves: ["wh", "item", "qty", "kind", "ref", "at"],
 };
 

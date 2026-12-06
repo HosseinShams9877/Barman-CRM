@@ -40,7 +40,7 @@ export function AdminPage({ initialTab = "products", title, initialProductId }: 
   const permissions = new Set(me.data?.permissions ?? []);
   const visibleTabs = ADMIN_TABS.filter((t) => permissions.has(t.read));
   const requested = visibleTabs.find((t) => t.key === initialTab);
-  const current = requested ?? (initialTab === "lists" ? undefined : visibleTabs[0]);
+  const current = requested ?? (initialTab === "lists" || initialTab === "leadcols" ? undefined : visibleTabs[0]);
 
   if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
 
@@ -49,6 +49,14 @@ export function AdminPage({ initialTab = "products", title, initialProductId }: 
   }
 
   const canEdit = permissions.has(current.write);
+  if (current.key === "leadcols") {
+    return (
+      <div className="demo-products">
+        <header className="page-head"><div className="title-group"><h1>{title ?? current.label}</h1></div></header>
+        <LeadColsPanel canEdit={canEdit} />
+      </div>
+    );
+  }
   if (current.key === "lists") {
     return (
       <div className="admin-lists-page col" id="page">
@@ -103,7 +111,6 @@ export function AdminPage({ initialTab = "products", title, initialProductId }: 
       users ? <AccessPanel canEdit={canEdit} title={title ?? current.label} /> :
       <section className={current.key === "customers" ? "stack gap-4" : "card"} role="tabpanel" aria-label={current.label}>
         {current.key === "customers" ? <AccountList /> : null}
-        {current.key === "leadcols" ? <LeadColsPanel canEdit={canEdit} /> : null}
         {current.key === "accounttypes" ? <AccountTypesPanel canEdit={canEdit} /> : null}
         {current.key === "settings" ? <SettingsPanel canEdit={canEdit} /> : null}
       </section>}

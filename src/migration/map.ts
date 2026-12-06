@@ -248,6 +248,7 @@ export type MappedData = {
   buys: {
     id: string;
     supplierId: string | null;
+    kind: "raw" | "agency";
     status: string;
     total: number;
     note: string;
@@ -255,7 +256,7 @@ export type MappedData = {
     createdAt: number;
     updatedAt: number;
   }[];
-  buyItems: { id: string; buyId: string; materialId: string; qty: number; price: number }[];
+  buyItems: { id: string; buyId: string; materialId: string | null; productId: string | null; qty: number; price: number }[];
   buyCheques: { id: string; buyId: string; amount: number; due: string; sayad: string | null; status: string }[];
   buyStatusLogs: {
     id: string;
@@ -791,14 +792,13 @@ export function mapEntities(
       rejected.push({ collection: "buys", id: "?", step: "map", reason: "سند فاقد شناسه است" });
       continue;
     }
-    // خرید آژانسی (کالای نمایندگی) — BuyItem فقط مواد خام را پشتیبانی
-    // می‌کند (schema فاز ۶)؛ بدون اصلاح ساکت رد می‌شود.
-    if (b.kind === "agency") {
+    const kind = b.kind ?? "raw";
+    if (kind !== "raw" && kind !== "agency") {
       rejected.push({
         collection: "buys",
         id: b.id,
         step: "map",
-        reason: "خرید آژانسی — BuyItem فقط مواد خام را پشتیبانی می‌کند (schema فاز ۶)",
+        reason: `نوع خرید پشتیبانی نمی‌شود: ${String(kind)}`,
       });
       continue;
     }
@@ -819,6 +819,7 @@ export function mapEntities(
     buys.push({
       id: b.id,
       supplierId: typeof b.sup === "string" && b.sup.length > 0 ? b.sup : null,
+      kind,
       status,
       total,
       note: String(b.note ?? ""),
@@ -827,10 +828,12 @@ export function mapEntities(
       updatedAt: Math.max(created, lastLogT),
     });
     for (const [i, ln] of lines.entries()) {
+      const item = String(ln.item ?? "");
       buyItems.push({
         id: childId(b.id, "li", i),
         buyId: b.id,
-        materialId: String(ln.item ?? ""),
+        materialId: kind === "raw" ? item : null,
+        productId: kind === "agency" ? item : null,
         qty: Number(ln.qty ?? 0) || 0,
         price: Number(ln.price ?? 0) || 0,
       });

@@ -65,6 +65,10 @@ export const listsSaveSchema = z.object({
 
 export type ListsSaveInput = z.infer<typeof listsSaveSchema>;
 
+export const versionedListsSaveSchema = listsSaveSchema.extend({
+  revisions: z.record(z.enum(LIST_KEYS), z.number().int().nonnegative().nullable()),
+});
+
 /** اطلاعات شرکت — فیلدهای admin.js:143. */
 const companySchema = z.object({
   name: z.string().trim().max(96).default(""),

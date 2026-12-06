@@ -26,7 +26,7 @@ import type {
 import type {
   userCreateSchema,
   userUpdateSchema,
-  listsSaveSchema,
+  versionedListsSaveSchema,
   settingsSaveSchema,
   supplierSaveSchema,
 } from "../schemas/admin.schema";
@@ -40,7 +40,7 @@ type MaterialSave = z.input<typeof materialSaveSchema>;
 type BomSave = z.input<typeof bomSaveSchema>;
 type UserCreate = z.input<typeof userCreateSchema>;
 type UserUpdate = z.input<typeof userUpdateSchema>;
-type ListsSave = z.input<typeof listsSaveSchema>;
+type ListsSave = z.input<typeof versionedListsSaveSchema>;
 type SettingsSave = z.input<typeof settingsSaveSchema>;
 type SupplierSave = z.input<typeof supplierSaveSchema>;
 
@@ -238,7 +238,11 @@ export function useSaveListsMutation() {
   return useMutation<{ items: ListRow[] }, ApiError, ListsSave>({
     mutationFn: (input) =>
       apiFetch<{ items: ListRow[] }>("/api/admin/lists", { method: "PUT", json: input }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: queryKeys.admin.lists() }),
+    onMutate: () => queryClient.cancelQueries({ queryKey: queryKeys.admin.lists() }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.admin.lists(), data);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.admin.panelSetting("contact-roles") });
+    },
   });
 }
 

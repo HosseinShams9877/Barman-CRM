@@ -5,9 +5,8 @@
  *
  * نگاشت به Demo (app/fin-core.js:9-17 — ST):
  *   req  ≈ ST.req  «درخواست کمبود (از تولید)» — فقط در این وضعیت ویرایش می‌شود.
- *   ok   ≈ مرحله تأیید مدیر (PHASE_06 §۶ وضعیت جدید — Demo بین این دو حالت
- *          پیش‌نویس/req داشت؛ نقشه راه چرخه ۴ وضعیتی را تعریف کرده است).
- *   fin  ≈ ST.fin  «منتظر پرداخت مالی» — چک‌ها صادر و ثبت می‌شوند.
+ *   ok   ≈ ST.fin  «در انتظار تأیید مالی».
+ *   fin  ≈ ST.wait «در انتظار تحویل به انبار» — تأیید مالی انجام شده است.
  *   recv ≈ ST.done «وارد انبار شد» — حرکت‌های ورود `buy` ساخته می‌شوند.
  *
  * انتقال غیرمجاز (مثلاً req → recv) در سرور رد می‌شود (PHASE_06 §۸).
@@ -20,16 +19,16 @@ export type BuyStatus = (typeof BUY_STATUSES)[number];
 /** برچسب فارسی وضعیت‌ها — برای نمایش در UI. */
 export const BUY_STATUS_LABELS: Readonly<Record<BuyStatus, string>> = {
   req: "درخواست خرید",
-  ok: "تأیید شد",
-  fin: "منتظر پرداخت مالی",
+  ok: "در انتظار تأیید مالی",
+  fin: "در انتظار تحویل به انبار",
   recv: "وارد انبار شد",
 };
 
 /** نشانگر رنگی وضعیت (معادل color در Demo ST) — فقط display. */
 export const BUY_STATUS_TONE: Readonly<Record<BuyStatus, "info" | "success" | "warning" | "neutral">> = {
   req: "neutral",
-  ok: "info",
-  fin: "warning",
+  ok: "warning",
+  fin: "info",
   recv: "success",
 };
 

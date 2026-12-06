@@ -329,6 +329,7 @@ export async function loadAll(
     data: data.buys.map((b) => ({
       id: b.id,
       supplierId: b.supplierId,
+      kind: b.kind,
       status: b.status,
       total: b.total,
       note: b.note,
@@ -343,6 +344,7 @@ export async function loadAll(
         id: bi.id,
         buyId: bi.buyId,
         materialId: bi.materialId,
+        productId: bi.productId,
         qty: bi.qty,
         price: bi.price,
       })),

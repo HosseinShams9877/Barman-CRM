@@ -324,14 +324,16 @@ describe("mapEntities — مرحله ۴: orders", () => {
 describe("mapEntities — مرحله ۴: buys", () => {
   const { data, rejected } = mapEntities(DOCS);
 
-  it("خرید آژانسی رد می‌شود (BuyItem فقط مواد خام)", () => {
-    expect(rejected).toHaveLength(1);
-    expect(rejected[0]).toMatchObject({ collection: "buys", id: "BY-303", step: "map" });
-    expect(rejected[0]!.reason).toContain("آژانسی");
+  it("خرید نمایندگی و مرجع کالای آن را حفظ می‌کند", () => {
+    expect(rejected).toEqual([]);
+    expect(data.buys.find(({ id }) => id === "BY-303")).toMatchObject({ kind: "agency", status: "fin" });
+    expect(data.buyItems.find(({ buyId }) => buyId === "BY-303")).toMatchObject({
+      materialId: null, productId: "a1", qty: 200, price: 520000,
+    });
   });
 
   it("وضعیت done → recv", () => {
-    expect(data.buys).toHaveLength(1);
+    expect(data.buys).toHaveLength(2);
     expect(data.buys[0]).toMatchObject({ id: "BY-301", status: "recv", supplierId: "s1", total: 27000000 });
   });
 
@@ -342,7 +344,7 @@ describe("mapEntities — مرحله ۴: buys", () => {
   });
 
   it("statusLog: آخرین ورقی به وضعیت نهایی تصحیح می‌شود", () => {
-    expect(data.buyStatusLogs).toHaveLength(2);
+    expect(data.buyStatusLogs.filter(({ buyId }) => buyId === "BY-301")).toHaveLength(2);
     expect(data.buyStatusLogs[0]).toMatchObject({ fromStatus: null, toStatus: "req" });
     // متن log برای «مالی پرداخت کرد» fin می‌دهد ولی وضعیت نهایی recv است.
     expect(data.buyStatusLogs[1]).toMatchObject({ fromStatus: "req", toStatus: "recv" });

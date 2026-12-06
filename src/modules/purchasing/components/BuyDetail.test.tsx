@@ -230,6 +230,7 @@ describe("BuyDetail", () => {
     detail = buyBase("fin");
     renderDetail();
     await awaitLoaded();
+    expect(screen.getByText("در انتظار تحویل به انبار")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "رسید انبار" }));
     await waitFor(() => expect(lastCall("POST", "/receive").json).toEqual({ rev: 3 }));
   });

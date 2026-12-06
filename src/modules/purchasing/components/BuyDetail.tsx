@@ -21,7 +21,7 @@ import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { toFaDigits, formatToman } from "@core/formatting";
 import { ApiError } from "@core/errors";
 import { formatJalaliFa, parseJalali, instantToJalaliIso } from "@core/calendar";
-import { BUY_STATUS_LABELS, CHEQUE_STATUS_LABELS } from "../constants";
+import { BUY_STATUS_LABELS, BUY_STATUS_TONE, CHEQUE_STATUS_LABELS } from "../constants";
 import type { BuyStatus } from "../constants";
 import { useBuyDetailQuery } from "../hooks/useBuys";
 import {
@@ -97,7 +97,7 @@ export function BuyDetail({ id }: BuyDetailProps) {
           <h1 className="h1">
             خرید <span dir="ltr">{toFaDigits(buy.invoiceNumber ?? buy.id)}</span>
           </h1>
-          <span className="tag-chip" data-tone={buy.status === "recv" ? "success" : buy.status === "fin" ? "warning" : "info"}>
+          <span className="tag-chip" data-tone={BUY_STATUS_TONE[buy.status]}>
             {BUY_STATUS_LABELS[buy.status]}
           </span>
         </div>
@@ -151,7 +151,7 @@ export function BuyDetail({ id }: BuyDetailProps) {
         <Card>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
             <div>
-              <dt>تأمین‌کننده</dt>
+              <dt>{buy.kind === "agency" ? "نمایندگی" : "تأمین‌کننده"}</dt>
               <dd>{buy.supplierName ?? "— بدون تأمین‌کننده —"}</dd>
             </div>
             <div>

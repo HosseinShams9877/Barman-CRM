@@ -1,6 +1,7 @@
 /* Shared panel layout from the fixed-navigation demo. */
 .app-shell {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   min-height: 100dvh;
 }
@@ -15,6 +16,7 @@
   margin: 0;
   padding: 8px clamp(12px, 3vw, 44px);
   gap: 12px;
+  min-inline-size: 0;
 }
 
 .main-content {
@@ -263,7 +265,7 @@
 }
 .admin-lists-page .ad-lists {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 12px;
   padding: 12px;
 }
@@ -329,6 +331,18 @@
 
 .dialog-backdrop-full {
   padding: 0;
+}
+
+.staff-header, .staff-tabs, .staff-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.staff-header { justify-content: space-between; border-bottom: 1px solid var(--palette-staff-line); padding-bottom: 8px; }
+.staff-tabs [aria-pressed="true"] { background: var(--palette-access-tab); color: var(--color-on-primary); }
+.staff-toolbar { justify-content: space-between; margin-block: 12px; }
+.staff-toolbar input { width: min(100%, 360px); }
+.staff-table { min-inline-size: 0; overflow-x: auto; }
+.staff-table td > div { min-inline-size: 0; overflow-wrap: anywhere; }
+.staff-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 500px) {
+  .staff-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
 .dialog.dialog-full {
@@ -570,9 +584,7 @@
 [data-catalog-shell] .workspace {
   grid-column: 2;
   grid-row: 1;
-  width: min(100%, 1360px);
-  margin: auto;
-  margin-block-start: 0;
+  width: 100%;
   padding: 34px clamp(18px, 3vw, 44px);
 }
 
@@ -598,6 +610,20 @@
 }
 
 [data-catalog-shell] .menu-toggle { display: none; }
+
+@media (max-width: 375px) {
+  .app-shell .topbar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .app-shell .topbar .crumbs { gap: 4px; overflow-wrap: anywhere; }
+  .app-shell .topbar .top-search { grid-column: 1 / -1; }
+  .tbl-responsive td[data-label] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+}
 
 @media (max-width: 850px) {
   [data-catalog-shell] .workspace { padding: 22px 14px; }

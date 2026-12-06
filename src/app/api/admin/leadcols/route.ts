@@ -10,8 +10,9 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
-import { errorToResponse } from "@core/errors";
-import { requireAnyPermission } from "@core/permissions";
+import { errorToResponse, forbidden } from "@core/errors";
+import { hasPermission, requireAnyPermission } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { parseOrFail, faErrorMap } from "@core/validation";
 import { getLeadSettings, saveLeadCols } from "@modules/admin/services/leadcols.service";
 import { defaultLeadRules, leadSettingsSchema } from "@modules/admin/schemas/lead-settings.schema";
@@ -22,6 +23,11 @@ export async function GET(): Promise<Response> {
     const store = await cookies();
     const session = await requireSession(store.get(SESSION_COOKIE)?.value);
     requireAnyPermission(session, ["leads.view", "admin.lists"]);
+    const features = session.panelFeatures;
+    if (features && !(
+      (hasPermission(session, "leads.view") && features.includes("path:leads")) ||
+      (hasPermission(session, "admin.lists") && features.includes("view:lead-settings"))
+    )) throw forbidden();
 
     const { columns, rules } = await getLeadSettings();
     return NextResponse.json({ columns, rules }, { status: 200 });
@@ -36,6 +42,7 @@ export async function PUT(req: Request): Promise<Response> {
     const store = await cookies();
     const session = await requireSession(store.get(SESSION_COOKIE)?.value);
     requireAnyPermission(session, ["admin.lists"]);
+    requireFeature(session, "view:lead-settings");
 
     const raw = await req.json().catch(() => null);
     const input = parseOrFail(leadSettingsSchema, raw, faErrorMap);

@@ -145,15 +145,27 @@ describe("دروازه خروج ۳: مسیرهای فقط-مدیر (admin.users 
         k === "sources" ? ["تماس"] : [],
       ]),
     );
+    const revisions = Object.fromEntries(Object.keys(all).map((key) => [key, null]));
     const res = await listsPUT(
       new Request("http://x/api/admin/lists", {
         method: "PUT",
-        body: JSON.stringify({ lists: all }),
+        body: JSON.stringify({ lists: all, revisions }),
       }),
     );
     expect(res.status).toBe(200);
     const args = vi.mocked(listsService.saveLists).mock.calls[0];
     expect(args?.[0]).toEqual({ lists: all });
+    expect(args?.[1]).toEqual(revisions);
+  });
+
+  it("PUT /api/admin/lists rejects a write without its snapshot revisions", async () => {
+    seedSession(["management"]);
+    const res = await listsPUT(new Request("http://x/api/admin/lists", {
+      method: "PUT",
+      body: JSON.stringify({ lists: { sources: ["تماس"] } }),
+    }));
+    expect(res.status).toBe(400);
+    expect(listsService.saveLists).not.toHaveBeenCalled();
   });
 
   it("PUT /api/admin/lists → ۴۰۳ برای production ( با وجود دید materials/bom)", async () => {

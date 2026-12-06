@@ -125,9 +125,7 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
     run = result as unknown as RunResult;
     const report = run.report;
 
-    expect(report.rejected).toEqual([
-      { collection: "buys", id: "BY-303", step: "map", reason: expect.stringContaining("آژانسی") },
-    ]);
+    expect(report.rejected).toEqual([]);
     expect(report.referentialIssues.some((i) => i.ref === "sys")).toBe(true);
 
     const loaded = report.loaded;
@@ -135,7 +133,7 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
     expect(loaded["accounts"]).toBe(23);
     expect(loaded["leads"]).toBe(29);
     expect(loaded["orders"]).toBe(19);
-    expect(loaded["buys"]).toBe(5); // ۶ سند — یک خرید آژانسی رد شد (گزارش شده)
+    expect(loaded["buys"]).toBe(6);
     expect(loaded["jobs"]).toBe(1);
     expect(loaded["moves"]).toBe(70);
 
@@ -158,13 +156,18 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
     expect(loaded["cheques"]).toBe(9);
     expect(loaded["stageLogs"]).toBe(83);
     expect(loaded["handoffs"]).toBe(3);
-    expect(loaded["buyItems"]).toBe(9); // ۱۱ سطر — ۲ سطر خرید آژانسی رد شد
+    expect(loaded["buyItems"]).toBe(11);
     expect(loaded["buyCheques"]).toBe(4);
-    expect(loaded["buyStatusLogs"]).toBe(14 - 2); // log خرید آژانسی رد شد
+    expect(loaded["buyStatusLogs"]).toBe(14);
 
-    // --- شمارش تطبیقی: اختلاف خرید آژانسی یک ردیف گزارش می‌شود ---
     const buyDiff = report.verification.countDiffs.find((d) => d.collection === "buys");
-    expect(buyDiff).toEqual({ collection: "buys", expected: 6, actual: 5 });
+    expect(buyDiff).toBeUndefined();
+    const agencyBuy = await prisma.buy.findUnique({ where: { id: "BY-303" }, include: { items: true } });
+    expect(agencyBuy?.kind).toBe("agency");
+    expect(agencyBuy?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ productId: "a1", materialId: null, qty: 200 }),
+      expect.objectContaining({ productId: "a2", materialId: null, qty: 80 }),
+    ]));
 
     // --- نمونه‌گیری ۱۰٪: همه نمونه‌ها تطابق دارند ---
     const mismatched = report.verification.sampling.filter((s) => !s.matched);
@@ -238,8 +241,7 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
     const written = readFileSync(REPORT_OUT, "utf-8");
     expect(written).toContain("MIGRATION_REPORT");
     expect(written).toContain("| accounts | 23 | 23 |");
-    expect(written).toContain("| buys | 6 | 5 |");
-    expect(written).toContain("BY-303");
+    expect(written).toContain("| buys | 6 | 6 |");
     expect(written).toContain("barman1405");
   });
 
@@ -262,7 +264,8 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
       expect(snapshot2.docs.accounts).toHaveLength(23);
       expect(snapshot2.docs.leads).toHaveLength(29);
       expect(snapshot2.docs.orders).toHaveLength(19);
-      expect(snapshot2.docs.buys).toHaveLength(5);
+      expect(snapshot2.docs.buys).toHaveLength(6);
+      expect(snapshot2.docs.buys.find((buy) => (buy as { id: string }).id === "BY-303")).toMatchObject({ kind: "agency" });
       expect(snapshot2.docs.jobs).toHaveLength(1);
       expect(snapshot2.docs.moves).toHaveLength(70);
       // seq-*.txt بازنویسی شده‌اند
@@ -293,7 +296,7 @@ async function makeReader(prisma: PrismaClient) {
         },
       }) as never,
     buy: (id: string) =>
-      prisma.buy.findUnique({ where: { id }, select: { supplierId: true, status: true, total: true, createdAt: true } }) as never,
+      prisma.buy.findUnique({ where: { id }, select: { supplierId: true, kind: true, status: true, total: true, createdAt: true } }) as never,
     move: (id: string) =>
       prisma.move.findUnique({ where: { id }, select: { wh: true, item: true, qty: true, kind: true, ref: true, at: true } }) as never,
   };
