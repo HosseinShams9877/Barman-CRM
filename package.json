@@ -47,6 +47,9 @@
     "typescript": "^6.0.3",
     "vitest": "^5.1.0"
   },
+  "prisma": {
+    "seed": "node --experimental-strip-types src/core/database/seed.ts"
+  },
   "allowScripts": {
     "prisma@6.19.3": true,
     "@prisma/client@6.19.3": true,

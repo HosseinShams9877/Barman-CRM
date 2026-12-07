@@ -4,6 +4,8 @@ export type DepotStockRow = {
   code: string;
   unit: string;
   color: string;
+  model: string;
+  grade: string;
   supplier: string | null;
   onHand: number;
   reserved: number;

@@ -237,6 +237,9 @@ export async function loadAll(
       skipped: o.skipped as object,
       planBuilder: o.planBuilder as object | null,
       ...(o.issuedInvoice ? { issuedInvoice: o.issuedInvoice } : {}),
+      ...(o.issuedProfit ? { issuedProfit: o.issuedProfit } : {}),
+      costOfGoodsSold: o.costOfGoodsSold,
+      directExpenses: o.directExpenses,
       backNote: o.backNote as object | null,
       smOk: o.smOk as object | null,
       mgrOk: o.mgrOk as object | null,
@@ -265,6 +268,7 @@ export async function loadAll(
         price: it.price,
         discount: it.discount,
         color: it.color,
+        unitCost: it.unitCost,
       })),
     });
   }
@@ -430,6 +434,9 @@ export async function loadAll(
         at: BigInt(m.at),
         byUserId: m.byUserId,
         note: m.note,
+        model: m.model ?? "",
+        color: m.color ?? "",
+        grade: m.grade ?? "",
       })),
     });
   }

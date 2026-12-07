@@ -205,6 +205,7 @@ export function MovesTable({ defaultWarehouse = "" }: { defaultWarehouse?: Wareh
                 render: (row: MoveRow) => (
                   <span>
                     {row.itemName} <span className="text-muted" dir="ltr">({row.itemCode})</span>
+                    {(row.model || row.color || row.grade) && <small className="text-muted"> · {[row.model, row.color, row.grade].filter(Boolean).join(" · ")}</small>}
                   </span>
                 ),
               },

@@ -72,6 +72,7 @@ export function MoveFormDialog({ open, onClose, inline = false, defaultWarehouse
   const [itemId, setItemId] = useState("");
   const [qty, setQty] = useState("");
   const [note, setNote] = useState("");
+  const [variant, setVariant] = useState({ model: "", color: "", grade: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   /** اقلام قابل انتخاب بر اساس انبار — مواد در raw، محصولات در depot. */
@@ -88,6 +89,7 @@ export function MoveFormDialog({ open, onClose, inline = false, defaultWarehouse
     setWh(value);
     setKindIdx(0);
     setItemId("");
+    setVariant({ model: "", color: "", grade: "" });
     setErrors({});
   };
 
@@ -110,6 +112,7 @@ export function MoveFormDialog({ open, onClose, inline = false, defaultWarehouse
         qty: kindOption.value === "adj" ? kindOption.dir * qtyNum : qtyNum,
         kind: kindOption.value,
         note: note.trim(),
+        ...(wh === "depot" ? variant : {}),
       },
       {
         onSuccess: () => {
@@ -213,6 +216,10 @@ export function MoveFormDialog({ open, onClose, inline = false, defaultWarehouse
           ) : null}
         </div>
 
+        {wh === "depot" && ([ ["model", "مدل"], ["color", "رنگ"], ["grade", "درجه"] ] as const).map(([key, label]) => (
+          <Input key={key} id={`move-${key}`} label={label} value={variant[key]} maxLength={64} error={errors[key]}
+            onChange={(event) => setVariant((current) => ({ ...current, [key]: event.target.value }))} />
+        ))}
         <Input
           id="move-qty"
           name="qty"

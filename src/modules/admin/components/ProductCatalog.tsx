@@ -111,14 +111,14 @@ function ProductDetails({ info, fields, onClose }: {
   </dialog>;
 }
 
-export function ProductCatalog({ canEdit, title, showMaterials = false, canEditMaterials = false }: {
-  canEdit: boolean; title?: string; showMaterials?: boolean; canEditMaterials?: boolean;
+export function ProductCatalog({ canEdit, title, showMaterials = false, canEditMaterials = false, initialLine = "prod" }: {
+  canEdit: boolean; title?: string; showMaterials?: boolean; canEditMaterials?: boolean; initialLine?: CatalogLine | "raw";
 }) {
   const query = useProductCatalogQuery();
   const search = useRef<HTMLInputElement>(null);
   const scroll = useRef({ prod: 0, agency: 0, raw: 0 });
   const restoreScroll = useRef(false);
-  const [line, setLine] = useState<CatalogLine | "raw">("prod");
+  const [line, setLine] = useState<CatalogLine | "raw">(initialLine === "raw" && !showMaterials ? "prod" : initialLine);
   const [filters, setFilters] = useState({ prod: emptyFilter, agency: emptyFilter, raw: emptyFilter });
   const [productLine, setProductLine] = useState<CatalogLine>("prod");
   const [details, setDetails] = useState<ProductAdminRow | null>(null);

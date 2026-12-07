@@ -180,6 +180,8 @@ export type OrderListItem = {
     startedAt: number | null;
     acceptedAt: number | null;
     deliveryDue: number | null;
+    completedAt?: number | null;
+    grade?: number | null;
     items: { productId: string; productName: string; qty: number; color: string; unit: string }[];
   };
   /** سررسید نهایی — `YYYY/MM/DD` ارقام ASCII یا null. */
@@ -314,6 +316,7 @@ export type OrderListResult<T = OrderListItem | OrderListItemNoMoney> = {
   page: number;
   pageSize: number;
   invoiceStages?: { stage: number; confirmed: boolean }[];
+  reviewAgents?: { id: string; name: string }[];
 };
 
 export type OrderListParams = {

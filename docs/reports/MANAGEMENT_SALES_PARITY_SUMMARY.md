@@ -1,6 +1,6 @@
 # Management, Sales, and Admin parity summary
 
-Review date 2026-12-06. Fully matched means the destination passed the agreed main-page sign-off for structure, controls, filters, columns, and styling. Detailed reports retain workflow, fixture, and measurement differences. The build gate uses webpack. [Latest browser comparisons](../../.cache/exact-copy/management-sales/session-destination-workflows/comparison.json)
+Review date 2026-12-06. The next parity pass and its current destination table are in the full report. Fully matched means the destination passed the agreed main-page sign-off for structure, controls, filters, columns, and styling. Detailed reports retain workflow, fixture, and measurement differences. The build gate uses webpack. [Full parity report](FULL_PARITY_COMPLETION_REPORT.md) · [Browser comparisons from this pass](../../.cache/exact-copy/management-sales/session-destination-workflows/comparison.json)
 
 | Panel | Destination | Status and remaining difference |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ Review date 2026-12-06. Fully matched means the destination passed the agreed ma
 | Management | `/finance#rec-c` | Not matched. Chrome verified cheque completion, Sayad validation, Jalali receipt date, editor, Tehran time and registration. Recorded clearance history and paired dialog geometry remain open. |
 | Management | `/finance#pay-c` | Not matched. Chrome verified cheque completion, Sayad validation, Jalali handoff date, editor, Tehran time and registration. Recorded payment history and paired dialog geometry remain open. |
 | Management | `/production` | Fully matched for the main production queue. Chrome matched the five columns, queue actions, search, and reset. Earlier workflow checks covered accepting, starting, and rolling back on shortage. The stock-production editor and mobile review dimensions differ. |
-| Management | `/stock` | Not matched. The tabs, seven headings, search, and reset passed. CRM movement records lack model and grade dimensions, so the grade filter has no populated choices and historical variant balances differ. |
+| Management | `/stock` | Not matched. The tabs, seven headings, search, and reset passed. The next pass verified seeded model and grade values in Chrome. Historical variant balances and reservation allocation still differ. |
 | Management | `/stock/intake/depot/review` | Not matched. Chrome verified the six columns and an approved discrepancy with the voucher left open. The detail, quantity, location and archive variants still differ. |
 | Management | `/stock/exits/depot/review` | Not matched. Chrome matched both tabs and the six columns and persisted a return reason. The request and receipt dialog structure and shortages and delivered variants still differ. |
 | Management | `/stock/intake/raw/review` | Not matched. Chrome matched search and columns and persisted a required return note. The date and quantity inputs, hidden tabs and approved-quantity table still differ. |
@@ -33,7 +33,7 @@ Review date 2026-12-06. Fully matched means the destination passed the agreed ma
 | Sales | `/orders?task=draft` | Not matched. Chrome verified the owned draft queue, amount and create launcher. The active archive redirects this task URL to invoices. The CRM retains the legacy file action and its remaining form differences. |
 | Sales | `/orders?task=send` | Not matched. Chrome verified channel validation, a signed preview, movement to stage 5 and the lead reminder. The active archive redirects the queue path, and its public document link and print layout differ. |
 | Sales | `/orders?task=wait` | Not matched. Chrome verified the read-only Finance group and the newly sent order. The active archive redirects the queue URL and the agreement file layout remains different. |
-| Sales | `/leads` | Not matched. Chrome verified the board, list, search, card movement, new lead, scheduled follow-up, and bulk preview and confirmation. The CRM quick view still differs from the archive's lead detail, opportunity conversion, and lost-lead dialogs. |
+| Sales | `/leads` | Signed off with minor gaps. Chrome verified the board, list, search, card movement, new lead, scheduled follow-up, and bulk preview and confirmation. The next pass verified lead detail, opportunity conversion and loss. Exact dialog geometry and all role-conditioned actions remain open. |
 | Sales | `/invoices` | Fully matched for the main list and detail. Chrome verified the two tabs and ownership checks. Earlier evidence covers columns, pagination, partial settlements, and PDF. Minor dimensions are in the Sales report. |
 | Sales | `/orders/new` | Fully matched. Chrome entered a custom unit price, corrected the payment balance, and verified the contact, price, and terms on the stage-2 quote. |
 | Sales | `/orders` | Not matched. The Chrome-verified redirect reaches invoices, which still has the layout and workflow differences above. |

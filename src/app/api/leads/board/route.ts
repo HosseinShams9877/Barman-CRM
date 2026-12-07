@@ -16,7 +16,7 @@ export async function GET(request: Request) {
     requirePermission(session, "leads.view");
     requireFeature(session, "path:leads");
     const scope = { userId: session.userId, restrictToOwner: !hasPermission(session, "leads.viewAll") };
-    const salesPanel = session.roles.includes("sales") && new URL(request.url).searchParams.get("view") === "sales";
+    const salesPanel = session.roles.some((role) => role === "sales" || role === "salesManager") && new URL(request.url).searchParams.get("view") === "sales";
     return NextResponse.json(await getLeadBoard(scope, salesPanel));
   } catch (error) { return errorToResponse(error); }
 }
@@ -44,7 +44,7 @@ export async function PUT(request: Request) {
     const session = await requireSession((await cookies()).get(SESSION_COOKIE)?.value);
     requirePermission(session, "leads.edit");
     requireFeature(session, "path:leads");
-    if (!session.roles.includes("sales")) throw forbidden();
+    if (!session.roles.some((role) => role === "sales" || role === "salesManager")) throw forbidden();
     const input = parseOrFail(z.object({ stage: z.enum(["raw", "opp"]),
       names: z.array(z.string().trim().min(1).max(45)).min(1).max(30) }), await request.json().catch(() => null), faErrorMap);
     return NextResponse.json(await saveSalesLeadLabels(session.userId, input.stage, input.names));

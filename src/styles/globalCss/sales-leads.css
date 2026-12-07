@@ -76,6 +76,10 @@
 .lead-action-dialog .lead-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 9px; }
 .lead-action-dialog .lead-form-grid .field { margin-top: 7px; }
 .lead-action-dialog .lead-review { overflow-wrap: anywhere; padding-inline-start: 24px; }
+.lead-action-dialog .lead-detail-actions { margin-block: 9px; }
+.lead-action-dialog .history { list-style: none; margin: 0; padding: 0; }
+.lead-action-dialog .history li { border-bottom: 1px solid var(--palette-panel-line); padding: 12px 0; overflow-wrap: anywhere; }
+.lead-action-dialog .history li:last-child { border-bottom: 0; }
 .lead-action-dialog .lead-previous-call { margin-block: 8px 12px; padding: 9px 12px; border: 1px solid var(--palette-lead-previous-border); border-radius: 9px; background: var(--palette-customer-facts); }
 .lead-action-dialog .error { color: var(--palette-catalog-error); }
 .lead-action-dialog [hidden], .sales-leads [hidden] { display: none; }

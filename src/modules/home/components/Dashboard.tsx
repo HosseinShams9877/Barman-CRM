@@ -69,16 +69,18 @@ export function Dashboard() {
   if (!w) return <LoadingState label="در حال بارگذاری میز کار…" />;
   const permissions = new Set(me.data.permissions);
   // Demo sales-manager.js replaces the introductory heading and inserts the review queue.
-  if (role === "management") {
+  if (role === "management" || role === "salesManager") {
+    const management = role === "management";
     return <div className="demo-products management-home">
       <div className="page-head">
-        <h1>میز کار مدیر</h1>
+        <h1>{management ? "میز کار مدیر" : "میز کار مدیر فروش"}</h1>
         <div className="actions">
-          {permissions.has("orders.create") ? <NewOrderAction canRecordCosts quoteRole="management">ثبت فاکتور</NewOrderAction> : null}
-          {permissions.has("purchasing.edit") ? <Link className="btn" href="/buys?new=1"><span aria-hidden="true">+</span> خرید مواد اولیه</Link> : null}
+          {permissions.has("orders.create") && (me.data.panelFeatures?.includes("quoteCreate") ?? true)
+            ? <NewOrderAction className="primary" canRecordCosts={management} quoteRole={role}>{management ? "ثبت فاکتور" : "ثبت پیش‌فاکتور"}</NewOrderAction> : null}
+          {management && permissions.has("purchasing.edit") ? <Link className="btn" href="/buys?new=1"><span aria-hidden="true">+</span> خرید مواد اولیه</Link> : null}
         </div>
       </div>
-      {permissions.has("orders.view") ? <ManagementReviewQueue /> : null}
+      {permissions.has("orders.view") ? <ManagementReviewQueue salesManager={!management} /> : null}
       {permissions.has("reports.view") && permissions.has("money.view") ? <DashboardFollowup /> : null}
     </div>;
   }
@@ -88,7 +90,7 @@ export function Dashboard() {
     .sort((a, b) => a.order.due - b.order.due);
   const next = waiting[0];
   const late = waiting.filter((x) => x.order.due < w.now).length;
-  const hasSide = ["salesManager", "finance", "depot"].includes(role);
+  const hasSide = ["finance", "depot"].includes(role);
   const deskTitle = role === "depot" ? "انبار مرکزی (دپو)" : `میز کار ${ROLE_LABELS[role]}`;
   return (
     <div className="home-workspace">
@@ -217,38 +219,6 @@ export function Dashboard() {
         </div>
         {hasSide ? (
           <aside className="hm-col hm-side">
-            {role === "salesManager" ? (
-              <section className="card hm-w">
-                <div className="pv-h">
-                  <h3>
-                    <Icon name="phone" size="icon-sm" />
-                    پیگیری‌های امروز
-                  </h3>
-                  <Link className="link" href="/leads">
-                    سرنخ‌ها
-                  </Link>
-                </div>
-                {w.followups.length ? (
-                  <ul>
-                    {w.followups.map((l) => (
-                      <li key={l.id}>
-                        <Link href={"/leads?q=" + encodeURIComponent(l.customer)}>
-                          <b>{l.customer}</b>
-                          <small>
-                            {l.note || "تماس"} · {toFaDigits(l.due)}
-                          </small>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="hm-none">
-                    <Icon name="checkCircle" size="icon-sm" />
-                    پیگیری امروز ندارید
-                  </p>
-                )}
-              </section>
-            ) : null}
             {w.finance ? (
               <section className="card hm-w">
                 <div className="pv-h">

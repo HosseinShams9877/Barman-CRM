@@ -50,7 +50,7 @@ export const PANEL_NAVIGATION: Readonly<Record<Role, readonly NavGroup[]>> = {
         link("تنظیمات کالا", "/admin/product-settings", "gear", "catalog.products.read"),
         link("مغایرت‌های دپو", "/stock/intake/depot/review", "warehouse", "inventory.view"),
         link("تأیید خروج دستی دپو", "/stock/exits/depot/review", "box", "inventory.view"),
-        link("تأیید خروج مواد اولیه", "/stock/exits/raw/review", "upload", "inventory.view"),
+        link("تأیید خروج مواد اولیه", "/stock/exits/raw/review", "box", "inventory.view"),
         link("گزارش مالی و سوددهی", "/reports#fin", "chart", "reports.view"),
       ],
     },

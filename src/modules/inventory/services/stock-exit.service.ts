@@ -57,7 +57,7 @@ function totalByItem(lines: readonly { itemId: string; qty: number }[]) {
 }
 
 // Demo depot-manual.js reserves reviewed exits. The stock ledger remains the source of on-hand quantities.
-async function shortages(db: Db, warehouse: StockExitWarehouse, lines: readonly { itemId: string; name: string; qty: number; unit: string }[], ignoreExit?: string) {
+async function shortages(db: Db, warehouse: StockExitWarehouse, lines: readonly Omit<StockExitRow["lines"][number], "id" | "price">[], ignoreExit?: string) {
   const totals = totalByItem(lines);
   const items = [...totals.keys()];
   const stock = await db.move.groupBy({ by: ["item"], where: { wh: warehouse, item: { in: items } }, _sum: { qty: true } });
@@ -75,11 +75,22 @@ async function shortages(db: Db, warehouse: StockExitWarehouse, lines: readonly 
     for (const row of orders) reserved.set(row.productId, row._sum.qty ?? 0);
     for (const row of exits) reserved.set(row.itemId, (reserved.get(row.itemId) ?? 0) + (row._sum.qty ?? 0));
   }
-  return lines.filter((line, index) => lines.findIndex(({ itemId }) => itemId === line.itemId) === index).flatMap((line) => {
+  const missingItems = lines.filter((line, index) => lines.findIndex(({ itemId }) => itemId === line.itemId) === index).flatMap((line) => {
     const available = roundQty(Math.max(0, (onHand.get(line.itemId) ?? 0) - (reserved.get(line.itemId) ?? 0)));
     const missing = roundQty((totals.get(line.itemId) ?? 0) - available);
     return missing > 0 ? [line.name + " · کسری " + missing + " " + line.unit] : [];
   });
+  if (warehouse !== "depot" || missingItems.length) return missingItems;
+  const exact = await Promise.all(lines.filter((line) => [line.model, line.color, line.grade].some((field) => typeof field === "string")).map(async (line) => {
+    const variant = { model: line.model ?? "", color: line.color ?? "", grade: line.grade ?? "" };
+    const [balance, holds] = await Promise.all([
+      db.move.aggregate({ where: { wh: warehouse, item: line.itemId, ...variant }, _sum: { qty: true } }),
+      db.stockExitLine.aggregate({ where: { itemId: line.itemId, ...variant, exit: { warehouse, status: "approved", ...(ignoreExit ? { id: { not: ignoreExit } } : {}) } }, _sum: { qty: true } }),
+    ]);
+    const missing = roundQty(line.qty - Math.max(0, (balance._sum.qty ?? 0) - (holds._sum.qty ?? 0)));
+    return missing > 0 ? `${[line.name, variant.model, variant.color, variant.grade].filter(Boolean).join(" · ")} · کسری ${missing} ${line.unit}` : null;
+  }));
+  return exact.filter((entry): entry is string => entry !== null);
 }
 
 async function draftLines(db: Db, input: CreateStockExit) {
@@ -91,7 +102,12 @@ async function draftLines(db: Db, input: CreateStockExit) {
   return input.lines.map((line) => {
     const item = catalog.get(line.itemId);
     if (!item) throw badRequest("قلم انتخاب‌شده در کاتالوگ وجود ندارد.");
-    return { ...line, name: item.name, unit: item.unit };
+    if (input.warehouse === "depot" && ["عدد", "شاخه", "بسته", "متر طول قطعه"].includes(item.unit) && !Number.isInteger(line.qty)) {
+      throw badRequest("کالا و مقدار معتبر با واحد همان کالا را وارد کنید.");
+    }
+    const { model, color, grade, ...amount } = line;
+    return { ...amount, ...(input.warehouse === "depot" && [model, color, grade].some((field) => field !== undefined)
+      ? { model: model ?? "", color: color ?? "", grade: grade ?? "" } : {}), name: item.name, unit: item.unit };
   });
 }
 
@@ -197,6 +213,7 @@ export async function changeStockExit(id: string, command: ChangeStockExit, acto
           id: "RC-" + id + "-" + index,
           wh: warehouse, item: line.itemId, qty: -line.qty, kind: warehouse === "raw" ? "use" : "out",
           ref: id, at: BigInt(jalaliToInstant(day)), byUserId: actor.userId, note: current.reason + " · " + current.recipient,
+          ...(warehouse === "depot" && line.model !== null ? { model: line.model, color: line.color ?? "", grade: line.grade ?? "" } : {}),
         })) });
         Object.assign(data, {
           status: "delivered", exitDate: command.date, deliveredTo: command.deliveredTo || null, deliveryNote: command.note,

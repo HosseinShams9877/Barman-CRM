@@ -12,17 +12,18 @@ async function authorize() {
   const session = await requireSession((await cookies()).get(SESSION_COOKIE)?.value);
   requirePermission(session, "customers.view");
   requireFeature(session, "path:customers");
-  if (!session.roles.includes("sales")) throw forbidden();
-  return session;
+  const team = session.roles.includes("salesManager");
+  if (!team && !session.roles.includes("sales")) throw forbidden();
+  return { session, ownerId: team ? undefined : session.userId };
 }
 
 export async function GET(request: Request) {
   try {
-    const session = await authorize();
+    const { session, ownerId } = await authorize();
     const { customer, q } = parseOrFail(salesCustomerQuery, Object.fromEntries(new URL(request.url).searchParams), faErrorMap);
     const viewOrders = hasPermission(session, "orders.view");
-    const data = customer ? await readSalesCustomer(customer, session.userId, viewOrders)
-      : { items: await listSalesCustomers(q, session.userId, viewOrders) };
+    const data = customer ? await readSalesCustomer(customer, ownerId, viewOrders)
+      : { items: await listSalesCustomers(q, ownerId, viewOrders) };
     return NextResponse.json(data);
   } catch (error) {
     return errorToResponse(error);
@@ -31,10 +32,10 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const session = await authorize();
+    const { session, ownerId } = await authorize();
     requirePermission(session, "customers.edit");
     const input = parseOrFail(salesCustomerSave, await request.json().catch(() => null), faErrorMap);
-    return NextResponse.json(await saveSalesCustomer(input, session.userId, hasPermission(session, "orders.view")));
+    return NextResponse.json(await saveSalesCustomer(input, ownerId, hasPermission(session, "orders.view")));
   } catch (error) {
     return errorToResponse(error);
   }

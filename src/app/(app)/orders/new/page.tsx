@@ -17,10 +17,10 @@ export default function NewOrderPage() {
   const me = useMeQuery();
   if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
   const role = me.data?.roles[0];
-  const quoteRole = role === "management" || role === "sales" ? role : undefined;
+  const quoteRole = role === "management" || role === "sales" || role === "salesManager" ? role : undefined;
   const backHref = quoteRole
     ? search.get("from") === "draft" && role === "sales" ? "/orders?task=draft"
-      : search.get("from") === "invoices" ? "/invoices" : search.has("lead") && role === "sales" ? "/leads" : "/"
+      : search.get("from") === "invoices" ? "/invoices" : search.has("lead") && role !== "management" ? "/leads" : "/"
     : "/orders";
   return (
     <div className="container-app py-8">

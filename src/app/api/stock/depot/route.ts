@@ -6,12 +6,15 @@ import { errorToResponse } from "@core/errors";
 import { requirePermission } from "@core/permissions";
 import { faErrorMap, parseOrFail } from "@core/validation";
 import { depotStock } from "@modules/inventory/services/depot-stock.service";
+import { depotVariantField } from "@modules/inventory/schemas/move.schema";
 import { orderOwnerScope } from "@modules/orders/lib/order-permissions";
 
 const querySchema = z.object({
   line: z.enum(["prod", "agency"]),
   productId: z.string().trim().min(1).max(64).optional(),
-  color: z.string().trim().max(64).optional(),
+  color: depotVariantField,
+  model: depotVariantField,
+  grade: depotVariantField,
 });
 
 export async function GET(request: Request): Promise<Response> {

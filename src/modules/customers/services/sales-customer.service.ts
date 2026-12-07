@@ -8,17 +8,17 @@ import { getSettings } from "@modules/settings";
 import { readContactRoles } from "./contact-roles.service";
 import type { SalesCustomerSave } from "../schemas/sales-customer.schema";
 
-function scope(ownerId: string, canViewOrders: boolean): Prisma.AccountWhereInput {
+function scope(ownerId: string | undefined, canViewOrders: boolean): Prisma.AccountWhereInput {
   return {
     kind: { not: "unknown" },
-    OR: [{ ownerId }, ...(canViewOrders ? [{ orders: { some: { ownerId } } }] : [])],
+    ...(ownerId ? { OR: [{ ownerId }, ...(canViewOrders ? [{ orders: { some: { ownerId } } }] : [])] } : {}),
   };
 }
 
 const normalizeSearch = (value: string) => toEnDigits(value).toLowerCase().replace(/[يى]/g, "ی").replace(/ك/g, "ک")
   .replace(/[\s‌]+/g, "").replace(/[–—−]/g, "-");
 
-export async function listSalesCustomers(query: string, ownerId: string, canViewOrders: boolean) {
+export async function listSalesCustomers(query: string, ownerId: string | undefined, canViewOrders: boolean) {
   const accounts = await prisma.account.findMany({
     where: scope(ownerId, canViewOrders),
     select: { id: true, name: true, invoiceNumber: true, kind: true, partyKind: true,
@@ -35,7 +35,7 @@ export async function listSalesCustomers(query: string, ownerId: string, canView
   }).sort((first, second) => first.name.localeCompare(second.name, "fa"));
 }
 
-export async function readSalesCustomer(id: string, ownerId: string, canViewOrders: boolean) {
+export async function readSalesCustomer(id: string, ownerId: string | undefined, canViewOrders: boolean) {
   const account = await prisma.account.findFirst({
     where: { id, ...scope(ownerId, canViewOrders) },
     select: { id: true, name: true, kind: true, partyKind: true, invoiceNumber: true, address: true, city: true, email: true, nid: true,
@@ -64,7 +64,7 @@ export async function readSalesCustomer(id: string, ownerId: string, canViewOrde
   };
 }
 
-export async function saveSalesCustomer(input: SalesCustomerSave, ownerId: string, canViewOrders: boolean) {
+export async function saveSalesCustomer(input: SalesCustomerSave, ownerId: string | undefined, canViewOrders: boolean) {
   const { id, phones, contacts, updatedAt, kind, ...values } = input;
   const stale = () => conflict("اطلاعات در پنجره دیگری تغییر کرده است. فرم را دوباره باز کنید.");
   try {

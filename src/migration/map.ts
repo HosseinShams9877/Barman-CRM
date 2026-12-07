@@ -27,6 +27,34 @@ import type {
   DemoProduct,
 } from "./demo-types";
 import { ROLE_LABELS, ROLES } from "@core/permissions/matrix";
+import { invoiceProfit, type InvoiceProfit } from "../modules/orders/lib/invoiceProfit";
+
+function recordedCost(value: unknown) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const amount = Number(value);
+  return Number.isSafeInteger(amount) && amount >= 0 ? amount : null;
+}
+
+function mapIssuedProfit(order: DemoOrder): InvoiceProfit | undefined {
+  const version = order.issuedInvoice;
+  const amounts = version?.amounts;
+  if (!version || !amounts || !Number.isFinite(amounts.net) || !Array.isArray(amounts.lines)) return;
+  if (amounts.lines.some((line) => !line || !Number.isFinite(line.qty))) return;
+  const snapshotCosts = amounts.lines.map((line) => ({ qty: line.qty, unitCost: recordedCost(line.it?.unitCost) }));
+  const invoiceCost = Object.hasOwn(version, "costOfGoodsSold") ? version.costOfGoodsSold : order.costOfGoodsSold;
+  const expenses = Object.hasOwn(version, "directExpenses") ? version.directExpenses : order.directExpenses;
+  const hasMalformedLine = amounts.lines.some((line, index) => line.it?.unitCost !== null
+    && line.it?.unitCost !== undefined && snapshotCosts[index]?.unitCost === null);
+  const invalidExpenses = expenses !== undefined && expenses !== null && expenses !== "" && recordedCost(expenses) === null;
+  // The fixed-navigation snapshot presents these amounts directly in toman.
+  const toRial = (amount: number | null) => amount === null ? null : amount * 10;
+  const profit = invoiceProfit(amounts.net * 10, {
+    items: snapshotCosts.map((line) => ({ ...line, unitCost: toRial(line.unitCost) })),
+    costOfGoodsSold: toRial(recordedCost(invoiceCost)), directExpenses: toRial(recordedCost(expenses)),
+  });
+  if (hasMalformedLine) return { ...profit, cost: null, gross: null, net: null };
+  return invalidExpenses ? { ...profit, net: null } : profit;
+}
 
 /**
  * کاربران پیش‌فرض Demo — app/core.js:122-131 (USERS0).
@@ -194,6 +222,9 @@ export type MappedData = {
     skipped: unknown;
     planBuilder: unknown;
     issuedInvoice?: { plan: { kind: string; amount: number; due: string | null; label: string }[] } | null;
+    issuedProfit?: InvoiceProfit;
+    costOfGoodsSold?: number | null;
+    directExpenses?: number | null;
     backNote: unknown;
     smOk: unknown;
     mgrOk: unknown;
@@ -211,7 +242,7 @@ export type MappedData = {
     createdAt: number;
     updatedAt: number;
   }[];
-  items: { id: string; orderId: string; productId: string; qty: number; price: number; discount: number; color: string }[];
+  items: { id: string; orderId: string; productId: string; qty: number; price: number; discount: number; color: string; unitCost?: number | null }[];
   payments: {
     id: string;
     orderId: string;
@@ -328,6 +359,9 @@ export type MappedData = {
     at: number;
     byUserId: string | null;
     note: string;
+    model?: string;
+    color?: string;
+    grade?: string;
   }[];
   /** فیلدهای Demo که مدل هدف ندارند — گزارش شفاف (R-27). */
   droppedFields: { collection: string; id: string; fields: string[] }[];
@@ -666,6 +700,7 @@ export function mapEntities(
         label: String(entry.note ?? ""),
       });
     }
+    const issuedProfit = mapIssuedProfit(o);
     orders.push({
       id: o.id,
       accountId: typeof o.acct === "string" && o.acct.length > 0 ? o.acct : null,
@@ -685,6 +720,9 @@ export function mapEntities(
       skipped: Array.isArray(o.skipped) ? o.skipped : [],
       planBuilder: isRecord(o.pb) ? o.pb : null,
       issuedInvoice: plan.length ? { plan } : null,
+      ...(issuedProfit ? { issuedProfit } : {}),
+      ...(o.costOfGoodsSold !== undefined ? { costOfGoodsSold: recordedCost(o.costOfGoodsSold) } : {}),
+      ...(o.directExpenses !== undefined ? { directExpenses: recordedCost(o.directExpenses) } : {}),
       backNote: isRecord(o.backNote) ? o.backNote : null,
       smOk: isRecord(o.smOk) ? o.smOk : null,
       mgrOk: isRecord(o.mgrOk) ? o.mgrOk : null,
@@ -725,6 +763,7 @@ export function mapEntities(
         // اقلام Demo تخفیف قلم ندارند (order.js — فاز ۴ §۶).
         discount: 0,
         color: String(it.color ?? ""),
+        ...(it.unitCost !== undefined ? { unitCost: recordedCost(it.unitCost) } : {}),
       });
     }
 
@@ -1028,6 +1067,9 @@ export function mapEntities(
       at: normalizeInstant(mv.t) ?? 0,
       byUserId: typeof mv.by === "string" && mv.by.length > 0 ? mv.by : null,
       note: String(mv.note ?? ""),
+      ...(typeof mv.model === "string" ? { model: mv.model.trim() } : {}),
+      ...(typeof mv.color === "string" ? { color: mv.color.trim() } : {}),
+      ...(typeof mv.grade === "string" ? { grade: mv.grade.trim() } : {}),
     });
   }
 

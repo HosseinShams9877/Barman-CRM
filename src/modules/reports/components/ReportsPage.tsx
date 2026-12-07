@@ -7,7 +7,7 @@ import { PageHeader } from "@components/shared/PageHeader";
 import { Icon } from "@components/ui/Icon";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { ErrorState, LoadingState } from "@components/feedback";
-import { toFaDigits, formatToman } from "@core/formatting";
+import { toFaDigits, formatNumber, formatToman } from "@core/formatting";
 import {
   REPORT_DAYS,
   REPORT_KINDS,
@@ -63,13 +63,19 @@ function GeneralReports() {
         description="همه اعداد از خود سرنخ‌ها، سفارش‌ها، تولید و خریدها حساب می‌شود."
       />
 
-      <div className="card report-filters" role="group" aria-label="فیلتر گزارش">
-        <div className="field">
-          <label className="field-label" htmlFor="r-days">
-            بازه
-          </label>
+      <div className="seg-tabs ld-tabs card" role="tablist" aria-label="نوع گزارش">
+        {tabs.map((k) => (
+          <Link key={k} href={`#${k}`} role="tab" data-tab={k} aria-selected={k === kind}>
+            {REPORT_KIND_LABELS[k]}
+          </Link>
+        ))}
+      </div>
+
+      {kind !== "prod" && <div className="ld-bar card report-filters" role="group" aria-label="فیلتر گزارش">
+        <label className="field">
+          <span>بازه</span>
           <select
-            id="r-days"
+            id="r-d"
             className="select"
             value={days}
             onChange={(e) => setDays(Number(e.target.value))}
@@ -87,34 +93,23 @@ function GeneralReports() {
               </option>
             ))}
           </select>
-        </div>
+        </label>
         {kind === "leads" || kind === "sales" ? (
-          <div className="field">
-            <label className="field-label" htmlFor="r-line">
-              خط محصول
-            </label>
+          <label className="field">
+            <span>نوع محصول</span>
             <select
-              id="r-line"
+              id="r-l"
               className="select"
               value={line ?? ""}
               onChange={(e) => setLine((e.target.value || null) as "prod" | "agency" | null)}
             >
-              <option value="">همه خطوط</option>
+              <option value="">همه</option>
               <option value="prod">تولیدی</option>
               <option value="agency">نمایندگی</option>
             </select>
-          </div>
+          </label>
         ) : null}
-        <button className="btn btn-ghost" type="button" onClick={() => { setDays(90); setLine(null); }}>پاک کردن فیلترها</button>
-      </div>
-
-      <div className="seg-tabs card" role="tablist" aria-label="نوع گزارش">
-        {tabs.map((k) => (
-          <Link key={k} href={`#${k}`} role="tab" aria-selected={k === kind}>
-            {REPORT_KIND_LABELS[k]}
-          </Link>
-        ))}
-      </div>
+      </div>}
 
       <section className="report-content" role="tabpanel" aria-label={REPORT_KIND_LABELS[kind]}>
         {query.isLoading ? (
@@ -289,16 +284,19 @@ function SalesView({ report }: { report: SalesReport }) {
     <div className="flex flex-col gap-6">
       <div className="dash-grid">
         <div className="card dash-tile">
+          <Icon name="cart" />
           <b>{toFaDigits(report.tiles.orders)}</b>
           <span>سفارش قطعی</span>
         </div>
         {report.tiles.total !== undefined ? (
           <div className="card dash-tile">
+            <Icon name="coins" />
             <b>{formatToman(report.tiles.total)}</b>
             <span>جمع فروش (تومان)</span>
           </div>
         ) : null}
         <div className="card dash-tile">
+          <Icon name="file" />
           <b>{toFaDigits(report.tiles.conversion)}%</b>
           <span>تبدیل پیش‌فاکتور به خرید</span>
         </div>
@@ -350,7 +348,7 @@ function SalesView({ report }: { report: SalesReport }) {
       {report.tiles.total !== undefined ? (
         <section className="card">
           <h3 className="report-section-title">
-            <Icon name="chart" size="icon-sm" />
+            <Icon name="calendar" size="icon-sm" />
             فروش ماهانه
           </h3>
           <div className="tbl-wrap">
@@ -380,23 +378,27 @@ function ProdView({ report }: { report: ProdReport }) {
     <div className="flex flex-col gap-6">
       <div className="dash-grid">
         <div className="card dash-tile">
-          <b>{toFaDigits(Math.round(report.tiles.good))}</b>
-          <span>تولید سالم</span>
+          <Icon name="factory" />
+          <b>{formatNumber(report.tiles.good)}</b>
+          <span>م² تولید سالم</span>
         </div>
         <div className="card dash-tile">
+          <Icon name="alert" />
           <b>{toFaDigits(report.tiles.wastePct)}%</b>
           <span>نرخ ضایعات</span>
         </div>
         {report.tiles.rawValue !== undefined ? (
           <div className="card dash-tile">
+            <Icon name="flask" />
             <b>{formatToman(report.tiles.rawValue)}</b>
             <span>ارزش مواد اولیه</span>
           </div>
         ) : null}
         {report.tiles.depotValue !== undefined ? (
           <div className="card dash-tile">
+            <Icon name="warehouse" />
             <b>{formatToman(report.tiles.depotValue)}</b>
-            <span>ارزش موجودی دپو</span>
+            <span>ارزش موجودی دپو (قیمت فروش)</span>
           </div>
         ) : null}
       </div>
@@ -404,9 +406,10 @@ function ProdView({ report }: { report: ProdReport }) {
       {report.late.length > 0 ? (
         <div className="alert alert-warning" role="alert">
           <b>{toFaDigits(report.late.length)} سفارش از زمان‌بندی تولید عقب است:</b>{" "}
-          {report.late.map((o) => o.id).join("، ")}
+          {report.late.map((order, index) => <span key={order.id}>{index > 0 && "، "}<Link href={`/orders/${encodeURIComponent(order.id)}`}>{order.id}</Link></span>)}
         </div>
       ) : null}
+      <p className="hint">جزئیات تولید و مصرف مواد در <Link href="/production#hist">سوابق تولید</Link>.</p>
     </div>
   );
 }
@@ -421,18 +424,22 @@ function FinView({ report }: { report: FinReport }) {
     <div className="flex flex-col gap-6">
       <div className="dash-grid">
         <div className="card dash-tile">
+          <Icon name="download" />
           <b>{formatToman(t.receivable ?? 0)}</b>
           <span>دریافتنی باز</span>
         </div>
         <div className="card dash-tile">
+          <Icon name="upload" />
           <b>{formatToman(t.payable ?? 0)}</b>
           <span>پرداختنی باز</span>
         </div>
         <div className="card dash-tile">
+          <Icon name="coins" />
           <b>{formatToman(t.income ?? 0)}</b>
           <span>ورودی پول در بازه</span>
         </div>
         <div className="card dash-tile">
+          <Icon name="coins" />
           <b>{formatToman(t.expense ?? 0)}</b>
           <span>خروجی پول در بازه</span>
         </div>

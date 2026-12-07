@@ -46,6 +46,9 @@ const positiveQty = z
   .positive({ message: "مقدار باید بیشتر از صفر باشد." })
   .max(1_000_000, { message: "مقدار نمی‌تواند بیشتر از یک میلیون باشد." });
 
+export const depotVariantField = z.string().trim().max(64).optional();
+const depotVariantFields = { model: depotVariantField, color: depotVariantField, grade: depotVariantField };
+
 /**
  * ثبت حرکت دستی — POST /api/moves.
  *
@@ -56,6 +59,7 @@ const positiveQty = z
 export const createMoveSchema = z
   .object({
     wh: z.enum(WAREHOUSES, { message: "انبار نامعتبر است." }),
+    ...depotVariantFields,
     itemId: z
       .string({ message: "قلم حرکت الزامی است." })
       .min(1, { message: "قلم حرکت الزامی است." })
@@ -73,6 +77,8 @@ export const createMoveSchema = z
   .refine((v) => validateQtyForKind(v.kind, v.qty), {
     message: "مقدار باید بیشتر از صفر باشد.",
     path: ["qty"],
+  }).refine((move) => move.wh === "depot" || !(move.model || move.color || move.grade), {
+    message: "مدل، رنگ و درجه فقط برای کالای دپو ثبت می‌شوند.", path: ["wh"],
   });
 
 export type CreateMoveInput = z.infer<typeof createMoveSchema>;
@@ -88,6 +94,7 @@ export const updateMoveSchema = z
     /** برای `adj` می‌تواند منفی باشد؛ برای `open`/`out` باید مثبت باشد. */
     qty: qtyInput.optional(),
     note: optionalTextSchema(200),
+    ...depotVariantFields,
   })
   .refine((v) => v.qty === undefined || v.qty !== 0, {
     message: "مقدار باید بیشتر از صفر باشد.",

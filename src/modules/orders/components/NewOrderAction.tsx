@@ -17,7 +17,7 @@ export function NewOrderAction({
   leadId?: string;
   size?: "sm";
   canRecordCosts?: boolean;
-  quoteRole?: "management" | "sales";
+  quoteRole?: "management" | "sales" | "salesManager";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);

@@ -21,3 +21,16 @@
 .manager-stock-review .depot-decision label:has(input:checked) { background: var(--palette-panel-accent-soft); border-color: var(--palette-panel-accent); }
 .manager-stock-review .depot-decision input { width: 17px; height: 17px; margin-block-start: 3px; flex: none; accent-color: var(--palette-panel-accent); }
 .manager-stock-review .depot-decision small { display: block; color: var(--palette-panel-muted); margin-block-start: 3px; }
+.depot-exit-dialog { width: min(860px, calc(100vw - 24px)); max-width: none; margin: auto; padding: 0; border: 0; border-radius: 18px; color: var(--palette-panel-ink); background: var(--palette-card); box-shadow: var(--shadow-depot-exit); }
+.depot-exit-dialog[open] { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); overflow: hidden; }
+.depot-exit-dialog::backdrop { background: var(--palette-backdrop); }
+.depot-exit-dialog > form { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; }
+.depot-exit-dialog :is(.modal-h, .modal-f) { display: flex; flex: none; align-items: center; }
+.depot-exit-dialog .modal-h { justify-content: space-between; padding: 18px 22px; border-block-end: 1px solid var(--palette-panel-line); }
+.depot-exit-dialog .modal-h h2 { font-size: 18px; font-weight: 900; }
+.depot-exit-dialog .modal-f { justify-content: flex-end; gap: 10px; padding: 14px 22px; border-block-start: 1px solid var(--palette-panel-line); }
+.depot-exit-dialog .modal-b { display: grid; flex: 1 1 auto; gap: 14px; min-height: 0; overflow: auto; padding: 20px 22px; }
+.depot-exit-dialog .table-wrap { overflow-x: auto; }
+.depot-exit-dialog .tbl input { min-width: 100px; }
+.depot-exit-dialog td .red-t { display: block; }
+.depot-exit-dialog [data-save-error]:empty { display: none; }

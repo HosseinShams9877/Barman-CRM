@@ -1,14 +1,13 @@
 /**
  * Seed پایگاه داده توسعه — فاز ۲ (PHASE_02 §۳).
  *
- * فقط داده‌های ساختاری می‌سازد:
+ * داده‌های ساختاری و چند نمونهٔ توسعه را می‌سازد:
  *   - ۷ نقش ثابت Demo (کلیدها دقیقاً از app/core.js)
  *   - یک کاربر مدیر برای ورود اولیه
  *   - ردیف‌های singleton تنظیمات و rev
  *   - ۷ کلید فهرست ثابت (خالی)
  *
- * هیچ داده کسب‌کاری (مشتری، سرنخ، سفارش، کاتالوگ محصول) از Demo
- * کپی نمی‌شود — مهاجرت داده مربوط به فاز ۸ است (MIGRATION_STRATEGY).
+ * نمونه‌ها ساختگی هستند و با اجرای دوباره تغییر نمی‌کنند.
  *
  * اجرا: npx prisma db seed
  */
@@ -78,7 +77,7 @@ export async function seed(): Promise<void> {
   }
 
   const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 10);
-  await prisma.user.upsert({
+  const admin = await prisma.user.upsert({
     where: { name: ADMIN_NAME },
     update: {},
     create: {
@@ -119,11 +118,91 @@ export async function seed(): Promise<void> {
     });
   }
 
-  const userCount = await prisma.user.count();
-  const productCount = await prisma.product.count();
-  console.log(
-    `seeded: ${SEED_ROLES.length} roles, ${userCount} user (admin), settings, rev, ${SEED_LIST_KEYS.length} lists — catalog: ${productCount} products (empty)`,
-  );
+  await seedSamples(admin.id, now);
+  console.log("Seeded structural data and development samples. Existing sample records were preserved.");
+}
+
+async function seedSamples(adminId: string, now: number) {
+  const formatter = new Intl.DateTimeFormat("en-US-u-ca-persian", { timeZone: "Asia/Tehran", year: "numeric",
+    month: "2-digit", day: "2-digit" });
+  const date = (instant: number) => {
+    const parts = formatter.formatToParts(instant);
+    return ["year", "month", "day"].map((part) => parts.find(({ type }) => type === part)?.value).join("/");
+  };
+  const due = date(now + 7 * 86_400_000);
+  await prisma.$transaction(async (db) => {
+    const agent = await db.user.upsert({ where: { name: "sample-sales" }, update: {}, create: {
+      name: "sample-sales", displayName: "نرگس بهرامی", title: "کارشناس فروش نمونه", createdAt: now, updatedAt: now,
+      roles: { create: [{ roleKey: "sales" }] },
+    } });
+    const supplier = await db.supplier.upsert({ where: { id: "SUP-SEED-1" }, update: {}, create: {
+      id: "SUP-SEED-1", name: "تأمین مصالح سپیدار", kind: "raw", phone: "02155501245", terms: "تسویه پس از تحویل", createdAt: now, updatedAt: now,
+    } });
+    const cement = await db.material.upsert({ where: { code: "SAMPLE-M01" }, update: {}, create: {
+      code: "SAMPLE-M01", name: "سیمان سفید", unit: "کیلوگرم", price: 82_000, min: 15, createdAt: now, updatedAt: now,
+    } });
+    const pigment = await db.material.upsert({ where: { code: "SAMPLE-M02" }, update: {}, create: {
+      code: "SAMPLE-M02", name: "رنگدانه خاکستری", unit: "کیلوگرم", price: 680_000, min: 2, createdAt: now, updatedAt: now,
+    } });
+    const panel = await db.product.upsert({ where: { code: "SAMPLE-P01" }, update: {}, create: {
+      code: "SAMPLE-P01", name: "پنل بتنی موج", line: "prod", category: "پنل دیواری", unit: "متر مربع", price: 9_800_000,
+      days: 3, colors: ["سفید", "خاکستری"], createdAt: now, updatedAt: now,
+      bom: { create: [{ materialId: cement.id, qty: 9 }, { materialId: pigment.id, qty: 0.12, position: 1 }] },
+    } });
+    const brick = await db.product.upsert({ where: { code: "SAMPLE-P02" }, update: {}, create: {
+      code: "SAMPLE-P02", name: "آجر دکوراتیو روشن", line: "agency", category: "آجر نما", unit: "متر مربع", price: 6_400_000,
+      colors: ["کرم"], createdAt: now, updatedAt: now,
+    } });
+    const accounts = [
+      { id: "AC-SEED-1", name: "استودیو معماری رویش", city: "تهران", phone: "02155502411", contact: "مریم امینی", kind: "company" },
+      { id: "AC-SEED-2", name: "آرش کریمی", city: "کرج", phone: "02655502412", contact: "آرش کریمی", kind: "person" },
+      { id: "AC-SEED-3", name: "گروه ساختمان سرو", city: "شیراز", phone: "07155502413", contact: "نازنین احمدی", kind: "company" },
+    ];
+    for (const { id, name, city, phone, contact, kind } of accounts) {
+      await db.account.upsert({ where: { id }, update: {}, create: {
+        id, name, city, kind: "customer", partyKind: kind, ownerId: agent.id, createdAt: now, updatedAt: now,
+        phones: { create: { number: phone } }, contacts: { create: { name: contact, phone, role: "مدیر پروژه" } },
+      } });
+    }
+    await db.lead.upsert({ where: { id: "LD-SEED-1" }, update: {}, create: {
+      id: "LD-SEED-1", accountId: "AC-SEED-1", ownerId: agent.id, title: "بازسازی لابی", source: "معرفی مشتری",
+      stage: "pf", line: "prod", area: 24, probability: 70, createdAt: now, updatedAt: now, interest: { create: { productId: panel.id } },
+    } });
+    await db.lead.upsert({ where: { id: "LD-SEED-2" }, update: {}, create: {
+      id: "LD-SEED-2", accountId: "AC-SEED-3", ownerId: agent.id, title: "نمای فروشگاه", source: "سایت",
+      stage: "raw", line: "agency", createdAt: now, updatedAt: now, interest: { create: { productId: brick.id } },
+    } });
+    await db.order.upsert({ where: { id: "PF-SEED-1" }, update: {}, create: {
+      id: "PF-SEED-1", accountId: "AC-SEED-1", leadId: "LD-SEED-1", ownerId: agent.id, createdById: agent.id,
+      stage: 2, noVat: true, stageAt: now, createdAt: now, updatedAt: now, due: now + 86_400_000,
+      quotePlan: [{ kind: "cash", amount: 39_200_000, due: null, label: "واریز هنگام تأیید" }],
+      items: { create: { productId: panel.id, qty: 4, price: panel.price, color: "سفید" } },
+    } });
+    await db.order.upsert({ where: { id: "PF-SEED-2" }, update: {}, create: {
+      id: "PF-SEED-2", accountId: "AC-SEED-2", ownerId: agent.id, createdById: agent.id, stage: 6, noVat: true,
+      stageAt: now, createdAt: now, updatedAt: now, due: now + 2 * 86_400_000, agreed: { t: now, how: "call" },
+      quotePlan: [{ kind: "cheque", amount: 29_400_000, due, label: "چک مشتری" }],
+      items: { create: { productId: panel.id, qty: 3, price: panel.price, color: "خاکستری" } },
+      cheques: { create: { amount: 29_400_000, due, sayad: "1405071500012345", status: "hand", bank: "ملت", owner: "آرش کریمی", createdAt: now, updatedAt: now } },
+    } });
+    await db.job.upsert({ where: { id: "PJ-SEED-1" }, update: {}, create: {
+      id: "PJ-SEED-1", productId: panel.id, qty: 4, color: "سفید", status: "plan", bomSnapshot: [], createdBy: adminId, createdAt: now, updatedAt: now,
+    } });
+    await db.buy.upsert({ where: { id: "BY-SEED-1" }, update: {}, create: {
+      id: "BY-SEED-1", supplierId: supplier.id, kind: "raw", status: "req", total: 4_100_000, deliveryDue: due,
+      createdBy: adminId, createdAt: now, updatedAt: now, items: { create: { materialId: cement.id, qty: 50, price: 82_000 } },
+    } });
+    const stock = [{ wh: "raw", item: cement.id, qty: 125 }, { wh: "raw", item: pigment.id, qty: 12 },
+      { wh: "depot", item: panel.id, qty: 14, model: "موج باریک", color: "سفید", grade: "درجه یک" }];
+    for (const [index, entry] of stock.entries()) {
+      const id = `mv-seed-${index + 1}`;
+      await db.move.upsert({ where: { id }, update: {}, create: { ...entry, id, kind: "open", at: now, byUserId: adminId, note: "موجودی ابتدای دوره" } });
+    }
+    await db.txn.upsert({ where: { id: "TX-SEED-1" }, update: {}, create: {
+      id: "TX-SEED-1", kind: "هزینه — اجاره", direction: "expense", amount: 12_000_000, at: date(now),
+      who: "انبار مرکزی", note: "اجاره انبار", byUserId: adminId, createdAt: now,
+    } });
+  }, { timeout: 30_000 });
 }
 
 // فقط هنگام اجرای مستقیم به‌عنوان اسکریپت (نه import). pathToFileURL در

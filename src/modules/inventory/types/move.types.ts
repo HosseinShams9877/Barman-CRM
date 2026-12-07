@@ -12,6 +12,9 @@ import type { MoveKind, Warehouse } from "../constants";
 
 /** یک حرکت انبار — `moves` تنها منبع حقیقت موجودی است (CD-08). */
 export type MoveRow = {
+  model?: string;
+  color?: string;
+  grade?: string;
   id: string;
   wh: Warehouse;
   /** شناسه محصول (depot) یا ماده (raw). */

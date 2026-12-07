@@ -1,9 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@core/api";
+import { queryKeys } from "@core/query";
 import { Button, Card, DataTable, Dialog, MoneyInput, type Column } from "@components/ui";
 import { JalaliDateInput } from "@components/shared";
+import { JalaliDatePicker } from "@components/shared/JalaliDatePicker";
 import { PageHeader } from "@components/shared/PageHeader";
+import { Icon } from "@components/ui/Icon";
 import { ErrorState, LoadingState, useToast } from "@components/feedback";
 import { instantToJalaliIso } from "@core/calendar";
 import { formatToman, parseTomanInputToRial, toEnDigits, toFaDigits } from "@core/formatting";
@@ -12,6 +17,7 @@ import { useCatalogMaterialsQuery, useCatalogProductsQuery } from "../hooks/useC
 import { useSaveStockExit, useStockExits } from "../hooks/useStockExits";
 import { createStockExitSchema, rawExitReasons, type ChangeStockExit, type CreateStockExit, type StockExitWarehouse } from "../schemas/stock-exit.schema";
 import type { StockExitRow, StockExitStatus } from "../types/stock-exit.types";
+import type { DepotStockRow } from "../types/depot-stock.types";
 import "@/styles/globalCss/stock-review.css";
 
 type ExitTab = "pending" | "approved" | "archive";
@@ -30,6 +36,18 @@ function normalize(value: string) {
 
 function qtyText(qty: number) {
   return toFaDigits(String(qty).replace(".", "٫"));
+}
+
+const variantLabel = ({ name, model, color, grade }: { name: string; model?: string | null; color?: string | null; grade?: string | null }) =>
+  [name, model, color, grade].filter(Boolean).join(" · ");
+const variantKey = (itemId: string, model?: string | null, color?: string | null, grade?: string | null) =>
+  JSON.stringify([itemId, model ?? "", color ?? "", grade ?? ""]);
+
+function useDepotExitStock(enabled = true) {
+  return useQuery({ queryKey: [...queryKeys.stock.list("depot"), "exit-variants"], enabled, queryFn: async () => {
+    const results = await Promise.all(["prod", "agency"].map((line) => apiFetch<{ items: DepotStockRow[] }>(`/api/stock/depot?line=${line}`)));
+    return results.flatMap(({ items }) => items);
+  } });
 }
 
 export function StockExitPanel({ warehouse, manager = false, inline = false }: {
@@ -134,6 +152,15 @@ function StockExitDialog({ warehouse, modal, onClose, onSaved }: {
   onClose: () => void;
   onSaved: (row: StockExitRow) => void;
 }) {
+  if (warehouse === "depot" && modal.kind !== "form" && modal.row) {
+    return <DepotExitRecordDialog row={modal.row} kind={modal.kind} onClose={onClose} onSaved={onSaved} />;
+  }
+  return <StockExitEditor warehouse={warehouse} modal={modal} onClose={onClose} onSaved={onSaved} />;
+}
+
+function StockExitEditor({ warehouse, modal, onClose, onSaved }: {
+  warehouse: StockExitWarehouse; modal: Modal; onClose: () => void; onSaved: (row: StockExitRow) => void;
+}) {
   const { row, kind } = modal;
   const save = useSaveStockExit();
   const toast = useToast();
@@ -169,7 +196,7 @@ function StockExitDialog({ warehouse, modal, onClose, onSaved }: {
   }
 
   const title = {
-    form: row ? "اصلاح درخواست خروج" : raw ? "ثبت درخواست خروج" : "ثبت خروج دستی",
+    form: row ? raw ? "اصلاح درخواست خروج" : "اصلاح خروج دستی" : raw ? "ثبت درخواست خروج" : "ثبت خروج دستی",
     review: raw ? "قیمت‌گذاری و تأیید خروج" : "جزئیات درخواست خروج",
     deliver: raw ? "ثبت خروج" : "ثبت تحویل خروج دستی",
     details: row?.status === "delivered" && !raw ? "رسید خروج RC-" + row.id : "جزئیات درخواست خروج",
@@ -179,13 +206,14 @@ function StockExitDialog({ warehouse, modal, onClose, onSaved }: {
   return (
     <Dialog open size="lg" title={title} onClose={() => { if (!save.isPending) onClose(); }}>
       {row?.feedback ? <p className="field-hint">دلیل برگشت · {row.feedback}</p> : null}
-      {kind === "form" ? <StockExitForm warehouse={warehouse} row={row} pending={save.isPending} onSave={(draft) => void submit(draft)} /> : null}
+      {kind === "form" ? raw ? <StockExitForm warehouse={warehouse} row={row} pending={save.isPending} onSave={(draft) => void submit(draft)} />
+        : <DepotExitForm row={row} pending={save.isPending} onSave={(draft) => void submit(draft)} /> : null}
       {kind !== "form" && row ? (
         <form className="stack gap-4" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           <p><bdi>{toFaDigits(row.id)}</bdi> · {row.recipient} · {row.reason}</p>
           {row.note ? <p>{row.note}</p> : null}
           <DataTable rows={row.lines} rowKey={(line) => line.id} caption="اقلام خروج" columns={[
-            { key: "item", header: raw ? "ماده اولیه" : "کالا", render: (line) => line.name },
+            { key: "item", header: raw ? "ماده اولیه" : "کالا", render: (line) => raw ? line.name : variantLabel(line) },
             { key: "qty", header: "مقدار", render: (line) => qtyText(line.qty) + " " + line.unit },
             ...(kind === "review" || row.lines.some((line) => line.price !== undefined) ? [{
               key: "price", header: "قیمت واحد (تومان)",
@@ -240,6 +268,153 @@ function StockExitDialog({ warehouse, modal, onClose, onSaved }: {
       {error ? <p className="field-error" role="alert">{error}</p> : null}
     </Dialog>
   );
+}
+
+function DepotExitRecordDialog({ row, kind, onClose, onSaved }: {
+  row: StockExitRow; kind: Exclude<Modal["kind"], "form">; onClose: () => void; onSaved: (row: StockExitRow) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const review = kind === "review";
+  const delivery = kind === "deliver";
+  const receipt = kind === "details" && row.status === "delivered";
+  const save = useSaveStockExit();
+  const stock = useDepotExitStock(review);
+  const [error, setError] = useState("");
+  const [date, setDate] = useState(() => instantToJalaliIso(Date.now()));
+  const byVariant = new Map(stock.data?.map((item) => [variantKey(item.productId, item.model, item.color, item.grade), item.available]));
+  const getAvailable = (line: StockExitRow["lines"][number]) => {
+    if (!stock.data) return null;
+    if ([line.model, line.color, line.grade].every((value) => typeof value !== "string")) {
+      return Math.max(0, stock.data.filter((item) => item.productId === line.itemId).reduce((sum, item) => sum + item.available, 0));
+    }
+    return Math.max(0, byVariant.get(variantKey(line.itemId, line.model, line.color, line.grade)) ?? 0);
+  };
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const close = () => { if (!save.isPending) dialog.current?.close(); };
+  const title = receipt ? <>رسید خروج <bdi>RC-{row.id}</bdi></> : delivery ? "ثبت تحویل خروج دستی"
+    : kind === "cancel" ? "لغو درخواست خروج" : "جزئیات درخواست خروج";
+  const actor = [...row.events].reverse().find((event) => event.action === "تحویل ثبت شد")?.actor;
+  const submitText = review ? "ثبت تصمیم" : delivery ? "تأیید تحویل" : kind === "cancel" ? "تأیید لغو" : "";
+  return <dialog id="br-dlg" ref={dialog} className="modal dlg-wide depot-exit-dialog" aria-labelledby="br-dlg-t"
+    onClose={onClose} onCancel={(event) => { if (save.isPending) event.preventDefault(); }}
+    onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <form noValidate onSubmit={async (event) => {
+      event.preventDefault();
+      if (!submitText || save.isPending) return;
+      const fields = new FormData(event.currentTarget);
+      const field = (name: string) => String(fields.get(name) ?? "").trim();
+      const version = row.version;
+      let command: ChangeStockExit;
+      if (review && field("decision") === "return") {
+        const feedback = field("feedback");
+        if (!feedback) return setError("دلیل برگشت را وارد کنید.");
+        command = { action: "return", version, feedback };
+      } else if (review) {
+        const prices = row.lines.map((_, index) => {
+          const value = toEnDigits(field("price-" + index)).replace("٫", ".");
+          return !value ? null : /^\d+(?:\.\d{1,3})?$/.test(value) ? Math.round(Number(value) * 10) : NaN;
+        });
+        if (prices.some((price) => price !== null && !Number.isSafeInteger(price))) return setError("قیمت هر قلم را به‌صورت عدد معتبر وارد کنید.");
+        command = { action: "approve", version, prices };
+      } else if (delivery) {
+        const deliveredTo = field("person");
+        if (!deliveredTo || !date || date > instantToJalaliIso(Date.now())) return setError("نام تحویل‌گیرنده و تاریخ معتبر را وارد کنید.");
+        command = { action: "deliver", version, deliveredTo, date, note: field("note") };
+      } else {
+        command = { action: "cancel", version };
+      }
+      setError("");
+      try { onSaved(await save.mutateAsync({ id: row.id, command })); }
+      catch (cause) { setError(cause instanceof Error ? cause.message : "ذخیره انجام نشد."); }
+    }}>
+      <div className="modal-h"><h2 id="br-dlg-t">{title}</h2><button type="button" className="icon-btn" data-x="" aria-label="بستن" onClick={close}><Icon name="x" /></button></div>
+      <div className="modal-b">
+        <p><bdi>{row.id}</bdi> · {row.recipient} · {row.reason}</p>
+        {row.feedback && <p className="hint">دلیل برگشت · {row.feedback}</p>}
+        {kind !== "cancel" && <div className="table-wrap"><table className="tbl"><thead><tr>
+          <th>کالا</th><th>مقدار</th>{review && <th>موجودی آزاد</th>}<th>قیمت واحد (تومان)</th>
+        </tr></thead><tbody>{row.lines.map((line, index) => {
+          const available = review ? getAvailable(line) : null;
+          const shortage = available === null ? 0 : Math.round((line.qty - available) * 1000) / 1000;
+          return <tr key={line.id}><td>{variantLabel(line)}</td><td>{qtyText(line.qty)} {line.unit}</td>
+            {review && <td>{available === null ? "—" : qtyText(available) + " " + line.unit}
+              {shortage > 0 && <small className="red-t">کسری {qtyText(shortage)} {line.unit}</small>}</td>}
+            <td>{review ? <input className="input" inputMode="decimal" data-price={index} name={"price-" + index} aria-label={"قیمت واحد " + variantLabel(line)} />
+              : typeof line.price === "number" ? formatToman(line.price) : "—"}</td></tr>;
+        })}</tbody></table></div>}
+        {review && <>
+          <label className="field"><span>تصمیم مدیر</span><select className="select" id="exit-decision" name="decision"><option value="approve">تأیید و رزرو</option><option value="return">برگشت برای اصلاح</option></select></label>
+          <label className="field"><span>دلیل برگشت</span><input className="input" id="exit-feedback" name="feedback" maxLength={500} /></label>
+        </>}
+        {delivery && <>
+          <label className="field"><span>نام تحویل‌گیرنده</span><input className="input" id="exit-person" name="person" maxLength={120} /></label>
+          <label className="field"><span>تاریخ تحویل</span><JalaliDatePicker id="exit-date" value={date} onChange={setDate} /></label>
+          <label className="field"><span>توضیح اختیاری</span><textarea className="input" id="exit-note" name="note" maxLength={500} /></label>
+        </>}
+        {receipt && <>
+          <p>تحویل‌گیرنده · {row.deliveredTo ?? "—"}</p><p>تاریخ تحویل · {row.exitDate ? toFaDigits(row.exitDate) : "—"}</p>
+          <p>ثبت‌کننده · {actor ?? "—"}</p>{row.deliveryNote && <p>توضیح · {row.deliveryNote}</p>}
+        </>}
+        {submitText && <p data-save-error role="alert" className="red-t">{error}</p>}
+      </div>
+      <div className="modal-f"><button type="button" className="btn" data-x="" onClick={close}>انصراف</button>
+        {submitText && <button type="submit" className="btn btn-primary" id="br-dlg-ok" disabled={save.isPending}>{submitText}</button>}</div>
+    </form>
+  </dialog>;
+}
+
+function DepotExitForm({ row, pending, onSave }: { row?: StockExitRow; pending: boolean; onSave: (draft: CreateStockExit) => void }) {
+  const stock = useDepotExitStock();
+  const previous = new Map(row?.lines.map((line) => [variantKey(line.itemId, line.model, line.color, line.grade), line]));
+  const [lines, setLines] = useState(() => row?.lines.map((line) => ({ id: line.id, key: variantKey(line.itemId, line.model, line.color, line.grade), qty: qtyText(line.qty) }))
+    ?? [{ id: "first", key: "", qty: "" }]);
+  const [error, setError] = useState("");
+  if (stock.isPending) return <LoadingState label="بارگذاری موجودی…" />;
+  if (stock.isError) return <ErrorState message={stock.error.message} onRetry={() => void stock.refetch()} />;
+  const options = new Map(stock.data.flatMap((item) => {
+    const key = variantKey(item.productId, item.model, item.color, item.grade);
+    const available = item.available + (row?.status === "approved" ? previous.get(key)?.qty ?? 0 : 0);
+    return available > 0 || previous.has(key) ? [[key, { ...item, available }] as const] : [];
+  }));
+  const update = (id: string, change: { key?: string; qty?: string }) => setLines((current) => current.map((line) => line.id === id ? { ...line, ...change } : line));
+  return <form noValidate className="stack gap-4" onSubmit={(event) => {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const recipient = String(values.get("recipient") ?? "").trim();
+    const reason = String(values.get("reason") ?? "").trim();
+    if (!recipient || !reason) return setError("گیرنده و علت خروج را وارد کنید.");
+    if (!lines.length) return setError("حداقل یک قلم اضافه کنید.");
+    if (new Set(lines.map(({ key }) => key)).size !== lines.length) return setError("هر مشخصات کالا را در یک ردیف وارد کنید.");
+    const items = lines.map((line) => {
+      const option = options.get(line.key);
+      const original = previous.get(line.key);
+      const quantity = toEnDigits(line.qty).trim().replace("٫", ".");
+      const qty = /^\d+(?:\.\d{1,3})?$/.test(quantity) ? Number(quantity) : NaN;
+      return { itemId: option?.productId ?? original?.itemId ?? "", qty,
+        model: option?.model ?? original?.model ?? undefined, color: option?.color ?? original?.color ?? undefined, grade: option?.grade ?? original?.grade ?? undefined };
+    });
+    const parsed = createStockExitSchema.safeParse({ warehouse: "depot", recipient, reason, note: row?.note ?? "", lines: items });
+    if (!parsed.success) return setError("کالا و مقدار معتبر با واحد همان کالا را وارد کنید.");
+    setError("");
+    onSave(parsed.data);
+  }}>
+    <label className="field"><span>گیرنده</span><input className="input" id="exit-recipient" name="recipient" maxLength={120} defaultValue={row?.recipient} /></label>
+    <label className="field"><span>علت خروج</span><input className="input" id="exit-reason" name="reason" maxLength={120} defaultValue={row?.reason} /></label>
+    <div className="table-wrap"><table className="tbl"><thead><tr>{["محصول و موجودی آزاد", "مقدار خروج", "واحد", "اقدام"].map((cell) => <th key={cell} scope="col">{cell}</th>)}</tr></thead>
+      <tbody>{lines.map((line) => <tr key={line.id}>
+        <td><select className="select" aria-label="انتخاب محصول" value={line.key} onChange={(event) => update(line.id, { key: event.target.value })}>
+          <option value="">انتخاب کالا</option>{[...options].map(([key, item]) => <option key={key} value={key}>{variantLabel(item)} · آزاد {qtyText(item.available)} {item.unit}</option>)}
+          {line.key && !options.has(line.key) && previous.has(line.key) ? <option value={line.key}>{variantLabel(previous.get(line.key)!)}</option> : null}
+        </select></td>
+        <td><input className="input" inputMode="decimal" aria-label="مقدار خروج" value={line.qty} onChange={(event) => update(line.id, { qty: event.target.value })} /></td>
+        <td data-unit>{options.get(line.key)?.unit ?? previous.get(line.key)?.unit ?? "—"}</td>
+        <td><button type="button" className="btn btn-sm" data-manual="remove" onClick={() => setLines((current) => current.filter(({ id }) => id !== line.id))}>حذف</button></td>
+      </tr>)}</tbody></table></div>
+    <button type="button" className="btn btn-sm" data-manual="add" disabled={lines.length >= 50}
+      onClick={() => setLines((current) => [...current, { id: crypto.randomUUID(), key: "", qty: "" }])}>افزودن قلم</button>
+    <p data-save-error role="alert" className="field-error">{error}</p>
+    <div><Button type="submit" isLoading={pending}>ارسال برای تأیید مدیر</Button></div>
+  </form>;
 }
 
 function StockExitForm({ warehouse, row, pending, onSave }: {

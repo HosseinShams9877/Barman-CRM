@@ -943,6 +943,9 @@ model Move {
   note String @default("")
   locationId String? @map("location_id")
   locationName String? @map("location_name")
+  model String @default("")
+  color String @default("")
+  grade String @default("")
 
   by User? @relation(fields: [byUserId], references: [id], onDelete: SetNull)
 
@@ -1331,6 +1334,9 @@ model StockExitLine {
   name    String
   unit    String
   qty     Float
+  model   String?
+  color   String?
+  grade   String?
   price   BigInt?
   exit    StockExit @relation(fields: [exitId], references: [id], onDelete: Cascade)
 

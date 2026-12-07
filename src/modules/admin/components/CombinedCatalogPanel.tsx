@@ -37,6 +37,9 @@ export function CombinedCatalogPanel({ view }: { view: "settings" | "combined" }
   if (view === "settings") return <ProductCatalog title={title} canEdit={permissions.includes("catalog.products.edit")}
     showMaterials={me.data?.roles[0] === "management" && canReadMaterials}
     canEditMaterials={permissions.includes("catalog.materials.edit")} />;
+  if (me.data?.roles[0] === "production") return <ProductCatalog key={materials ? "raw" : "prod"}
+    title={title} canEdit={permissions.includes("catalog.products.edit")} showMaterials={canReadMaterials}
+    initialLine={materials ? "raw" : "prod"} />;
   return <>
     <PageHeader title={title} icon="box" />
     {view === "combined" && canReadMaterials ? <nav aria-label="بخش کاتالوگ" className="toolbar panel-filter-bar">

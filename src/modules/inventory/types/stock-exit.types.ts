@@ -15,6 +15,6 @@ export type StockExitRow = {
   deliveredTo: string | null;
   deliveryNote: string;
   version: number;
-  lines: { id: string; itemId: string; name: string; unit: string; qty: number; price?: number | null }[];
+  lines: { id: string; itemId: string; name: string; unit: string; qty: number; model?: string | null; color?: string | null; grade?: string | null; price?: number | null }[];
   events: { id: string; action: string; actor: string; at: number; note: string }[];
 };

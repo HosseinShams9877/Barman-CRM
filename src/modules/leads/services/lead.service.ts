@@ -220,7 +220,7 @@ export async function getLead(id: string): Promise<LeadDetail> {
 }
 
 /** نقشه userId → نام کاربر (برای `byName` در تاریخچه). */
-async function ownerNamesByUserId(userIds: string[]): Promise<Map<string, string>> {
+export async function ownerNamesByUserId(userIds: string[]): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   if (userIds.length === 0) return map;
   const users = await prisma.user.findMany({

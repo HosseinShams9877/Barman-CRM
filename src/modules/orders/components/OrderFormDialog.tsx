@@ -58,7 +58,7 @@ export type OrderFormDialogProps = {
   accountId?: string | null;
   canRecordCosts?: boolean;
   canEditUnitPrice?: boolean;
-  quoteRole?: "management" | "sales";
+  quoteRole?: "management" | "sales" | "salesManager";
   onSaved?: (order: OrderDetail | OrderDetailNoMoney) => void;
 };
 
@@ -1085,8 +1085,8 @@ export function OrderFormDialog({
           <Button type="button" data-dsave="" variant="ghost" isLoading={pending} disabled={Boolean(order && order.stage >= 2 && missing > 0)}
             onClick={() => handleSave(false)}
             leadingIcon={<Icon name="download" size="icon-sm" />}>{editing && order.stage > 1 ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}</Button>
-          {quoteRole === "sales" && (!order || order.stage === 1) && <Button type="button" data-dsend="" disabled={missing > 0} isLoading={pending} onClick={() => handleSave(true)}
-            leadingIcon={<Icon name="send" size="icon-sm" />}>ارسال برای مدیر فروش</Button>}
+          {(quoteRole === "sales" || quoteRole === "salesManager") && (!order || order.stage === 1) && <Button type="button" data-dsend="" disabled={missing > 0} isLoading={pending} onClick={() => handleSave(true)}
+            leadingIcon={<Icon name="send" size="icon-sm" />}>{quoteRole === "salesManager" ? "ارسال برای مدیریت" : "ارسال برای مدیر فروش"}</Button>}
         </div> : <section role="tabpanel" aria-label="بازبینی" hidden={tab !== 4} className="stack gap-3">
           <dl className="bom-totals">
             <div>

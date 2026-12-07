@@ -87,6 +87,9 @@ function toRow(
     at: bigint;
     byUserId: string | null;
     note: string;
+    model?: string;
+    color?: string;
+    grade?: string;
   },
   names: Map<string, ItemInfo>,
 ): MoveRow {
@@ -107,6 +110,9 @@ function toRow(
     day: instantToJalaliIso(Number(r.at)),
     byName: null,
     note: r.note,
+    model: r.model ?? "",
+    color: r.color ?? "",
+    grade: r.grade ?? "",
   };
 }
 
@@ -140,9 +146,13 @@ async function assertFreeQty(
   itemId: string,
   qtyAbs: number,
   excludeMoveId?: string,
+  variant?: { model: string; color: string; grade: string },
 ): Promise<void> {
   if (wh !== "depot") return;
-  const [onHandMap, reserved] = await Promise.all([computeOnHand(), computeReservedMap()]);
+  const variantBalance = variant && (variant.model || variant.color || variant.grade)
+    ? prisma.move.aggregate({ where: { wh, item: itemId, ...variant, ...(excludeMoveId ? { id: { not: excludeMoveId } } : {}) }, _sum: { qty: true } })
+    : Promise.resolve(null);
+  const [onHandMap, reserved, stock] = await Promise.all([computeOnHand(), computeReservedMap(), variantBalance]);
   let h = onHandMap[`${wh}|${itemId}`] ?? 0;
   if (excludeMoveId) {
     const existing = await prisma.move.findUnique({ where: { id: excludeMoveId } });
@@ -150,7 +160,7 @@ async function assertFreeQty(
       h -= existing.qty;
     }
   }
-  const free = freeQtyOf(h, reservedQty(itemId, reserved));
+  const free = Math.min(freeQtyOf(h, reservedQty(itemId, reserved)), stock ? stock._sum.qty ?? 0 : Infinity);
   if (qtyAbs > free) {
     throw badRequest("بیشتر از موجودی آزاد است (بخشی رزرو سفارش‌هاست).");
   }
@@ -174,7 +184,8 @@ export async function createMove(input: CreateMoveInput, actor: Actor): Promise<
   }
   await assertItemExists(input.wh, input.itemId);
   if (input.kind === "out") {
-    await assertFreeQty(input.wh, input.itemId, Math.abs(input.qty));
+    await assertFreeQty(input.wh, input.itemId, Math.abs(input.qty), undefined,
+      { model: input.model ?? "", color: input.color ?? "", grade: input.grade ?? "" });
   }
   const now = Date.now();
   const move = await prisma.move.create({
@@ -188,6 +199,9 @@ export async function createMove(input: CreateMoveInput, actor: Actor): Promise<
       at: BigInt(now),
       byUserId: actor.userId,
       note: input.note,
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.color !== undefined ? { color: input.color } : {}),
+      ...(input.grade !== undefined ? { grade: input.grade } : {}),
     },
   });
   const info = await itemInfoFor(input.wh, input.itemId);
@@ -214,6 +228,7 @@ export async function updateMove(id: string, input: UpdateMoveInput, _actor: Act
   if (move.ref || isSystemKind(move.kind as never) || !["open", "out", "adj"].includes(move.kind)) {
     throw badRequest("این حرکت سیستمی است و قابل ویرایش نیست.");
   }
+  if (move.wh !== "depot" && (input.model || input.color || input.grade)) throw badRequest("مدل، رنگ و درجه فقط برای کالای دپو ثبت می‌شوند.");
   if (input.qty !== undefined) {
     // اعتبارسنجی علامت بر اساس kind (PHASE_05 §۱۲): kinds با جهت ثابت
     // فقط مقدار مثبت می‌پذیرند؛ `adj` علامت‌دار است (core.js:۲۰۶).
@@ -221,15 +236,20 @@ export async function updateMove(id: string, input: UpdateMoveInput, _actor: Act
       throw badRequest("مقدار باید بیشتر از صفر باشد.");
     }
     const qty = move.kind === "adj" ? input.qty : Math.abs(input.qty);
-    if (move.kind === "out") {
-      await assertFreeQty(move.wh as "raw" | "depot", move.item, qty, id);
-    }
     move.qty = signedQty(move.kind as never, qty);
+  }
+  if (move.kind === "out" && (input.qty !== undefined || input.model !== undefined || input.color !== undefined || input.grade !== undefined)) {
+    await assertFreeQty(move.wh as "raw" | "depot", move.item, Math.abs(move.qty), id,
+      { model: input.model ?? move.model, color: input.color ?? move.color, grade: input.grade ?? move.grade });
   }
   if (input.note !== undefined) move.note = input.note;
   const updated = await prisma.move.update({
     where: { id },
-    data: { qty: move.qty, note: move.note },
+    data: { qty: move.qty, note: move.note,
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.color !== undefined ? { color: input.color } : {}),
+      ...(input.grade !== undefined ? { grade: input.grade } : {}),
+    },
   });
   const info = await itemInfoFor(updated.wh as "raw" | "depot", updated.item);
   return toRow({ ...updated, ref: updated.ref ?? null }, new Map([[info.id, info]]));

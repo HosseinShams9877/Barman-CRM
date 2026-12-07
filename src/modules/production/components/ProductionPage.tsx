@@ -19,7 +19,7 @@ export function ProductionPage() {
   const me = useMeQuery();
   const hash = useUrlHash();
   if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
-  if (me.data?.roles[0] === "management" && hash !== "#stock") return <ManagementProductionDesk
+  if ((me.data?.roles[0] === "management" || me.data?.roles[0] === "production") && hash !== "#stock" && hash !== "#use" && hash !== "#hist") return <ManagementProductionDesk
     canEdit={me.data.permissions.includes("production.edit")}
     canStart={me.data.permissions.includes("orders.status.change")} />;
   return <ProductionWorkspace />;

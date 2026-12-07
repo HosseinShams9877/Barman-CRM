@@ -20,8 +20,16 @@ export function StockPanel() {
   const canViewJobs = me.data?.permissions.includes("production.view");
   const role = me.data?.roles[0];
   if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
-  if ((role === "management" || role === "sales") && tab === "depot" && me.data?.permissions.includes("inventory.view")) {
-    return <DepotInventory line={hash === "stock-agency" ? "agency" : "prod"} />;
+  if ((role === "management" || role === "sales" || role === "depot") && tab === "depot" && me.data?.permissions.includes("inventory.view")) {
+    return <>
+      <DepotInventory line={hash === "stock-agency" ? "agency" : "prod"} />
+      {role === "depot" ? <nav className="toolbar" aria-label="عملیات انبار">
+        <Link className="btn subtle" href="#raw">مواد اولیه کارگاه</Link>
+        <Link className="btn subtle" href="#in">ورود از تولید</Link>
+        {canMove && <Link className="btn subtle" href="/stock/exits/depot">خروج دستی کالا</Link>}
+        <Link className="btn subtle" href="#moves">گردش انبار</Link>
+      </nav> : null}
+    </>;
   }
   return <><PageHeader icon="warehouse" title={depotOperator ? "موجودی انبار" : "موجودی انبارها"} />
     <div className="seg-tabs panel-tabs card" role="tablist" aria-label="انبارها">{[["depot","انبار دپو (محصولات)"],["raw","مواد اولیه کارگاه"],["in","ورود از تولید"],["out","خروج دستی کالا"],["moves","گردش انبار"]].filter(([key]) => key !== "out" || canMove).map(([key,label]) => <Link key={key} role="tab" aria-selected={tab === key} href={`#${key}`}>{label}</Link>)}</div>

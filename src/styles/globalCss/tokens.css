@@ -211,6 +211,7 @@
   --palette-live-ring: rgba(47, 212, 122, 0.25);
   --palette-drawer-shadow: rgba(0, 0, 0, 0.3);
   --palette-backdrop: rgba(8, 20, 50, 0.45);
+  --shadow-depot-exit: 0 30px 80px rgba(10, 30, 70, .3);
   /* کامپوننت‌ها — Demo br.css */
   --palette-primary-grad-top: #1a6ce6;
   --palette-primary-grad-bottom: #1258c9;

@@ -14,7 +14,7 @@ export function automaticColumn(stage: string, result: string | null, orderStage
 const labelKey = (userId: string, stage: string) => `lead-labels:${userId}:${stage}`;
 
 export async function getLeadBoard(scope: LeadListScope, salesPanel = false) {
-  const [defaultColumns, leads, positions, labels, intakeOptions] = await Promise.all([
+  const [defaultColumns, leads, positions, labels, intakeOptions, owners] = await Promise.all([
     getLeadCols(),
     prisma.lead.findMany({
       where: scope.restrictToOwner ? { ownerId: scope.userId } : {},
@@ -28,6 +28,10 @@ export async function getLeadBoard(scope: LeadListScope, salesPanel = false) {
     prisma.list.findMany({ where: { key: { startsWith: "lead-position:" } } }),
     salesPanel ? prisma.list.findMany({ where: { key: { in: [labelKey(scope.userId, "raw"), labelKey(scope.userId, "opp")] } } }) : [],
     salesPanel ? getLeadIntakeOptions() : null,
+    salesPanel && !scope.restrictToOwner ? prisma.user.findMany({
+      where: { roles: { some: { OR: [{ roleKey: "sales" }, { role: { base: "sales" } }] } } },
+      select: { id: true, name: true, displayName: true }, orderBy: { name: "asc" },
+    }) : [],
   ]);
   const columns = defaultColumns.map((column) => {
     const stored = labels.find((entry) => entry.key === labelKey(scope.userId, column.stage))?.items;
@@ -35,6 +39,7 @@ export async function getLeadBoard(scope: LeadListScope, salesPanel = false) {
     return typeof label === "string" ? { ...column, label } : column;
   });
   return { columns, sources: intakeOptions?.sources ?? null, contactRoles: intakeOptions?.roles ?? [],
+    owners: owners.map(({ id, name, displayName }) => ({ id, name: displayName ?? name })),
     records: leads.map((l) => {
     const calls = l.followups.filter((entry) => entry.kind === "note");
     const last = calls[0];
@@ -50,7 +55,7 @@ export async function getLeadBoard(scope: LeadListScope, salesPanel = false) {
       tries: calls.length, lastResult: last?.result ?? "", lastNote: last?.note ?? "", lastAt: last ? Number(last.at) : null,
       orderId: order?.id ?? null, orderStage: order?.stage ?? null, products: l.interest.map((i) => i.product.name),
       ...(salesPanel ? { panel: {
-        account: l.account, line: l.line, stage: l.stage, source: l.source, updated: Number(l.updatedAt), note: l.note,
+        account: l.account, ownerId: l.ownerId, line: l.line, stage: l.stage, source: l.source, updated: Number(l.updatedAt), note: l.note,
         orderNumber: order?.invoiceNumber ?? order?.id ?? "", nextAt: next?.nextAt ?? null,
         nextAction: next?.nextAction ?? "", nextTime: next?.nextTime ?? "",
       } } : {}),

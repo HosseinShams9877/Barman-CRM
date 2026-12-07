@@ -264,6 +264,21 @@ describe("mapEntities — مرحله ۴: leads", () => {
 describe("mapEntities — مرحله ۴: orders", () => {
   const { data } = mapEntities(DOCS);
 
+  it("keeps historical issued profit separate from edited order costs", () => {
+    const order = { id: "HIST-1", items: [{ pid: "p13", qty: 3, price: 900, unitCost: 750 }],
+      costOfGoodsSold: 400, directExpenses: 100, issuedInvoice: {
+        directExpenses: 30, amounts: { net: 600, lines: [{ qty: 3, it: { unitCost: "80" } }] },
+      } };
+    const incomplete = { ...order, id: "HIST-2", issuedInvoice: {
+      ...order.issuedInvoice, amounts: { net: 600, lines: [{ qty: 1, it: { unitCost: "80" } }, { qty: 2 }] },
+    } };
+    const result = mapEntities({ ...DOCS, orders: [order, incomplete] }).data;
+    expect(result.items[0]).toMatchObject({ unitCost: 750 });
+    expect(result.orders[0]).toMatchObject({ costOfGoodsSold: 400, directExpenses: 100,
+      issuedProfit: { revenue: 6000, cost: 2400, gross: 3600, expense: 300, net: 3300 } });
+    expect(result.orders[1]?.issuedProfit).toMatchObject({ revenue: 6000, cost: null, gross: null, net: null });
+  });
+
   it("اقلام → OrderItem بدون تخفیف قلم", () => {
     expect(data.items).toHaveLength(1);
     expect(data.items[0]).toMatchObject({ orderId: "PF-1201", productId: "p13", qty: 60, price: 1800000, discount: 0 });

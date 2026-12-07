@@ -460,11 +460,12 @@ export async function listOrders(
   }
 
   const managementReview = scope.role === "management" && taskDef?.key === "approve";
+  const salesReview = scope.role === "salesManager" && taskDef?.key === "review";
   const [total, rows] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
-      orderBy: managementReview ? [{ stageAt: "desc" }, { id: "desc" }] : taskDef ? [{ due: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }],
+      orderBy: managementReview || salesReview ? [{ stageAt: "desc" }, { id: "desc" }] : taskDef ? [{ due: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }],
       skip: (params.page - 1) * params.pageSize,
       take: params.pageSize,
       include: {
@@ -484,6 +485,10 @@ export async function listOrders(
   const reviewerIds = managementReview ? [...new Set(rows.flatMap((row) => asOk(row.smOk)?.by || []))] : [];
   const reviewers = reviewerIds.length ? await prisma.user.findMany({ where: { id: { in: reviewerIds } }, select: { id: true, name: true } }) : [];
   const names = new Map(reviewers.map((user) => [user.id, user.name]));
+  const reviewAgents = salesReview ? await prisma.user.findMany({
+    where: { roles: { some: { OR: [{ roleKey: "sales" }, { role: { base: "sales" } }] } } },
+    select: { id: true, name: true, displayName: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  }) : [];
   const responsible = scope.role === "sales" && taskDef?.key === "wait" && rows.length
     ? await prisma.user.findFirst({
       where: { off: false, pending: false, roles: { some: { OR: [{ roleKey: "finance" }, { role: { base: "finance" } }] } } },
@@ -491,14 +496,18 @@ export async function listOrders(
     }) : null;
   const items = rows.map((row) => {
     const item = toListItem(row, settings);
-    if (params.stage === 6 || params.stage === 7) {
+    if (params.stage === 6 || params.stage === 7 || scope.role === "production" && row.stage >= 7) {
       const schedule = asProd(row.prod);
       const deadline = isRecord(row.prod) ? row.prod.deliveryDue : undefined;
+      const completion = isRecord(row.prod) ? row.prod.completedAt : undefined;
+      const qc = isRecord(row.prod) && isRecord(row.prod.qc) ? row.prod.qc : undefined;
       const ordered = row.items.map(toItemRow);
       const scheduled = schedule?.lines ?? ordered.filter((_, index) => row.items[index]?.product?.line === "prod");
       item.productionQueue = {
         end: schedule?.end ?? "", startedAt: schedule?.startedAt ?? null, acceptedAt: schedule?.acceptedAt ?? null,
         deliveryDue: typeof deadline === "number" && Number.isFinite(deadline) ? deadline : null,
+        completedAt: typeof completion === "number" ? completion : asTimes(row.times)[stageKeyOf(8) ?? "qc"] ?? null,
+        grade: typeof qc?.grade === "number" ? qc.grade : null,
         items: scheduled.map(({ productId, qty, color }) => {
           const item = ordered.find((line) => line.productId === productId);
           return { productId, productName: item?.productName ?? productId, qty, color, unit: item?.unit ?? "" };
@@ -506,6 +515,7 @@ export async function listOrders(
       };
     }
     if (managementReview) item.reviewSenderName = names.get(asOk(row.smOk)?.by ?? "") ?? row.createdBy?.name ?? row.owner?.name ?? "—";
+    if (salesReview) item.reviewSenderName = row.owner?.name ?? "—";
     if (taskDef) item.taskDetails = {
       deadline: Number(row.due),
       ...(scope.role === "sales" && scope.restrictToOwner ? { total: item.calc.total } : {}),
@@ -517,7 +527,8 @@ export async function listOrders(
     };
     return stripListItem(item, hideMoney);
   });
-  return { items, total, page: params.page, pageSize: params.pageSize };
+  return { items, total, page: params.page, pageSize: params.pageSize,
+    ...(salesReview ? { reviewAgents: reviewAgents.map(({ id, name, displayName }) => ({ id, name: displayName ?? name })) } : {}) };
 }
 
 /** invoices.js groups documents by agreement and delivery, independently of workflow stage. */
@@ -1149,8 +1160,9 @@ export async function applyStageAction(
   }
 
   if ((action.action === "approve" || action.action === "return") && action.reviewVersion !== undefined) {
-    if (!actor.roles.includes("management")) throw forbidden("فقط مدیر می‌تواند درباره این فاکتور تصمیم بگیرد.");
-    if (row.stage !== 3 || row.updatedAt !== BigInt(action.reviewVersion)) {
+    if (!actor.roles.includes("management") && !actor.roles.includes("salesManager")) throw forbidden("فقط مدیر می‌تواند درباره این فاکتور تصمیم بگیرد.");
+    const reviewStage = actor.roles.includes("management") ? 3 : 2;
+    if (row.stage !== reviewStage || row.updatedAt !== BigInt(action.reviewVersion)) {
       throw conflict("وضعیت فاکتور تغییر کرده است. پرونده را دوباره باز کنید.");
     }
   }
@@ -1267,8 +1279,8 @@ async function doApprove(row: Prisma.OrderGetPayload<{ include: { items: true } 
       || calc.total <= 0 || !plan.rows.length || Math.abs(plan.sum - calc.total) >= 1) {
       throw badRequest("ابتدا اقلام، تخفیف و شرایط پرداخت را در فرم اصلاح بررسی کنید.");
     }
-    assertDiscountCap(100 * calc.disc / calc.sub, settings.discountCap, ["management"]);
-    if (!row.issuedProfit) profit = invoiceProfit(calc.net, row);
+    assertDiscountCap(100 * calc.disc / calc.sub, settings.discountCap, [row.stage === 2 ? "salesManager" : "management"]);
+    if (row.stage === 3 && !row.issuedProfit) profit = invoiceProfit(calc.net, row);
   }
   await prisma.$transaction(async (tx) => {
     await updateReviewDecision(tx, row, review, {
@@ -1294,7 +1306,7 @@ async function doReturn(row: Prisma.OrderGetPayload<{ include: { items: true } }
   const now = Date.now();
   const text = [action.reason, action.note].filter((x) => x && x.length > 0).join(" — ");
   const review = action.reviewVersion !== undefined;
-  const to = review ? 2 : 1;
+  const to = review && row.stage === 3 ? 2 : 1;
   const toKey = stageKeyOf(to) ?? "draft";
   await prisma.$transaction(async (tx) => {
     await updateReviewDecision(tx, row, review, {
@@ -1312,12 +1324,12 @@ async function doReturn(row: Prisma.OrderGetPayload<{ include: { items: true } }
   return getOrder(row.id, hideMoney);
 }
 
-async function updateReviewDecision(tx: Prisma.TransactionClient, row: { id: string; updatedAt: bigint }, review: boolean, data: Prisma.OrderUpdateManyMutationInput) {
+async function updateReviewDecision(tx: Prisma.TransactionClient, row: { id: string; stage: number; updatedAt: bigint }, review: boolean, data: Prisma.OrderUpdateManyMutationInput) {
   if (!review) {
     await tx.order.update({ where: { id: row.id }, data });
     return;
   }
-  const { count } = await tx.order.updateMany({ where: { id: row.id, stage: 3, status: "open", updatedAt: row.updatedAt }, data });
+  const { count } = await tx.order.updateMany({ where: { id: row.id, stage: row.stage, status: "open", updatedAt: row.updatedAt }, data });
   if (count !== 1) throw conflict("وضعیت فاکتور تغییر کرده است. پرونده را دوباره باز کنید.");
 }
 

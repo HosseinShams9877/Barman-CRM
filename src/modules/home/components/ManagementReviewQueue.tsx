@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Dialog } from "@components/ui";
 import { LoadingState, useToast } from "@components/feedback";
-import { formatToman, toEnDigits, toFaDigits } from "@core/formatting";
+import { formatPhoneFa, formatToman, toEnDigits, toFaDigits } from "@core/formatting";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { useAccountQuery } from "@modules/customers/hooks/useAccount";
 import { useOrderDetailQuery, useOrdersQuery } from "@modules/orders/hooks/useOrders";
@@ -14,47 +14,53 @@ import { PAYMENT_KIND_LABELS, PAYMENT_PRESETS } from "@modules/orders/constants"
 import { generatePlan, presetToParams } from "@modules/orders/services/planGenerator";
 import type { OrderDetail } from "@modules/orders/types/order.types";
 
-const columns = ["شماره فاکتور", "مشتری", "ارسال‌کننده", "زمان ارسال", "مبلغ کل (تومان)", "بررسی"];
-const searchLabel = "شماره فاکتور یا نام مشتری";
 const date = new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 const pageSize = 4;
 
-export function ManagementReviewQueue() {
+export function ManagementReviewQueue({ salesManager = false }: { salesManager?: boolean }) {
   const url = useSearchParams();
   const [search, setSearch] = useState(() => url.get("q") ?? "");
+  const [agent, setAgent] = useState(() => salesManager ? url.get("agent") ?? "" : "");
   const [selected, setSelected] = useState(() => url.get("id"));
   const [page, setPage] = useState(1);
   const permissions = useMeQuery().data?.permissions ?? [];
   const query = useOrdersQuery({
-    q: toEnDigits(search.trim()).replace(/[يى]/g, "ی").replace(/ك/g, "ک"), stage: 3,
-    status: "open", ownerId: null, page, pageSize, task: "approve",
+    q: toEnDigits(search.trim()).replace(/[يى]/g, "ی").replace(/ك/g, "ک"), stage: salesManager ? 2 : 3,
+    status: "open", ownerId: agent || null, page, pageSize, task: salesManager ? "review" : "approve",
   });
+  const document = salesManager ? "پیش‌فاکتور" : "فاکتور";
+  const columns = [`شماره ${document}`, "مشتری", salesManager ? "کارشناس" : "ارسال‌کننده", "زمان ارسال", "مبلغ کل (تومان)", "بررسی"];
+  const searchLabel = `شماره ${document} یا نام مشتری`;
   const pages = Math.max(1, Math.ceil((query.data?.total ?? 0) / pageSize));
 
   useEffect(() => {
     const restore = () => {
       const params = new URLSearchParams(window.location.search);
       setSearch(params.get("q") ?? "");
+      setAgent(salesManager ? params.get("agent") ?? "" : "");
       setSelected(params.get("id"));
       setPage(1);
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, []);
+  }, [salesManager]);
 
-  function href(query: string, id: string | null): string {
+  function href(query: string, id: string | null, owner = agent): string {
     const params = new URLSearchParams(url);
     if (query) params.set("q", query);
     else params.delete("q");
     if (id) params.set("id", id);
     else params.delete("id");
-    return "/" + (params.size ? "?" + params : "");
+    if (owner) params.set("agent", owner);
+    else if (salesManager) params.delete("agent");
+    return "/" + (params.size ? "?" + params : "") + (typeof window === "undefined" ? "" : window.location.hash);
   }
 
-  function updateSearch(value: string) {
+  function updateSearch(value: string, owner = agent) {
     setSearch(value);
+    setAgent(owner);
     setPage(1);
-    window.history.replaceState(null, "", href(value, selected));
+    window.history.replaceState(null, "", href(value, selected, owner));
   }
 
   function selectReview(id: string | null) {
@@ -64,12 +70,15 @@ export function ManagementReviewQueue() {
 
   // The Demo keeps the search term and opened review in the URL without adding history entries.
   return <section className="card invoice-list review-queue-card" aria-labelledby="management-review-title">
-    <h2 id="management-review-title">فاکتورهای در انتظار تأیید</h2>
+    <h2 id="management-review-title">{salesManager ? "پیش‌فاکتورهای در انتظار بررسی" : "فاکتورهای در انتظار تأیید"}</h2>
     <div className="invoice-filters">
       <input type="search" aria-label={searchLabel} placeholder={searchLabel} value={search}
         onChange={(event) => updateSearch(event.target.value)} />
+      {salesManager && <label><select aria-label="کارشناس فروش" value={agent} onChange={(event) => updateSearch(search, event.target.value)}>
+        <option value="">همه کارشناسان</option>{query.data?.reviewAgents?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select></label>}
       <button type="button" className="btn subtle reset-toolbar" data-reset-toolbar
-        onClick={() => updateSearch("")}>پاک کردن فیلترها</button>
+        onClick={() => updateSearch("", "")}>پاک کردن فیلترها</button>
     </div>
     <div id="review-queue" aria-live="polite">
       {query.isLoading ? <LoadingState /> : query.isError ? <p className="error">
@@ -98,24 +107,24 @@ export function ManagementReviewQueue() {
         </div> : null}
       </>}
     </div>
-    {selected ? <ManagementReview key={selected} id={selected} sender={query.data?.items.find((row) => row.id === selected)?.reviewSenderName}
+    {selected ? <ManagementReview key={selected} id={selected} salesManager={salesManager} sender={query.data?.items.find((row) => row.id === selected)?.reviewSenderName}
       close={() => selectReview(null)} /> : null}
   </section>;
 }
 
-function ManagementReview({ id, sender, close }: { id: string; sender?: string; close: () => void }) {
+function ManagementReview({ id, sender, close, salesManager }: { id: string; sender?: string; close: () => void; salesManager: boolean }) {
   const query = useOrderDetailQuery(id);
   const order = query.data;
-  if (order?.stage === 3 && order.status === "open" && "calc" in order) {
-    return <ReviewDialog order={order} sender={sender} close={close} />;
+  if (order?.stage === (salesManager ? 2 : 3) && order.status === "open" && "calc" in order) {
+    return <ReviewDialog order={order} sender={sender} close={close} salesManager={salesManager} />;
   }
-  return <Dialog open title={`بررسی فاکتور ${toFaDigits(id)}`} size="lg" onClose={close}>
+  return <Dialog open title={`بررسی ${salesManager ? "پیش‌فاکتور" : "فاکتور"} ${toFaDigits(id)}`} size="lg" onClose={close}>
     {query.isPending ? <LoadingState /> : query.error ? <p role="alert">{query.error.message}</p>
       : <p role="status">این پیش‌فاکتور دیگر در صف بررسی نیست.</p>}
   </Dialog>;
 }
 
-function ReviewDialog({ order, sender, close }: { order: OrderDetail; sender?: string; close: () => void }) {
+function ReviewDialog({ order, sender, close, salesManager }: { order: OrderDetail; sender?: string; close: () => void; salesManager: boolean }) {
   const [mode, setMode] = useState<"review" | "return" | "edit">("review");
   const [reason, setReason] = useState("");
   const [version, setVersion] = useState(order.updatedAt);
@@ -126,7 +135,7 @@ function ReviewDialog({ order, sender, close }: { order: OrderDetail; sender?: s
   const { calc } = order;
   const netProfit = typeof order.netProfit === "number" ? order.netProfit : null;
   const contactPhone = account?.contacts.find((contact) => contact.name === order.contactName)?.phone || account?.phones[0]?.number;
-  const sentBy = sender ?? order.stageLog.find((log) => log.toStage === 3)?.byName ?? order.createdByName ?? "—";
+  const sentBy = sender ?? (salesManager ? order.ownerName : order.stageLog.find((log) => log.toStage === 3)?.byName) ?? order.createdByName ?? "—";
   const preset = PAYMENT_PRESETS.find((entry) => entry.key === order.preset);
   const planInput = preset ? presetToParams(preset) : order.planBuilder;
   const planRows = order.quotePlan ?? order.invoicePlan ?? (planInput ? generatePlan(planInput, calc.total).rows : []);
@@ -139,18 +148,18 @@ function ReviewDialog({ order, sender, close }: { order: OrderDetail; sender?: s
       : { action, note: reason.trim(), reviewVersion: version } }, {
       onSuccess: () => {
         close();
-        toast.push(action === "approve" ? "فاکتور تأیید شد و آمادهٔ ارسال برای مشتری است." : "فاکتور برای اصلاح به مدیر فروش برگشت.", "success");
+        if (!salesManager) toast.push(action === "approve" ? "فاکتور تأیید شد و آمادهٔ ارسال برای مشتری است." : "فاکتور برای اصلاح به مدیر فروش برگشت.", "success");
       },
     });
   }
 
-  if (mode === "edit") return <OrderFormDialog open order={order} canRecordCosts quoteRole="management"
+  if (mode === "edit") return <OrderFormDialog open order={order} canRecordCosts={!salesManager} quoteRole={salesManager ? "sales" : "management"}
     onSaved={(updated) => setVersion(updated.updatedAt)} onClose={() => setMode("review")} />;
 
   if (mode === "return") return <Dialog open title="برگشت برای اصلاح" onClose={() => setMode("review")}>
     <form className="stack gap-3" onSubmit={(event) => { event.preventDefault(); if (reason.trim() && !changed) decide("return"); }}>
       <p>پیش‌فاکتور <bdi>{toFaDigits(order.id)}</bdi></p>
-      <label className="field">برای مدیر فروش<input className="input" readOnly value={sentBy} /></label>
+      <label className="field">{salesManager ? "برای کارشناس فروش" : "برای مدیر فروش"}<input className="input" readOnly value={sentBy} /></label>
       <label className="field">دلیل برگشت<textarea className="input" required maxLength={1000} rows={3} value={reason}
         onChange={(event) => setReason(event.target.value)} /></label>
       {stage.error || changed ? <p role="alert" className="field-error">{changed ? "وضعیت فاکتور تغییر کرده است. پرونده را دوباره باز کنید." : stage.error?.message}</p> : null}
@@ -161,16 +170,19 @@ function ReviewDialog({ order, sender, close }: { order: OrderDetail; sender?: s
     </form>
   </Dialog>;
 
-  return <Dialog open title={`بررسی فاکتور ${toFaDigits(order.id)}`} size="lg" onClose={close}
-    description={`${order.accountName ?? "—"} · ${sentBy} · در انتظار تأیید مدیر`}>
-    <div className="management-review">
+  return <Dialog open title={`بررسی ${salesManager ? "پیش‌فاکتور" : "فاکتور"} ${toFaDigits(order.id)}`} size="lg" onClose={close}
+    description={salesManager ? order.accountName ?? "—" : `${order.accountName ?? "—"} · ${sentBy} · در انتظار تأیید مدیر`}>
+    <div className={salesManager ? "management-review review-body" : "management-review"}>
       <div className="actions"><button type="button" className="btn subtle" disabled={print.isPending} onClick={() => print.mutate({ id: order.id }, {
         onSuccess: ({ token }) => window.open(`/print/orders/${encodeURIComponent(order.id)}?t=${encodeURIComponent(token)}`, "_blank", "noopener"),
       })}>مشاهده PDF</button></div>
+      {salesManager && <ol className="invoice-progress review-progress" aria-label="مسیر سفارش">
+        <li className="done"><b>✓</b> ثبت پیش‌فاکتور</li><li aria-current="step"><b>۲</b> بررسی مدیر فروش</li><li><b>۳</b> تأیید مدیریت</li>
+      </ol>}
       {order.backNote ? <p className="hint">دلیل برگشت: {order.backNote.text}</p> : null}
       <section className="review-block"><h3>اطلاعات مشتری</h3><ReviewFacts rows={[
-        ["نام مشتری", order.accountName ?? "—"], ["کد مشتری", toFaDigits(order.accountId ?? "—")], ["پیش‌فاکتور به نام", order.contactName ?? "—"],
-        ["تلفن", toFaDigits(contactPhone || "—")], ["کارشناس", order.ownerName ?? "—"],
+        ["نام مشتری", order.accountName ?? "—"], ["کد مشتری", toFaDigits(order.accountId ?? "—")], [salesManager ? "مسئول تماس" : "پیش‌فاکتور به نام", order.contactName ?? "—"],
+        ["تلفن", salesManager && contactPhone ? formatPhoneFa(contactPhone) : toFaDigits(contactPhone || "—")], ["کارشناس", order.ownerName ?? "—"],
       ]} /></section>
       <section className="review-block"><h3>اقلام پیش‌فاکتور</h3>
         {order.items.length ? <ReviewTable columns={["محصول", "رنگ", "مقدار", "فی", "مبلغ"]} rows={order.items.map((item) => ({
@@ -189,19 +201,19 @@ function ReviewDialog({ order, sender, close }: { order: OrderDetail; sender?: s
           }))} /> : <p className="muted">شرایط پرداخت ثبت نشده است.</p>}
         </section>
       </div>
-      <section className="review-block"><h3>توضیحات مشتری</h3><p>{order.note || "توضیحی ثبت نشده است."}</p></section>
-      <details className="review-block"><summary>سود خالص فاکتور · <strong>{netProfit === null ? "بهای تمام‌شده ناقص است" : amount(netProfit)}</strong></summary>
+      {(!salesManager || order.note) && <section className="review-block"><h3>توضیحات مشتری</h3><p>{order.note || "توضیحی ثبت نشده است."}</p></section>}
+      {!salesManager && <details className="review-block"><summary>سود خالص فاکتور · <strong>{netProfit === null ? "بهای تمام‌شده ناقص است" : amount(netProfit)}</strong></summary>
         <ReviewFacts rows={[["فروش بدون مالیات", amount(calc.net)],
           ["بهای تمام‌شده", netProfit === null ? "ثبت نشده" : amount(calc.net - (order.directExpenses ?? 0) - netProfit)],
           ["هزینه مستقیم", amount(order.directExpenses ?? 0)]]} />
         <p className="hint">برای ثبت یا تغییر هزینه‌ها، «اصلاح فاکتور» را بزنید.</p>
-      </details>
+      </details>}
       {stage.error || print.error || changed ? <p role="alert" className="field-error">
         {changed ? "وضعیت فاکتور تغییر کرده است. پرونده را دوباره باز کنید." : (stage.error ?? print.error)?.message}
       </p> : null}
       <footer className="dialog-actions">
-        <button type="button" className="btn primary" disabled={changed || stage.isPending} onClick={() => decide("approve")}>تأیید نهایی</button>
-        <button type="button" className="btn subtle" disabled={stage.isPending} onClick={() => setMode("edit")}>اصلاح فاکتور</button>
+        <button type="button" className="btn primary" data-approve disabled={changed || stage.isPending} onClick={() => decide("approve")}>{salesManager ? "ارسال برای مدیریت" : "تأیید نهایی"}</button>
+        <button type="button" className="btn subtle" disabled={stage.isPending} onClick={() => setMode("edit")}>{salesManager ? "اصلاح پیش‌فاکتور" : "اصلاح فاکتور"}</button>
         <button type="button" className="btn review-return" disabled={changed || stage.isPending} onClick={() => { stage.reset(); setMode("return"); }}>برگشت برای اصلاح</button>
       </footer>
     </div>

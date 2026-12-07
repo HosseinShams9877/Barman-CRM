@@ -6,7 +6,6 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Card, DataTable } from "@components/ui";
 import { ErrorState, LoadingState } from "@components/feedback";
-import { PageHeader } from "@components/shared/PageHeader";
 import { JalaliDatePicker } from "@components/shared/JalaliDatePicker";
 import { apiFetch } from "@core/api";
 import { queryKeys } from "@core/query";
@@ -16,6 +15,7 @@ import { LEAD_STAGES } from "@modules/leads/constants/STAGE";
 import { FinanceHistoryDialog, nextFinanceAction, resultLabel } from "@modules/finance/components/FinanceFollowupDialog";
 import { invoiceAmount, normalizeInvoiceSearch } from "@modules/orders/lib/invoiceDisplay";
 import type { PanelDueRow, PanelLeadRow, PanelProfit } from "../services/panel-report.service";
+import "@/styles/globalCss/lead-team-report.css";
 
 function usePanelReport<T>(view: string, filters: Record<string, string> = {}) {
   const query = new URLSearchParams({ view, ...filters });
@@ -28,25 +28,29 @@ export function LeadTeamPanelReport() {
   const [owner, setOwner] = useState("");
   const query = usePanelReport<{ items: PanelLeadRow[] }>("lead-team", line ? { line } : {});
   const rows = query.data?.items ?? [];
-  return <div className="stack gap-4">
-    <PageHeader title="گزارش‌گیری سرنخ‌ها" icon="chart" />
-    <Card className="stack gap-4">
-      <div className="toolbar panel-filter-bar">
-        <label className="field">خط محصول<select className="select" value={line} onChange={(event) => setLine(event.target.value)}>
+  const columns = ["کارشناس", ...LEAD_STAGES.map((stage) => stage.label), "کل"];
+  return <div className="lead-team-report">
+    <header className="page-head"><h1>گزارش‌گیری سرنخ‌ها</h1></header>
+    <section className="card">
+      <div className="filters">
+        <label>خط محصول<select id="report-line" value={line} onChange={(event) => setLine(event.target.value)}>
           <option value="">همه خطوط</option><option value="prod">تولیدی</option><option value="agency">نمایندگی</option>
         </select></label>
-        <label className="field">کارشناس<select className="select" value={owner} onChange={(event) => setOwner(event.target.value)}>
+        <label>کارشناس<select id="report-owner" value={owner} onChange={(event) => setOwner(event.target.value)}>
           <option value="">همه کارشناسان</option>{rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select></label>
-        <Button variant="ghost" onClick={() => { setLine(""); setOwner(""); }}>پاک کردن فیلترها</Button>
+        <button type="button" className="btn subtle reset-toolbar" data-reset-toolbar onClick={() => { setLine(""); setOwner(""); }}>پاک کردن فیلترها</button>
       </div>
-      {query.isLoading ? <LoadingState /> : query.isError ? <ErrorState message={query.error.message} />
-        : <DataTable caption="گزارش‌گیری سرنخ‌ها" rows={rows.filter((row) => !owner || row.id === owner)} rowKey={(row) => row.id} columns={[
-          { key: "owner", header: "کارشناس", render: (row) => row.name },
-          ...LEAD_STAGES.map((stage, index) => ({ key: stage.key, header: stage.label, render: (row: PanelLeadRow) => toFaDigits(row.counts[index] ?? 0) })),
-          { key: "total", header: "کل", render: (row) => toFaDigits(row.total) },
-        ]} />}
-    </Card>
+      <div id="lead-report-results" aria-live="polite">
+        {query.isLoading ? <LoadingState /> : query.isError ? <ErrorState message={query.error.message} /> :
+          <table className="data-table"><thead><tr>{columns.map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+            <tbody>{rows.filter((row) => !owner || row.id === owner).map((row) => {
+              const cells = [row.name, ...row.counts.map(toFaDigits), toFaDigits(row.total)];
+              return <tr key={row.id}>{columns.map((label, index) => <td key={label} data-label={label}>{cells[index]}</td>)}</tr>;
+            })}</tbody>
+          </table>}
+      </div>
+    </section>
   </div>;
 }
 
@@ -168,8 +172,8 @@ function ProfitTrend({ from, to, entries }: { from: string; to: string; entries:
   values.push([span, sum]);
   const lo = Math.min(...values.map(([, value]) => value));
   const hi = Math.max(...values.map(([, value]) => value));
-  const x = (day: number) => 12 + 576 * day / Math.max(1, span);
-  const y = (value: number) => 132 - 116 * (value - lo) / (hi - lo || 1);
+  const x = (day: number) => 12 + (day / Math.max(1, span)) * 576;
+  const y = (value: number) => 132 - ((value - lo) / (hi - lo || 1)) * 116;
   const points = values.map(([day, value]) => x(day) + "," + y(value)).join(" ");
   const steps = Math.min(4, span);
   return <>

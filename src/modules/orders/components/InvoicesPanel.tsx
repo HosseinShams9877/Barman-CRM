@@ -56,7 +56,7 @@ export function InvoicesPanel() {
         initial={initial}
         manager={manager}
         team={team}
-        quoteRole={role === "management" || role === "sales" ? role : undefined}
+        quoteRole={role === "management" || role === "sales" || role === "salesManager" ? role : undefined}
         canCreate={permissions.includes("orders.create") && (me.data?.panelFeatures?.includes("quoteCreate") ?? true)}
         showMoney={role === "sales" || permissions.includes("money.view")}
       />}
@@ -67,7 +67,7 @@ function InvoiceList({ initial, manager, team, quoteRole, canCreate, showMoney }
   initial: Filters;
   manager: boolean;
   team: boolean;
-  quoteRole?: "management" | "sales";
+  quoteRole?: "management" | "sales" | "salesManager";
   canCreate: boolean;
   showMoney: boolean;
 }) {
@@ -107,7 +107,7 @@ function InvoiceList({ initial, manager, team, quoteRole, canCreate, showMoney }
     <div className="page-head">
       <h1>{manager ? "فاکتورها" : "پیش‌فاکتورها"}</h1>
       {canCreate && <NewOrderAction className="primary" canRecordCosts={manager} quoteRole={quoteRole}>
-        {quoteRole === "sales" ? "\uFF0B ثبت فاکتور" : "ثبت فاکتور"}
+        {quoteRole === "sales" || quoteRole === "salesManager" ? "\uFF0B ثبت فاکتور" : "ثبت فاکتور"}
       </NewOrderAction>}
     </div>
     <section className="card invoice-list">

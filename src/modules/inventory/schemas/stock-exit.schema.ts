@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { jalaliDateSchema } from "@core/validation";
+import { depotVariantField } from "./move.schema";
 
 export const stockExitWarehouseSchema = z.enum(["raw", "depot"]);
 export const rawExitReasons = ["قرض", "نمونه", "مصرف موردی", "سایر"] as const;
@@ -16,10 +17,12 @@ const draft = z.object({
   recipient: text(120),
   reason: text(120),
   note,
-  lines: z.array(z.object({ itemId: text(64), qty: quantity })).min(1).max(50),
+  lines: z.array(z.object({ itemId: text(64), qty: quantity, model: depotVariantField, color: depotVariantField, grade: depotVariantField })).min(1).max(50),
 });
 
 export const createStockExitSchema = draft.superRefine((input, ctx) => {
+  const keys = input.lines.map(({ itemId, model, color, grade }) => JSON.stringify([itemId, model ?? "", color ?? "", grade ?? ""]));
+  if (new Set(keys).size !== keys.length) ctx.addIssue({ code: "custom", path: ["lines"], message: "هر مشخصات کالا را در یک ردیف وارد کنید." });
   if (input.warehouse !== "raw") return;
   if (input.lines.length !== 1) ctx.addIssue({ code: "custom", path: ["lines"], message: "یک ماده اولیه انتخاب کنید." });
   if (!rawExitReasons.some((reason) => reason === input.reason)) {

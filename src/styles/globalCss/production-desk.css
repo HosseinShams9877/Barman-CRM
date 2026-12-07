@@ -26,6 +26,16 @@
 .management-production #production-warning { color: var(--color-warning-strong); }
 .management-production #production-dialog .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .management-production #production-dialog .error:empty { display: none; }
+.production-orders .production-tools { display: grid; grid-template-columns: 1fr; gap: 14px; border: 0; padding: 0; }
+.production-orders #order-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.production-orders #order-tabs .btn { position: relative; justify-content: center; min-width: 0; min-height: 46px; gap: 7px; padding: 5px; font-size: 14px; background: var(--palette-panel-accent-soft); color: var(--palette-panel-accent); }
+.production-orders #order-tabs .btn[aria-pressed="true"] { background: var(--palette-panel-accent); color: var(--palette-card); }
+.production-orders #order-tabs .btn:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 100%; width: 17px; top: 50%; border-block-start: 2px solid var(--palette-panel-line); pointer-events: none; }
+.production-orders .workflow-step { display: grid; place-items: center; border-radius: 50%; background: var(--palette-card); color: var(--palette-panel-accent); width: 23px; height: 23px; flex: none; }
+.production-orders #archive-filter { margin-bottom: 10px; max-width: 100%; }
+.production-orders #archive-filter[hidden] { display: none; }
+.production-orders #production-queue h2 { font-size: 16px; margin: 6px 8px 12px; }
+.production-orders #production-queue .pill { justify-self: center; }
 @media (max-width: 780px) {
   .management-production .production-table :is(thead) { display: none; }
   .management-production :is(.production-table, .production-table tbody, .production-table tr) { display: block; }
@@ -33,6 +43,10 @@
   .management-production .production-table td[data-label]::before { content: attr(data-label); font-weight: 600; }
   .management-production .production-cell { min-height: 28px; }
   .management-production .production-cell .btn { justify-self: start; }
+  .production-orders #order-tabs { gap: 8px; }
+  .production-orders #order-tabs .btn { flex-direction: column; line-height: 1.4; font-size: 12px; }
+  .production-orders #order-tabs .btn:not(:last-child)::after { width: 9px; }
+  .production-orders #production-queue .pill { justify-self: start; }
 }
 @media (max-width: 680px) {
   .management-production #production-dialog .dialog-body { padding: 14px; }

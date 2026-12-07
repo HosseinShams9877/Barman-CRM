@@ -53,7 +53,9 @@ function CustomerTable({ columns, rows }: { columns: readonly string[]; rows: { 
 export function CustomerWorkspace() {
   const me = useMeQuery();
   if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
-  if (me.data?.roles[0] === "sales") return <SalesCustomers canEdit={me.data.permissions.includes("customers.edit")} />;
+  if (me.data && (me.data.roles[0] === "sales" || me.data.roles[0] === "salesManager")) {
+    return <SalesCustomers canEdit={me.data.permissions.includes("customers.edit")} />;
+  }
   return <div className="container-app py-8 flex flex-col gap-6"><AccountList /></div>;
 }
 

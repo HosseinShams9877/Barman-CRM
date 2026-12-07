@@ -148,7 +148,14 @@ export type DemoOrder = {
   install?: number;
   validDays?: number;
   plan?: DemoPlanItem[];
-  issuedInvoice?: { plan?: DemoPlanItem[] };
+  costOfGoodsSold?: number | string | null;
+  directExpenses?: number | string | null;
+  issuedInvoice?: {
+    plan?: DemoPlanItem[];
+    costOfGoodsSold?: number | string | null;
+    directExpenses?: number | string | null;
+    amounts?: { net: number; lines: { qty: number; it?: Pick<DemoOrderItem, "unitCost"> }[] };
+  };
   receipts?: DemoReceipt[];
   extraPays?: (Partial<DemoReceipt> & { amount: number })[];
   log?: DemoLogEntry[];
@@ -184,6 +191,7 @@ export type DemoOrderItem = {
   pid: string;
   qty: number;
   price: number;
+  unitCost?: number | string | null;
   color?: string;
 };
 
@@ -299,6 +307,9 @@ export type DemoMove = {
   t?: number;
   by?: string;
   note?: string;
+  model?: string;
+  color?: string;
+  grade?: string;
 };
 
 /** مجموعه‌های قابل مهاجرت در پوشه data. */

@@ -14,7 +14,7 @@ import { LEAD_SOURCES } from "../constants/lists";
 import { LEAD_STAGES } from "../constants/STAGE";
 import { LeadBoard } from "./LeadBoard";
 import { SalesLeadBulkIntake, SalesLeadIntake } from "./SalesLeadIntake";
-import { LeadQuickView } from "./LeadQuickView";
+import { SalesLeadDialog } from "./SalesLeadDialog";
 import { SalesLeadFollowup } from "./SalesLeadFollowup";
 import "@/styles/globalCss/sales-leads.css";
 
@@ -52,16 +52,19 @@ function dayLabel(value: string) {
 export function LeadWorkspace() {
   const me = useMeQuery();
   if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
-  if (me.data?.roles[0] === "sales") {
+  if (me.data && (me.data.roles[0] === "sales" || me.data.roles[0] === "salesManager")) {
     const flags = new Set(me.data.permissions);
-    return <SalesLeadBoard me={{ id: me.data.id, name: me.data.name }} canEdit={flags.has("leads.edit")}
-      canCreate={flags.has("leads.create")} canImport={flags.has("leads.import")} />;
+    return <SalesLeadBoard me={{ id: me.data.id, name: me.data.name }} team={me.data.roles[0] === "salesManager"} canEdit={flags.has("leads.edit")}
+      canCreate={flags.has("leads.create")} canImport={flags.has("leads.import")}
+      canConvert={flags.has("leads.edit") && flags.has("customers.edit")}
+      canQuote={flags.has("orders.create") && (me.data.panelFeatures?.includes("quoteCreate") ?? true)} />;
   }
   return <div className="container-app py-8 flex flex-col gap-6"><LeadBoard /></div>;
 }
 
-function SalesLeadBoard({ me, canEdit, canCreate, canImport }: {
+function SalesLeadBoard({ me, team, canEdit, canCreate, canImport, canConvert, canQuote }: {
   me: { id: string; name: string }; canEdit: boolean; canCreate: boolean; canImport: boolean;
+  canConvert: boolean; canQuote: boolean; team: boolean;
 }) {
   const query = useQuery<Board>({ queryKey: [...queryKeys.leads.board(), "sales"],
     queryFn: () => apiFetch(endpoint + "?view=sales") });
@@ -87,7 +90,8 @@ function SalesLeadBoard({ me, canEdit, canCreate, canImport }: {
   const matching = inLine.filter((row) => row.panel?.stage === stage)
     .filter((row) => !needle || [nameOf(row), phoneOf(row), row.panel?.orderNumber ?? "",
       ...(row.panel?.account?.contacts ?? []).flatMap((contact) => [contact.name, contact.phone])].some((value) => normalize(value).includes(needle)))
-    .filter((row) => (!filters.source || row.panel?.source === filters.source) && (!filters.near || Boolean(due(row) && due(row) <= horizon)))
+    .filter((row) => (!filters.agent || row.panel?.ownerId === filters.agent) && (!filters.source || row.panel?.source === filters.source)
+      && (!filters.near || Boolean(due(row) && due(row) <= horizon)))
     .sort((first, second) => rank(first) - rank(second) || due(first).localeCompare(due(second))
       || (second.panel?.updated ?? 0) - (first.panel?.updated ?? 0));
   const columns = (query.data?.columns ?? []).filter((column) => column.stage === stage);
@@ -165,7 +169,8 @@ function SalesLeadBoard({ me, canEdit, canCreate, canImport }: {
         </div>
         <div className="lead-settings-row">
           <label className="field">کارشناس<select name="agent" value={filters.agent} onChange={(event) => updateFilters({ agent: event.target.value })}>
-            <option value="">همهٔ کارشناس‌های در دسترس</option><option value={me.id}>{me.name}</option></select></label>
+            <option value="">همهٔ کارشناس‌های در دسترس</option>{(team ? query.data?.owners ?? [] : [me]).map(({ id, name }) =>
+              <option key={id} value={id}>{name}</option>)}</select></label>
           <label className="field">منبع<select name="source" value={filters.source} onChange={(event) => updateFilters({ source: event.target.value })}>
             <option value="">همه منابع</option>{(query.data?.sources ?? LEAD_SOURCES).map((value) => <option key={value}>{value}</option>)}</select></label>
           {canEdit ? <button className="btn subtle" type="button" data-action="columns" onClick={() => setModal({ type: "columns" })}><Icon name="gear" /> تنظیم ستون‌های بورد</button> : null}
@@ -218,7 +223,9 @@ function SalesLeadBoard({ me, canEdit, canCreate, canImport }: {
       }} /> : null}
     {modal?.type === "bulk" ? <SalesLeadBulkIntake initialLine={line} sources={query.data?.sources ?? LEAD_SOURCES}
       onClose={close} onImported={showNewLeads} /> : null}
-    {modal?.type === "detail" ? <LeadQuickView leadId={modal.id} onClose={close} /> : null}
+    {modal?.type === "detail" && selected ? <SalesLeadDialog id={modal.id} next={next(selected)} canEdit={canEdit}
+      canConvert={canConvert} canQuote={canQuote} onClose={close} onFollowup={() => setModal({ type: "follow", id: modal.id })}
+      onMoved={(destination) => { setStage(destination); setMobile(0); close(); }} /> : null}
     {modal?.type === "follow" && selected?.panel ? <SalesLeadFollowup id={selected.id} stage={selected.panel.stage}
       name={nameOf(selected)} phone={phoneOf(selected)} initialNote={selected.panel.note}
       lastAt={selected.lastAt} lastResult={selected.lastResult} lastNote={selected.lastNote} onClose={close} /> : null}
