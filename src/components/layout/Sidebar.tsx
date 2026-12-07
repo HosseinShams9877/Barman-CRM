@@ -10,7 +10,7 @@ import { featureForRoute } from "@core/permissions/features";
 import { Icon } from "@components/ui/Icon";
 import { PANEL_NAVIGATION, panelHome, visibleEntries, type NavGroup } from "./panelNavigation";
 
-export type SidebarProps = { open: boolean; onClose: () => void; onToggleInline?: () => void };
+export type SidebarProps = { open: boolean; onClose: () => void; inline?: boolean };
 
 function readMenuState(key: string): string | null {
   try {
@@ -33,6 +33,7 @@ type GroupProps = {
   menuKey: string;
   current: (href: string) => boolean;
   onClose: () => void;
+  management: boolean;
 };
 
 function containsCurrent(group: NavGroup, current: GroupProps["current"]): boolean {
@@ -41,7 +42,7 @@ function containsCurrent(group: NavGroup, current: GroupProps["current"]): boole
   );
 }
 
-function MenuGroup({ group, menuKey, current, onClose }: GroupProps) {
+function MenuGroup({ group, menuKey, current, onClose, management }: GroupProps) {
   const details = useRef<HTMLDetailsElement>(null);
   const disclosureKey = group.disclosure ? menuKey + ":" + group.disclosure.id : null;
   const active = containsCurrent(group, current);
@@ -61,7 +62,7 @@ function MenuGroup({ group, menuKey, current, onClose }: GroupProps) {
         aria-current={current(entry.href) ? "page" : undefined}
         onClick={onClose}
       >
-        <Icon name={entry.icon} />
+        {entry.icon && <Icon name={entry.icon} />}
         <span>{entry.label}</span>
       </Link>
     ) : (
@@ -71,6 +72,7 @@ function MenuGroup({ group, menuKey, current, onClose }: GroupProps) {
         menuKey={menuKey}
         current={current}
         onClose={onClose}
+        management={management}
       />
     ),
   );
@@ -85,9 +87,9 @@ function MenuGroup({ group, menuKey, current, onClose }: GroupProps) {
         }
       >
         <summary className="side-link">
-          <Icon name={group.disclosure.icon} />
+          {group.disclosure.icon && <Icon name={group.disclosure.icon} />}
           <span>{group.disclosure.label}</span>
-          <Icon name="down" size="icon-xs" />
+          {!management && <Icon name="down" size="icon-xs" />}
         </summary>
         <div className="side-group">{entries}</div>
       </details>
@@ -102,7 +104,7 @@ function MenuGroup({ group, menuKey, current, onClose }: GroupProps) {
   );
 }
 
-export function Sidebar({ open, onClose, onToggleInline }: SidebarProps) {
+export function Sidebar({ open, onClose, inline = false }: SidebarProps) {
   const me = useMeQuery();
   const pathname = usePathname();
   const search = useSearchParams();
@@ -164,7 +166,7 @@ export function Sidebar({ open, onClose, onToggleInline }: SidebarProps) {
           </svg>
           بارمان
         </Link>
-        {onToggleInline ? <button type="button" className="btn subtle menu-toggle" aria-controls="catalog-panel-nav" aria-expanded={open} onClick={onToggleInline}>منو</button> :
+        {!inline &&
         <button type="button" className="sidebar-close" aria-label="بستن منو" onClick={onClose}>
           <Icon name="x" size="icon-sm" />
         </button>}
@@ -172,7 +174,6 @@ export function Sidebar({ open, onClose, onToggleInline }: SidebarProps) {
 
       <nav
         ref={nav}
-        id={onToggleInline ? "catalog-panel-nav" : undefined}
         className="side-nav"
         aria-label="صفحات"
         onScroll={(event) => {
@@ -191,10 +192,11 @@ export function Sidebar({ open, onClose, onToggleInline }: SidebarProps) {
                   current={isCurrent}
                   onClose={onClose}
                   menuKey={menuKey}
+                  management={role === "management"}
                 />
               ))
           : null}
-        {onToggleInline && <Link className="side-link home-link" href="/" onClick={onClose}>
+        {(inline || role === "management") && <Link className="side-link home-link" href="/" onClick={onClose}>
           <Icon name="back" /><span>بازگشت به منوی اصلی</span>
         </Link>}
       </nav>

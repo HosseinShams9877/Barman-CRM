@@ -1,0 +1,40 @@
+.management-production { min-width: 0; }
+.management-production h1 { color: var(--palette-panel-accent); }
+.management-production .production-tools { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0; padding-bottom: 10px; border-bottom: 1px solid var(--palette-panel-accent); }
+.management-production .production-tools input { width: min(100%, 280px); }
+.management-production #production-queue { padding: 0; overflow: hidden; }
+.management-production #production-status { background: var(--palette-panel-accent-soft); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.management-production #production-status[hidden] { display: none; }
+.management-production .production-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.management-production .production-table :is(th, td) { padding: 8px 10px; text-align: center; vertical-align: middle; font-size: 14px; overflow-wrap: anywhere; }
+.management-production .production-table th, .management-production .production-facts { background: var(--palette-panel-accent-soft); }
+.management-production .production-table td { border-bottom: 1px solid var(--palette-panel-line); }
+.management-production .production-table tr:last-child td { border-bottom: 0; }
+.management-production .production-table small { display: block; }
+.management-production .production-cell { display: grid; align-content: center; min-height: 38px; min-width: 0; }
+.management-production .production-cell .btn { width: min(100%, 150px); min-height: 34px; justify-self: center; white-space: normal; padding: 4px 8px; }
+.management-production #production-dialog { width: min(650px, calc(100% - 24px)); max-height: 92dvh; margin: auto; padding: 0; overflow: auto; border: 1px solid var(--palette-panel-line); border-radius: 16px; background: var(--palette-card); color: var(--palette-panel-ink); font-size: 16px; line-height: normal; }
+.management-production #production-dialog::backdrop { background: var(--palette-quote-backdrop); }
+.management-production #production-dialog .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 20px; border-bottom: 1px solid var(--palette-panel-line); }
+.management-production #production-dialog h2 { font-size: 18px; line-height: normal; margin: 0; }
+.management-production #production-dialog .dialog-body { padding: 18px 20px; }
+.management-production .production-facts, .management-production .production-dates { display: grid; gap: 8px; margin-block: 8px; }
+.management-production .production-facts { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); padding: 9px; border-radius: 8px; }
+.management-production .production-dates { grid-template-columns: 1fr 1fr; }
+.management-production .production-dates .field { display: grid; gap: 5px; margin-top: 14px; font-size: 14px; }
+.management-production .production-dates input { width: 100%; }
+.management-production #production-warning { color: var(--color-warning-strong); }
+.management-production #production-dialog .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.management-production #production-dialog .error:empty { display: none; }
+@media (max-width: 780px) {
+  .management-production .production-table :is(thead) { display: none; }
+  .management-production :is(.production-table, .production-table tbody, .production-table tr) { display: block; }
+  .management-production .production-table td[data-label] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; text-align: start; }
+  .management-production .production-table td[data-label]::before { content: attr(data-label); font-weight: 600; }
+  .management-production .production-cell { min-height: 28px; }
+  .management-production .production-cell .btn { justify-self: start; }
+}
+@media (max-width: 680px) {
+  .management-production #production-dialog .dialog-body { padding: 14px; }
+  .management-production .production-dates { grid-template-columns: 1fr; }
+}

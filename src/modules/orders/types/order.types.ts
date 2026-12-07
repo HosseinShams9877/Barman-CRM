@@ -28,6 +28,7 @@ export type OrderItemRow = {
   /** درصد تخفیف این قلم (PHASE_04 §۶). */
   discount: number;
   color: string;
+  stockAtIssue?: number;
 };
 
 /** قلم سفارش — نسخه noMoney (بدون قیمت و تخفیف). */
@@ -77,6 +78,7 @@ export type PlanResult = {
 
 export type PaymentRow = {
   id: string;
+  planIndex?: number;
   kind: "cash" | "card";
   amount: number;
   /** تاریخ پرداخت — `YYYY/MM/DD` ارقام ASCII. */
@@ -91,12 +93,14 @@ export type PaymentRow = {
 
 export type ChequeRow = {
   id: string;
+  planIndex?: number;
   /** شماره صیادی — دقیقاً ۱۶ رقم یا خالی (Q-06). */
   sayad: string;
   amount: number;
   /** سررسید — `YYYY/MM/DD` ارقام ASCII. */
   due: string;
   status: "hand" | "bank" | "clear" | "bounce";
+  clearedAt?: number;
   bank: string;
   owner: string;
   note: string;
@@ -134,8 +138,12 @@ export type OrderListItem = {
   invoiceNumber?: string;
   saleNumber?: string;
   createdByName?: string | null;
+  reviewSenderName?: string;
+  issuedAt?: number;
   deliveredAt?: number;
   confirmedAt?: number;
+  hasRecordedPayments?: boolean;
+  returned?: boolean;
   netProfit?: number | null;
   directExpenses?: number | null;
   stage: number;
@@ -158,6 +166,22 @@ export type OrderListItem = {
   balance: number;
   /** تعداد اقلام. */
   itemCount: number;
+  taskDetails?: {
+    deadline: number;
+    total?: number;
+    customerCity?: string;
+    responsibleName?: string;
+    items: { name: string; qty: number }[];
+    incompleteCheques: number;
+    returnNote: string | null;
+  };
+  productionQueue?: {
+    end: string;
+    startedAt: number | null;
+    acceptedAt: number | null;
+    deliveryDue: number | null;
+    items: { productId: string; productName: string; qty: number; color: string; unit: string }[];
+  };
   /** سررسید نهایی — `YYYY/MM/DD` ارقام ASCII یا null. */
   dueDate: string | null;
   stageAt: number;
@@ -168,13 +192,14 @@ export type OrderListItem = {
 /** آیتم لیست — نسخه noMoney: بدون calc/paid/balance/diskPct (R-32). */
 export type OrderListItemNoMoney = Omit<
   OrderListItem,
-  "calc" | "paid" | "balance" | "discPct" | "netProfit" | "directExpenses"
+  "calc" | "paid" | "balance" | "discPct" | "netProfit" | "directExpenses" | "hasRecordedPayments"
 >;
 
 // --- جزئیات ----------------------------------------------------------------
 
 /** ساختمان برنامه تولید (Demo: o.prod — order.js:719-747). */
 export type ProdSchedule = {
+  lines?: HandoffRow["lines"];
   /** شروع تولید — `YYYY/MM/DD` ارقام ASCII. */
   start: string;
   /** پایان تولید — `YYYY/MM/DD` ارقام ASCII (بعد از شروع). */
@@ -213,6 +238,15 @@ export type AgreedInfo = {
 };
 
 export type OrderDetail = OrderListItem & {
+  contactId?: string | null;
+  invoiceBilling?: { city: string; phone: string; role: string };
+  invoicePlan?: PlanRow[];
+  agreementTotal?: number;
+  agreementPayee?: string;
+  agreementReceiptVersion?: string;
+  agreedCreditReceipts?: { amount: number; due: string; planIndex?: number }[];
+  quotePlan?: PlanRow[];
+  issuedVatRate?: number;
   note: string;
   /** اعتبار پیش‌فاکتور به روز (settings.validDays). */
   validDays: number;
@@ -267,7 +301,7 @@ export type OrderDetail = OrderListItem & {
 /** جزئیات — نسخه noMoney: اقلام بدون قیمت و بدون فیلدهای پولی. */
 export type OrderDetailNoMoney = Omit<
   OrderDetail,
-  "calc" | "paid" | "balance" | "discPct" | "discAmt" | "ship" | "install" | "items" | "payments" | "cheques" | "netProfit" | "directExpenses"
+  "calc" | "paid" | "balance" | "discPct" | "discAmt" | "ship" | "install" | "items" | "payments" | "cheques" | "netProfit" | "directExpenses" | "hasRecordedPayments" | "invoicePlan" | "issuedVatRate" | "quotePlan" | "agreementTotal" | "agreementPayee" | "agreementReceiptVersion" | "agreedCreditReceipts"
 > & {
   items: OrderItemRowNoMoney[];
   payments: Omit<PaymentRow, "amount">[];
@@ -279,6 +313,7 @@ export type OrderListResult<T = OrderListItem | OrderListItemNoMoney> = {
   total: number;
   page: number;
   pageSize: number;
+  invoiceStages?: { stage: number; confirmed: boolean }[];
 };
 
 export type OrderListParams = {

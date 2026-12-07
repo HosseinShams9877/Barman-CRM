@@ -170,7 +170,7 @@ export function LeadColsPanel({ canEdit }: { canEdit: boolean }) {
               ])
             }
           >
-            + افزودن نتیجه
+            {"\uFF0B افزودن نتیجه"}
           </button>
         ) : null}
       </section>
@@ -230,7 +230,7 @@ export function LeadColsPanel({ canEdit }: { canEdit: boolean }) {
                 ])
               }
             >
-              + افزودن ستون
+              {"\uFF0B افزودن ستون"}
             </button>
           ) : null}
         </section>

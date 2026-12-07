@@ -4,7 +4,21 @@
 
 در دور جدید، مهاجرت مستقل PostgreSQL خرید نمایندگی `BY-303` را با دو قلم محصول ثبت کرد. همهٔ شش خرید و یازده قلم منتقل شدند. مسیر فعال بازبینی خرید در مرجع، دیالوگ «بررسی» روی `/purchases.html` است. تفاوت قالب دیالوگ مرجع و صفحهٔ جزئیات CRM، شناسهٔ نمایشی و مقیاس مبلغ نمونه در گزارش اصلی ثبت شده است. [نتیجهٔ مهاجرت](../../.cache/exact-copy/agency-purchase-migration.md) · [تصویر مرجع موبایل](../../.cache/exact-copy/responsive/demo-purchase-details/screenshots/56-management-demo-500.png)
 
-**نقطهٔ ادامه** — برای `/admin/users` خروجی موفق Chrome و ساخت تولیدی دور قبلی و ۱۳۵۴ آزمون اجرای تازه ثبت شد. فرم `/admin/lists` با مرجع `/app/admin.html?as=admin#lists` تطبیق داده شد و پنج دروازه گذشتند. ساخت Turbopack و Chrome به دسترسی محلی نیاز دارند. پس از رفع مانع، مقایسهٔ مرورگر، تکمیل اختلاف‌های ثبت‌شده و ثبت تصاویر `/admin/lists` باقیمانده است. پس از آن نوبت `/admin/leadcols` است.
+**نقطهٔ ادامه در ۶ دسامبر ۲۰۲۶** — نماهای باقی‌ماندهٔ مدیریت در Chrome روی ساخت Webpack بازبینی شدند. برای `/admin/accounttypes` صفحهٔ متناظر در آرشیو وجود ندارد. [جدول وضعیت](MANAGEMENT_SALES_PARITY_SUMMARY.md) · [مقایسهٔ مرورگر](../../.cache/exact-copy/management-sales/session-destination-workflows/comparison.json)
+
+## بازبینی تازهٔ تعاریف و تنظیمات
+
+| مسیر | نتیجهٔ Chrome |
+| --- | --- |
+| `/admin/lists` | هفت ورودی، عنوان‌ها و دکمهٔ ذخیره با `app/admin.html?as=admin#lists` تطبیق دارند. ذخیره، حذف سطرهای خالی، بارگذاری مجدد و محدودیت دسترسی گذشتند. پهنای کارت‌های دسکتاپ و فاصلهٔ کارت‌های موبایل متفاوت است. [خروجی](../../.cache/exact-copy/management-sales/session-check-lists-chrome.log) · [اندازه‌گیری](../../.cache/exact-copy/session-lists-browser-data.json) |
+| `/admin/leadcols` | بخش نتیجهٔ تماس، ستون‌های سه مرحله و کنترل‌های افزودن و حذف با `admin.html?as=admin&view=lead-settings` تطبیق دارند. |
+| `/admin/settings` | هشت فیلد، سقف تخفیف سه نقش و کنترل ذخیره با `app/admin.html?as=admin#settings` تطبیق دارند. |
+| `/admin/accounttypes` | مسیر CRM در Chrome باز شد. منوی ادمین، `admin-entry.js` و تب‌های `app/admin.js` مقصد متناظری ندارند. |
+| `/admin/staff` | دو تب، ستون‌ها، بازنشانی و فیلدهای پنجرهٔ تعریف سمت با `staff.html?as=admin` تطبیق دارند. [مقایسهٔ کارکنان](../../.cache/exact-copy/management-sales/session-admin-staff-workflow/comparison.json) |
+| `/admin/contact-roles` | عنوان و کنترل‌های ردیف تطبیق دارند. تعداد نقش‌های نمونه متفاوت است. |
+| `/admin/numbering` | هفت گروه، برچسب‌ها و به‌روزرسانی پیش‌نمایش با `invoice-numbering.js` بررسی شدند. |
+| `/admin/product-settings` | دو تب، فیلترها و نه ستون تطبیق دارند. پایگاه آزمایشی CRM یک دستهٔ اضافی دارد. |
+| `/admin/sales-settings` | چهار فیلد سقف تخفیف، عنوان بخش و کنترل ذخیره تطبیق دارند. |
 
 مرجع این بررسی `barman-platform-fixed-navigation.zip` با SHA-256 برابر `E18CAB768D5D14734E9FF90811478CEB8C75F3B03D272FF57C555BE4236D0635` است. نسخهٔ استخراج‌شده در `.cache/demo-ref/barman-platform/dist/` استفاده شد.
 

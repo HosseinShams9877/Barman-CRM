@@ -12,6 +12,7 @@ import { useCatalogMaterialsQuery, useCatalogProductsQuery } from "../hooks/useC
 import { useSaveStockExit, useStockExits } from "../hooks/useStockExits";
 import { createStockExitSchema, rawExitReasons, type ChangeStockExit, type CreateStockExit, type StockExitWarehouse } from "../schemas/stock-exit.schema";
 import type { StockExitRow, StockExitStatus } from "../types/stock-exit.types";
+import "@/styles/globalCss/stock-review.css";
 
 type ExitTab = "pending" | "approved" | "archive";
 type Modal = { kind: "form" | "review" | "deliver" | "details" | "cancel"; row?: StockExitRow };
@@ -80,11 +81,11 @@ export function StockExitPanel({ warehouse, manager = false, inline = false }: {
       },
     }] : []),
     { key: "date", header: raw && tab === "archive" ? "تاریخ خروج" : "تاریخ درخواست", render: (row) => <bdi>{toFaDigits(row.exitDate ?? instantToJalaliIso(row.createdAt))}</bdi> },
-    { key: "status", header: "وضعیت", render: (row) => labels[row.status] },
+    { key: "status", header: "وضعیت", render: (row) => raw && manager && tab === "archive" ? "بایگانی‌شده" : labels[row.status] },
     { key: "actions", header: "اقدام", render: (row) => {
       const kind = actionFor(row);
       const label = { review: "بررسی", form: "اصلاح درخواست", deliver: raw ? "ثبت خروج" : "ثبت تحویل", details: raw ? "جزئیات" : "مشاهده" }[kind as Exclude<Modal["kind"], "cancel">];
-      return <div className="toolbar">
+      return <div className={manager ? "depot-actions" : "toolbar"}>
         <Button size="sm" variant={kind === "details" ? "ghost" : "primary"} onClick={() => setModal({ row, kind })}>{label}</Button>
         {!raw && !manager && row.status === "approved" ? <Button size="sm" variant="ghost" onClick={() => setModal({ row, kind: "form" })}>اصلاح</Button> : null}
         {!raw && !manager && ["pending", "returned", "approved"].includes(row.status) ? <Button size="sm" variant="ghost" onClick={() => setModal({ row, kind: "cancel" })}>لغو</Button> : null}
@@ -94,29 +95,37 @@ export function StockExitPanel({ warehouse, manager = false, inline = false }: {
 
   if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
   if (!allowed) return <ErrorState message="دسترسی به درخواست‌های این انبار را ندارید." />;
-  return <>
-    {!inline ? <PageHeader title={title} icon="upload" /> : <h2 className="h3">{title}</h2>}
-    <Card>
-      <div className="toolbar" role="group" aria-label="وضعیت درخواست خروج">
+  return <div className={manager ? "manager-stock-review manager-exits" : undefined} data-warehouse={warehouse}
+    style={manager ? undefined : { display: "contents" }}>
+    {manager ? <div className="page-head"><h1>{title}</h1></div>
+      : !inline ? <PageHeader title={title} icon="upload" /> : <h2 className="h3">{title}</h2>}
+    <Card className={manager ? "depot-board" : undefined}>
+      <div className={manager ? raw ? "raw-exit-tabs" : "depot-tabs" : "toolbar"}
+        id={raw && manager ? "exit-tabs" : undefined} role="group"
+        aria-label={raw && manager ? "وضعیت خروج مواد اولیه" : "وضعیت درخواست خروج"}>
         {tabs.map(([key, label]) => <Button key={key} variant={key === tab ? "primary" : "ghost"}
-          aria-pressed={key === tab} onClick={() => setTab(key)}>{label}</Button>)}
+          data-exit-tab={raw && manager ? key === "archive" ? "archived" : key : undefined}
+          data-exit-view={!raw && manager ? key : undefined} aria-pressed={key === tab} onClick={() => setTab(key)}>{label}</Button>)}
       </div>
-      <div className="toolbar panel-filter-bar">
-        <input className="input" type="search" aria-label="جست‌وجوی درخواست" placeholder="شماره درخواست، نام کالا یا گیرنده"
+      {!manager || raw ? <div className={manager ? "production-tools" : "toolbar panel-filter-bar"}>
+        <input className="input" id={manager ? "exit-search" : undefined} type="search" aria-label="جست‌وجوی درخواست"
+          placeholder={manager ? "شماره درخواست، ماده اولیه یا گیرنده" : "شماره درخواست، نام کالا یا گیرنده"}
           value={search} onChange={(event) => setSearch(event.target.value)} />
         <Button variant="ghost" disabled={!search} onClick={() => setSearch("")}>پاک کردن فیلترها</Button>
         {!manager ? <Button onClick={() => setModal({ kind: "form" })}>{raw ? "ثبت درخواست خروج" : "ثبت خروج دستی"}</Button> : null}
-      </div>
+      </div> : null}
       {query.isLoading ? <LoadingState label="بارگذاری درخواست‌ها…" /> : query.isError
         ? <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
-        : <DataTable caption={title} rows={rows} rowKey={(row) => row.id} columns={columns} empty="درخواستی در این فهرست پیدا نشد." />}
+        : <div id={raw && manager ? "exit-result" : undefined}><DataTable caption={title} rows={rows} rowKey={(row) => row.id} columns={columns}
+          className={raw && manager ? "production-table raw-exit-table" : undefined}
+          empty={manager && !raw ? "درخواستی برای نمایش وجود ندارد." : "درخواستی در این فهرست پیدا نشد."} /></div>}
     </Card>
     {modal ? <StockExitDialog key={modal.kind + (modal.row?.id ?? "")} warehouse={warehouse} modal={modal} onClose={() => setModal(null)}
       onSaved={(row) => {
         setModal(null);
         setTab(!raw && manager && row.status === "delivered" ? "approved" : row.status === "delivered" || row.status === "cancelled" ? "archive" : row.status === "approved" ? "approved" : "pending");
       }} /> : null}
-  </>;
+  </div>;
 }
 
 function StockExitDialog({ warehouse, modal, onClose, onSaved }: {
@@ -192,13 +201,14 @@ function StockExitDialog({ warehouse, modal, onClose, onSaved }: {
           {kind === "review" ? <>
             {raw ? <p>ارزش کل · {prices[0] && row.lines[0] ? formatToman(Math.round(parseTomanInputToRial(prices[0]) * row.lines[0].qty)) : "—"}</p> : (
               <label className="field">تصمیم مدیر
-                <select className="select" value={decision} onChange={(event) => setDecision(event.target.value === "return" ? "return" : "approve")}>
+                <select className="select" id="exit-decision" value={decision} onChange={(event) => setDecision(event.target.value === "return" ? "return" : "approve")}>
                   <option value="approve">تأیید و رزرو</option><option value="return">برگشت برای اصلاح</option>
                 </select>
               </label>
             )}
             <label className="field">دلیل برگشت {raw ? "(در صورت اصلاح)" : ""}
-              <textarea className="textarea" maxLength={500} value={feedback} onChange={(event) => setFeedback(event.target.value)} />
+              {raw ? <textarea className="textarea" name="returnNote" rows={2} maxLength={500} value={feedback} onChange={(event) => setFeedback(event.target.value)} />
+                : <input className="input" id="exit-feedback" maxLength={500} value={feedback} onChange={(event) => setFeedback(event.target.value)} />}
             </label>
           </> : null}
           {kind === "deliver" ? <>

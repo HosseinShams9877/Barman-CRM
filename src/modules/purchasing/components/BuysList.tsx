@@ -28,6 +28,8 @@ import type { BuyKind, BuyStatus } from "../constants";
 import type { BuyListItem, BuyListItemNoMoney } from "../types/buy.types";
 import { useBuysQuery } from "../hooks/useBuys";
 import { BuyFormDialog } from "./BuyFormDialog";
+import { BuyDetail } from "./BuyDetail";
+import { ManagementBuys } from "./ManagementBuys";
 
 const PAGE_SIZE = 20;
 
@@ -38,7 +40,17 @@ function isoToFa(iso: string | null): string | null {
   return parsed ? formatJalaliFa(parsed) : toFaDigits(iso);
 }
 
-export function BuysList() {
+export function BuysList({ reviewId }: { reviewId?: string }) {
+  const me = useMeQuery();
+  if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
+  if (me.data?.roles[0] === "management") {
+    return <ManagementBuys reviewId={reviewId}
+      canCreate={me.data.permissions.includes("purchasing.edit")} canApprove={me.data.permissions.includes("purchasing.approve")} />;
+  }
+  return reviewId ? <BuyDetail id={reviewId} /> : <OperationalBuysList />;
+}
+
+function OperationalBuysList() {
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
   const canCreate = permissions.has("purchasing.edit");

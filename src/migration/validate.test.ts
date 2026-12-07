@@ -19,7 +19,7 @@ function baseData(): MappedData {
     products: [{ id: "p1", code: "BR-101", name: "p", line: "prod", category: "c", unit: "u", price: 1, active: true, days: 2, supplierId: null, colors: [], createdAt: 0 }],
     bom: [],
     materials: [{ id: "m1", code: "RM-101", name: "m", unit: "کیلو", price: 1, min: 0, createdAt: 0 }],
-    accounts: [{ id: "AC-101", name: "a", kind: "customer", active: true, address: "", note: "", createdAt: 0, updatedAt: 0 }],
+    accounts: [{ id: "AC-101", ownerId: null, name: "a", kind: "customer", active: true, address: "", note: "", createdAt: 0, updatedAt: 0 }],
     phones: [{ id: "ph1", accountId: "AC-101", kind: "", number: "09121234500" }],
     contacts: [{ id: "c0", accountId: "AC-101", name: "نام", role: "", phone: "" }],
     leads: [
@@ -43,6 +43,7 @@ function baseData(): MappedData {
     handoffs: [{ id: "TR-1201", orderId: "PF-1201", lines: [], at: 0, byUserId: null, note: "" }],
     buys: [{ id: "BY-301", supplierId: "s1", kind: "raw", status: "recv", total: 100, note: "", createdBy: "u1", createdAt: 0, updatedAt: 0 }],
     buyItems: [{ id: "bi1", buyId: "BY-301", materialId: "m1", productId: null, qty: 1, price: 100 }],
+    buyPayments: [],
     buyCheques: [{ id: "bc1", buyId: "BY-301", amount: 100, due: "1405/09/19", sayad: null, status: "issued" }],
     buyStatusLogs: [{ id: "bs1", buyId: "BY-301", fromStatus: null, toStatus: "req", at: 0, byUserId: "u1", note: "ثبت شد" }],
     jobs: [{ id: "PJ-501", productId: "p1", qty: 10, color: null, end: null, status: "plan", good: null, waste: null, startedAt: null, qcAt: null, recvQty: null, recvAt: null, bomSnapshot: [], createdBy: "u1", createdAt: 0, updatedAt: 0 }],

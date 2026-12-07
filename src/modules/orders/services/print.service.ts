@@ -42,10 +42,13 @@ export type PrintTokenClaims = {
   roles: Role[];
   iat: number;
   exp: number;
+  invoice?: true;
+  invoiceAmounts?: true;
+  hideMoney?: true;
 };
 
 /** خروجی چاپ — نسخه کامل و نسخه بدون مبالغ (R-32). */
-export type PrintableOrder = OrderDetail & { company: CompanyInfo; vatRate: number };
+export type PrintableOrder = OrderDetail & { company: CompanyInfo; vatRate: number; customerCopy?: true };
 export type PrintableOrderNoMoney = OrderDetailNoMoney & { company: CompanyInfo; vatRate: number };
 
 function getSecret(): string {
@@ -74,7 +77,11 @@ const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64url");
  *
  * @throws forbidden اگر نقش‌ها مجوز `orders.view` نداشته باشند.
  */
-export function issuePrintToken(orderId: string, actor: { userId: string; roles: Role[] }): string {
+export function issuePrintToken(
+  orderId: string,
+  actor: { userId: string; roles: Role[] },
+  options?: { invoice?: boolean; invoiceAmounts?: boolean; hideMoney?: boolean },
+): string {
   if (!rolesHavePermission(actor.roles, "orders.view")) {
     throw forbidden("شما مجوز چاپ سفارش را ندارید.");
   }
@@ -85,6 +92,9 @@ export function issuePrintToken(orderId: string, actor: { userId: string; roles:
     roles: actor.roles,
     iat,
     exp: iat + printTokenTtlMs(),
+    ...(options?.invoice ? { invoice: true } : {}),
+    ...(options?.invoice && options.invoiceAmounts ? { invoiceAmounts: true } : {}),
+    ...(options?.hideMoney ? { hideMoney: true } : {}),
   };
   const encoded = b64(JSON.stringify(claims));
   const signature = createHmac("sha256", getSecret()).update(encoded).digest("base64url");
@@ -123,7 +133,12 @@ export function verifyPrintToken(token: string | null | undefined): PrintTokenCl
   if (typeof o?.iat !== "number" || !Number.isFinite(o.iat)) return null;
   if (typeof o?.exp !== "number" || !Number.isFinite(o.exp)) return null;
   if (Date.now() >= o.exp) return null;
-  return { sub: o.sub, oid: o.oid, roles: o.roles as Role[], iat: o.iat, exp: o.exp };
+  return {
+    sub: o.sub, oid: o.oid, roles: o.roles as Role[], iat: o.iat, exp: o.exp,
+    ...(o.invoice === true ? { invoice: true } : {}),
+    ...(o.invoice === true && o.invoiceAmounts === true ? { invoiceAmounts: true } : {}),
+    ...(o.hideMoney === true ? { hideMoney: true } : {}),
+  };
 }
 
 /**
@@ -151,10 +166,12 @@ export async function getPrintOrder(
   if (!exists) throw notFound("سفارش مورد نظر پیدا نشد.");
 
   const settings = await getSettings();
-  const hideMoney = isNoMoneyRole(claims.roles);
-  const order = await getOrder(orderId, hideMoney);
+  const hideMoney = claims.hideMoney === true || (!claims.invoiceAmounts && isNoMoneyRole(claims.roles));
+  const order = claims.invoice ? await getOrder(orderId, hideMoney, false, undefined, true) : await getOrder(orderId, hideMoney);
   if (hideMoney) {
     return { ...(order as OrderDetailNoMoney), company: settings.company, vatRate: settings.vat };
   }
-  return { ...(order as OrderDetail), company: settings.company, vatRate: settings.vat };
+  return { ...(order as OrderDetail), company: settings.company, vatRate: (order as OrderDetail).issuedVatRate ?? settings.vat,
+    ...(claims.invoice ? { customerCopy: true } : {}),
+  };
 }

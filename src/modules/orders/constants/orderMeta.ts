@@ -52,6 +52,7 @@ export type PlanGap = (typeof PLAN_GAPS)[number]["key"];
 
 /** شروع سررسید چک‌ها نسبت به امروز — GAPS شبیه Demo (order.js:115). */
 export const PLAN_FIRST = [
+  { key: "15d", label: "۱۵ روز" },
   { key: "1m", label: "۱ ماه" },
   { key: "2m", label: "۲ ماه" },
   { key: "3m", label: "۳ ماه" },

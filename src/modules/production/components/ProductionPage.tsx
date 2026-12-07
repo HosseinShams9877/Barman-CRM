@@ -13,8 +13,19 @@ import { MovesTable } from "@modules/inventory/components/MovesTable";
 import { StockView } from "@modules/inventory/components/StockView";
 import { JobList } from "./JobList";
 import { JobFormDialog } from "./JobFormDialog";
+import { ManagementProductionDesk } from "./ManagementProductionDesk";
 
 export function ProductionPage() {
+  const me = useMeQuery();
+  const hash = useUrlHash();
+  if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
+  if (me.data?.roles[0] === "management" && hash !== "#stock") return <ManagementProductionDesk
+    canEdit={me.data.permissions.includes("production.edit")}
+    canStart={me.data.permissions.includes("orders.status.change")} />;
+  return <ProductionWorkspace />;
+}
+
+function ProductionWorkspace() {
   const hash = useUrlHash().slice(1);
   const tab = ["stock","use","hist"].includes(hash) ? hash : "overview";
   const me = useMeQuery();

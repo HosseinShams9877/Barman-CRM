@@ -1,0 +1,320 @@
+/* The Management account pages and document dialogs from accounting.css. */
+.accounting-page, .account-dialog { min-width: 0; font-size: 16px; line-height: normal; }
+.accounting-page .page-head { margin-bottom: 13px; }
+.accounting-page h1 { color: var(--palette-account-title); font-size: clamp(23.2px, 3vw, 32px); line-height: normal; letter-spacing: normal; }
+:is(.accounting-page, .account-dialog, .profit-report) .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid var(--palette-panel-button);
+  border-radius: 8px;
+  color: var(--palette-panel-accent);
+  background: var(--palette-card);
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+:is(.accounting-page, .account-dialog, .profit-report) .btn.subtle { border-color: var(--palette-panel-line); }
+:is(.accounting-page, .account-dialog, .profit-report) .btn.primary { background: var(--palette-panel-accent); border-color: var(--palette-panel-accent); color: var(--palette-card); }
+:is(.accounting-page, .profit-report) .account-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin-block: 10px 12px; }
+:is(.accounting-page, .profit-report) .account-tabs .btn { min-width: min(218px, 45%); min-height: 39px; border-color: transparent; color: var(--palette-account-title); background: var(--palette-panel-accent-soft); }
+:is(.accounting-page, .profit-report) .account-tabs .btn:is(.primary, [aria-pressed="true"]) { background: var(--palette-panel-accent); color: var(--palette-card); }
+:is(.accounting-page, .profit-report) .account-tools { display: flex; justify-content: flex-end; align-items: end; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+:is(.accounting-page, .account-dialog, .profit-report) :is(input, textarea, select) {
+  max-width: 100%;
+  min-height: 35px;
+  padding: 5px 9px;
+  border: 1px solid var(--palette-panel-control);
+  border-radius: 8px;
+  background: var(--palette-card);
+  color: var(--palette-panel-ink);
+  font: inherit;
+}
+.accounting-page .account-tools input[type="search"] { width: min(100%, 320px); }
+.accounting-page .reset-toolbar { align-self: end; }
+.accounting-page #account-results { min-width: 0; overflow: auto; }
+:is(.accounting-page, .account-dialog) .account-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  overflow: hidden;
+  margin: 9px 0;
+  border: 1px solid var(--palette-account-table);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 9px;
+  background: var(--palette-card);
+  font-size: 14px;
+}
+:is(.accounting-page, .account-dialog) .account-table :is(th, td) { padding: 7px 9px; border-bottom: 1px solid var(--palette-panel-line); text-align: start; vertical-align: middle; overflow-wrap: anywhere; }
+:is(.accounting-page, .account-dialog) .account-table th { background: var(--palette-account-header); font-weight: 700; }
+:is(.accounting-page, .account-dialog) .account-table tr:last-child td { border-bottom: 0; }
+.accounting-page .account-table .btn { min-height: 30px; padding: 4px 9px; border-color: var(--palette-account-button); background: var(--palette-panel-accent-soft); white-space: normal; }
+.accounting-page .pill { display: inline-block; padding: 3px 10px; border-radius: 30px; background: var(--palette-panel-accent-soft); color: var(--palette-catalog-pill-text); }
+.accounting-page .pill.amber { background: var(--palette-catalog-empty-stock-bg); color: var(--palette-catalog-empty-stock-text); }
+.checks-page .account-tabs { padding-bottom: 5px; border-block-end: 1px solid var(--palette-account-check-line); }
+.checks-page .account-tabs .btn:not([aria-pressed="true"]) { background: var(--palette-card); border-color: var(--palette-account-check-tab); }
+.checks-page .account-tools { justify-content: space-between; flex-direction: row-reverse; }
+.checks-page .account-tools input[type="search"] { width: min(100%, 520px); }
+.checks-page .account-table .btn { min-width: 96px; }
+.checks-page .account-table .btn.primary { background: var(--palette-panel-accent); border-color: var(--palette-panel-accent); color: var(--palette-card); }
+:is(.accounting-page, .account-dialog) .empty-state { color: var(--palette-panel-muted); padding: 26px 0 8px; }
+
+.account-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(1180px, calc(100% - 22px));
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--palette-panel-line);
+  border-radius: 16px;
+  background: var(--palette-card);
+  color: var(--palette-panel-ink);
+  box-shadow: 0 14px 60px var(--palette-catalog-dialog-shadow);
+}
+.account-dialog::backdrop { background: var(--palette-catalog-dialog-backdrop); }
+.account-dialog .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 20px; border-bottom: 1px solid var(--palette-panel-line); }
+.account-dialog .dialog-head h2 { margin: 0; font-size: 18.4px; line-height: normal; }
+.account-dialog .dialog-body { padding: 10px 20px 18px; }
+.account-dialog .account-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 7px; margin: 9px 0 13px; }
+.account-summary div { padding: 8px 11px; border-radius: 8px; background: var(--palette-panel-accent-soft); }
+.account-summary dd { margin: 3px 0 0; font-weight: 700; }
+.account-summary dt { color: var(--palette-account-summary); font-size: 13px; }
+.account-dialog .check-context { margin: 0; padding: 8px; border-radius: 9px; background: var(--palette-account-check-context); text-align: center; font-weight: 700; }
+.account-dialog .account-check-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; }
+.account-dialog .field { margin-top: 6px; font-size: 14px; }
+.account-dialog .field :is(input, textarea) { width: 100%; min-height: 34px; padding-block: 4px; }
+.account-dialog .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-block-start: 12px; }
+.account-dialog.check-detail-dialog { width: min(820px, calc(100% - 22px)); }
+.check-detail-dialog .actions { justify-content: flex-end; }
+.check-detail-dialog .actions .primary { order: 3; }
+.check-detail-dialog .error { color: var(--palette-catalog-error); }
+.check-detail-dialog :is(#sayad-error, #check-error):empty { display: none; }
+
+.account-payroll-pending { display: block; }
+.account-dialog.account-payroll-dialog {
+  width: min(980px, calc(100vw - 24px));
+  max-width: none;
+  overflow: hidden;
+}
+.account-payroll-frame {
+  display: block;
+  width: 100%;
+  height: min(76dvh, 720px);
+  overflow: auto;
+  background: var(--palette-card);
+}
+.account-payroll-frame .card.move-entry { margin: 0; padding: 10px 14px; border: 0; border-radius: 0; }
+.account-payroll-frame .account-summary > div { padding: 12px 16px; }
+.account-payroll-frame .account-summary dd,
+.salary-plan [data-balance] { color: var(--palette-account-title); }
+.salary-breakdown summary { color: var(--palette-panel-accent); cursor: pointer; }
+.salary-plan .buy-plan {
+  margin: 0 0 8px;
+  padding: 8px;
+  border: 1px solid var(--palette-purchase-line);
+  border-radius: 11px;
+}
+.salary-plan h3 { margin-block: 8px 4px; font-size: 15px; }
+.salary-plan .salary-plan-settings { margin-block: 4px; grid-template-columns: minmax(0, 1fr); align-items: end; }
+.salary-cheque-settings {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+.salary-cheque-settings[hidden] { display: none; }
+.salary-plan [data-build-plan] { color: var(--palette-card); background: var(--palette-panel-accent); }
+.salary-plan .account-table { margin-block: 6px; }
+.salary-plan .account-table :is(input, select) { width: 100%; min-width: 0; }
+.salary-plan [data-balance] {
+  display: block;
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--palette-panel-accent-soft);
+  font-weight: 700;
+}
+.salary-plan .error:empty { display: none; }
+.salary-plan .actions { display: flex; gap: 12px; margin-block-start: 8px; }
+.salary-payment-history { overflow-x: auto; }
+.salary-payment-history :is(.salary-history-date, .salary-history-amount, [data-clear-cheque]) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-variant-numeric: tabular-nums;
+}
+.salary-payment-history .salary-clear-date { display: block; margin-top: 3px; color: var(--palette-panel-muted); }
+
+@media (max-width: 680px) {
+  :is(.accounting-page, .account-dialog) .account-table,
+  :is(.accounting-page, .account-dialog) .account-table :is(tbody, tr, td) { display: block; }
+  :is(.accounting-page, .account-dialog) .account-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.accounting-page, .account-dialog) .account-table tr { margin: 6px; padding: 7px; border: 1px solid var(--palette-panel-line); border-radius: 9px; }
+  :is(.accounting-page, .account-dialog) .account-table td { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: end; }
+  :is(.accounting-page, .account-dialog) .account-table td::before { content: attr(data-label); color: var(--palette-panel-muted); text-align: start; }
+  .account-dialog .dialog-body { padding-inline: 14px; }
+}
+@media (max-width: 550px) {
+  .account-dialog .account-check-fields { grid-template-columns: minmax(0, 1fr); }
+  .accounting-page .account-tools { justify-content: start; }
+}
+
+.profit-report { min-width: 0; font-size: 16px; line-height: normal; }
+.profit-report .profit-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px 22px; }
+.profit-report .profit-heading h1 { padding-inline-start: 12px; border-inline-start: 6px solid var(--palette-profit-ink); color: var(--palette-profit-ink); font-size: clamp(23.2px, 3vw, 32px); line-height: 1.2; }
+.profit-report .profit-range .account-tabs { gap: 8px; margin: 0; }
+.profit-report .profit-range .account-tabs .btn {
+  min-width: 0;
+  min-height: 39px;
+  padding: 5px clamp(10px, 1.4vw, 22px);
+  border: 1px solid var(--palette-profit-button-line);
+  border-radius: 16px;
+  background: var(--palette-profit-button-bg);
+  color: var(--palette-panel-ink);
+}
+.profit-report .profit-range .account-tabs [aria-pressed="true"], .profit-report .profit-tools .primary { background: var(--palette-profit-selection); border-color: var(--palette-profit-selection); color: var(--palette-card); }
+.profit-report .profit-tools { flex-wrap: wrap; justify-content: flex-end; gap: 10px 16px; margin: 24px 0 0; }
+.profit-report .profit-tools label { display: flex; align-items: center; gap: 9px; font-weight: 700; }
+.profit-report .profit-tools input { width: 155px; height: auto; border-radius: 9px; line-height: normal; }
+.profit-report .profit-tools .btn { min-height: 36px; padding: 4px 18px; border-radius: 9px; }
+.profit-report #profit-range-error { color: var(--palette-catalog-error); }
+.profit-report #profit-range-error:empty { display: none; }
+.profit-report #profit-period { margin: 11px 0; font-size: 12px; }
+.profit-report .profit-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin: 14px 0 20px; }
+.profit-report .profit-cards section { min-width: 0; padding: 13px 18px 17px; border: 2px solid var(--palette-card); border-radius: 15px; background: var(--palette-profit-card); }
+.profit-report .profit-cards section:nth-child(2) { background: var(--palette-profit-card-gross); }
+.profit-report .profit-cards section:nth-child(3) { background: var(--palette-profit-card-net); }
+.profit-report .profit-cards span { font-weight: 700; }
+.profit-report .profit-cards strong { display: block; margin-top: 10px; color: var(--palette-profit-ink); font-size: clamp(18px, 2.2vw, 32px); overflow-wrap: anywhere; }
+.profit-report .profit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 14px; margin: 0 0 22px; }
+.profit-report .profit-grid .card { min-height: 245px; margin: 0; padding: 15px 16px; border: 1px solid var(--palette-profit-border); border-radius: 15px; background: var(--palette-card); }
+.profit-report .profit-grid h2 { margin-bottom: 12px; color: var(--palette-profit-ink); font-size: clamp(18px, 1.6vw, 24px); }
+.profit-report .profit-grid section:nth-child(2) .hint { margin: 0; font-size: 12px; }
+.profit-report .profit-grid .empty-state { padding: 26px 0 8px; color: var(--palette-panel-muted); }
+.profit-report .profit-lines { margin: 10px 0 0; }
+.profit-report .profit-lines div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 8px; border-block-start: 1px solid var(--palette-profit-breakdown); }
+.profit-report .profit-lines div:last-child { margin-top: 5px; border: 0; border-radius: 7px; background: var(--palette-profit-breakdown-total); color: var(--palette-profit-ink); font-weight: 700; }
+.profit-report .profit-lines dd { margin: 0; }
+.profit-report .profit-chart { display: block; width: 100%; height: auto; margin-top: 8px; }
+.profit-report .profit-axis { display: flex; justify-content: space-between; gap: 4px; margin-inline: 2%; border-top: 1px solid var(--palette-profit-axis); color: var(--palette-panel-muted); text-align: center; font-size: 11px; }
+.profit-report .profit-axis span { position: relative; padding-top: 6px; }
+.profit-report .profit-axis span::before { position: absolute; top: 0; left: 50%; height: 4px; border-left: 1px solid var(--palette-profit-axis); content: ""; }
+@media (max-width: 680px) {
+  .profit-report :is(.profit-grid, .profit-cards) { grid-template-columns: minmax(0, 1fr); }
+  .profit-report .profit-tools { justify-content: flex-start; margin-top: 14px; }
+  .profit-report .profit-tools label { width: 100%; justify-content: space-between; }
+  .profit-report .profit-tools input { width: min(65%, 180px); }
+  .profit-report .profit-axis { font-size: 9px; }
+}
+
+.finance-report, .profit-report {
+  width: min(100%, 1360px);
+  margin-inline: auto;
+  padding-block: 6px;
+}
+.finance-report .page-head h1 { line-height: normal; }
+.finance-report .date { margin-top: 4px; color: var(--palette-panel-muted); font-size: 14px; }
+.finance-report .section-head h2 { font-size: 1.15rem; line-height: normal; }
+.finance-report .pill { font-size: 14px; line-height: normal; }
+.finance-report .filters label { display: grid; gap: 0; }
+.finance-report .filters .muted { font-size: 14px; }
+.finance-report .filters :is(input, select) {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+}
+.finance-report .report-table { font-size: 14px; }
+.finance-report .report-table .btn { min-height: 34px; padding: 4px 9px; }
+.main-content .finance-report .inline-finance {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-color: var(--palette-panel-line);
+  border-radius: 14px;
+  box-shadow: none;
+}
+#details.due-history {
+  position: fixed;
+  inset: 0;
+  width: min(940px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--palette-panel-line);
+  border-radius: 20px;
+  color: var(--palette-panel-ink);
+  background: var(--palette-card);
+  box-shadow: 0 14px 60px var(--palette-followup-shadow);
+  font-size: 16px;
+  line-height: normal;
+}
+#details.due-history::backdrop { background: var(--palette-followup-backdrop); }
+.due-history .dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 20px;
+  border-bottom: 1px solid var(--palette-panel-line);
+}
+.due-history .dialog-head h2 { font-size: 1.15rem; font-weight: 700; }
+.due-history .dialog-head button {
+  min-width: 38px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border: 1px solid var(--palette-panel-line);
+  border-radius: 8px;
+  background: var(--palette-panel-accent-soft);
+  color: var(--palette-panel-accent);
+}
+.due-history .dialog-body { display: grid; gap: 10px; padding: 14px 20px 20px; }
+.due-history-band { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; padding: 9px 13px; background: var(--palette-panel-accent-soft); border-radius: 9px; }
+.due-history-band strong { color: var(--palette-followup-ink); }
+.due-history-band span strong { margin-inline-start: 6px; }
+.due-history-band > :nth-child(2) { border-inline-start: 1px solid var(--palette-followup-divider); padding-inline-start: 18px; }
+.due-history-balance { background: var(--palette-card); border: 1px solid var(--palette-followup-border); }
+.due-history-title { margin: 2px 0 0; padding-block-start: 9px; border-block-start: 1px solid var(--palette-panel-line); font-weight: 700; }
+.due-history-timeline { display: grid; gap: 10px; list-style: none; padding: 0 26px 0 0; margin: 0; }
+.due-history-timeline li { position: relative; }
+.due-history-timeline li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -20px;
+  top: 17px;
+  width: 10px;
+  height: 10px;
+  border: 3px solid var(--palette-panel-accent);
+  border-radius: 50%;
+  background: var(--palette-card);
+  z-index: 1;
+}
+.due-history-timeline li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: -16px;
+  top: 26px;
+  bottom: -28px;
+  width: 2px;
+  background: var(--palette-panel-accent);
+}
+.due-history-entry { padding: 8px 12px; border: 1px solid var(--palette-followup-border); border-radius: 10px; }
+.due-history-entry header { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; }
+.due-history-number { padding: 3px 9px; border-radius: 7px; background: var(--palette-panel-accent-soft); }
+.due-history-entry p { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.due-history-entry p span { color: var(--palette-panel-muted); margin-inline-end: 6px; }
+.due-history-entry .due-result { background: var(--palette-followup-result); color: var(--palette-followup-result-ink); }
+.due-history-entry .due-result.negative { background: var(--palette-followup-negative); color: var(--palette-followup-negative-ink); }
+.due-history .empty-state { padding: 26px 0 8px; color: var(--palette-panel-muted); }
+@media (max-width: 680px) {
+  .finance-report .filters { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+}
+@media (max-width: 540px) {
+  .due-history :is(.dialog-body, .dialog-head) { padding-inline: 11px; }
+  .due-history-band { gap: 6px 10px; }
+  .due-history-band > :nth-child(2) { border: 0; padding-inline-start: 0; }
+  .due-history-balance { display: grid; }
+}

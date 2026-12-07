@@ -1,0 +1,61 @@
+/* Source: customers.css and the customer editor in admin.css. */
+.sales-customers .customer-search { display: flex; align-items: end; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.sales-customers .customer-search input { width: min(100%, 400px); }
+.sales-customers .customer-tabs { margin-bottom: 12px; }
+.sales-customers .customer-table {
+  width: 100%;
+  border: 1px solid var(--palette-panel-line);
+  border-radius: 10px;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--palette-card);
+  overflow: hidden;
+}
+.sales-customers .customer-table .btn { min-height: 32px; padding: 4px 10px; }
+.sales-customers .customer-profile { padding: 20px; border-radius: 14px; box-shadow: none; }
+.sales-customers .customer-profile-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+  gap: 8px;
+  margin-block: 12px 20px;
+}
+.sales-customers .customer-profile-facts > div { min-width: 0; padding: 9px 12px; border-radius: 8px; background: var(--palette-customer-facts); }
+.sales-customers .customer-profile-facts dt { color: var(--palette-panel-muted); font-size: .86rem; }
+.sales-customers .customer-profile-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.sales-customers .customer-profile h2 { margin-block: 0 8px; font-size: 1.15rem; }
+.sales-customers .customer-profile .section-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+.customer-edit-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(760px, calc(100% - 24px));
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--palette-panel-line);
+  border-radius: 16px;
+  background: var(--palette-card);
+  color: var(--palette-panel-ink);
+  box-shadow: 0 14px 60px var(--palette-catalog-dialog-shadow);
+  font-size: 16px;
+  line-height: normal;
+}
+.customer-edit-dialog::backdrop { background: var(--palette-catalog-dialog-backdrop); }
+.customer-edit-dialog .dialog-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 17px 20px; border-bottom: 1px solid var(--palette-panel-line); }
+.customer-edit-dialog .dialog-head h2 { font-size: 1.15rem; }
+.customer-edit-dialog .dialog-body { padding: 18px 20px; }
+.customer-edit-dialog .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.customer-edit-dialog .field { display: grid; gap: 5px; min-width: 0; margin-top: 14px; font-size: 14px; }
+.customer-edit-dialog .field :is(input, select) { width: 100%; min-height: 42px; padding: 9px 12px; border: 1px solid var(--palette-panel-control); border-radius: 8px; }
+.customer-edit-dialog h4 { margin: 12px 0 6px; font-weight: 700; }
+.customer-edit-dialog .admin-contact { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 8px; margin-bottom: 7px; }
+.customer-edit-dialog .admin-edit-actions { display: flex; gap: 8px; margin-top: 12px; }
+.customer-edit-dialog [data-error] { margin: 8px 0; color: var(--palette-catalog-error); }
+.customer-edit-dialog [data-error]:empty { display: none; }
+@media (max-width: 680px) {
+  .sales-customers .customer-table { border: 0; background: transparent; }
+  .sales-customers .customer-table tr { background: var(--palette-card); }
+  .sales-customers .customer-tabs { gap: 5px; }
+  .sales-customers .customer-profile { padding: 13px; }
+  .customer-edit-dialog .dialog-body { padding: 14px; }
+  .customer-edit-dialog :is(.grid2, .admin-contact) { grid-template-columns: minmax(0, 1fr); }
+}

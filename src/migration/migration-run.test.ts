@@ -6,7 +6,7 @@
  *
  * مراحل (MIGRATION_STRATEGY §۳): extract → mapMeta → map → validate →
  * load (تراکنش کامل) → verify. خروجی‌ها:
- *   - گزارش Markdown در docs/reports/MIGRATION_REPORT.md
+ *   - گزارش Markdown در پوشهٔ موقت آزمون یا MIGRATION_REPORT_OUT
  *   - انتقال ZIP معکوس (دروازه خروج ۴) خوانده و صحه‌گذاری می‌شود
  *
  * پایگاه داده: یک فایل SQLite تازه در هر اجرا (DATABASE_URL موقت) —
@@ -23,8 +23,10 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { PrismaClient } from "@prisma/client";
 
-const DEMO_DATA = process.env["MIGRATION_DATA_DIR"] ?? join(process.cwd(), "پلتفرم نهایی تیم بارمان", "data");
-const REPORT_OUT = process.env["MIGRATION_REPORT_OUT"] ?? join(process.cwd(), "docs", "reports", "MIGRATION_REPORT.md");
+const LEGACY_DATA = join(process.cwd(), "پلتفرم نهایی تیم بارمان", "data");
+const CACHED_DATA = join(process.cwd(), ".cache", "demo-ref", "legacy-data");
+const DEMO_DATA = process.env["MIGRATION_DATA_DIR"]
+  ?? (existsSync(join(LEGACY_DATA, "meta.json")) ? LEGACY_DATA : CACHED_DATA);
 const DB_FILE = process.env["MIGRATION_TEST_DB"] ?? join(tmpdir(), `barman-migration-${Date.now()}.db`);
 const DB_URL = `file:${DB_FILE}`;
 
@@ -52,6 +54,9 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
   let run: RunResult | null = null;
 
   beforeAll(() => {
+    if (!existsSync(join(DEMO_DATA, "meta.json"))) {
+      throw new Error(`Migration fixture unavailable at ${DEMO_DATA}. Set MIGRATION_DATA_DIR to the legacy data directory.`);
+    }
     if (existsSync(DB_FILE)) rmSync(DB_FILE, { force: true });
     tempDir = mkdtempSync(join(tmpdir(), "barman-mig-"));
     // محیط آزمون همواره SQLite است (CD-01) ولی schema پروژه روی
@@ -157,6 +162,7 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
     expect(loaded["stageLogs"]).toBe(83);
     expect(loaded["handoffs"]).toBe(3);
     expect(loaded["buyItems"]).toBe(11);
+    expect(loaded["buyPayments"]).toBe(3);
     expect(loaded["buyCheques"]).toBe(4);
     expect(loaded["buyStatusLogs"]).toBe(14);
 
@@ -237,8 +243,9 @@ describe("مهاجرت کامل Demo — ۱۴۸ سند (PHASE_08 دروازه ۱
   it("گزارش Markdown نوشته می‌شود و شمارش‌های اصلی را دارد", async () => {
     if (run === null) throw new Error("بارگذاری انجام نشده است");
     const markdown = run.markdown;
-    writeFileSync(REPORT_OUT, markdown, "utf-8");
-    const written = readFileSync(REPORT_OUT, "utf-8");
+    const reportOut = process.env["MIGRATION_REPORT_OUT"] ?? join(tempDir, "MIGRATION_REPORT.md");
+    writeFileSync(reportOut, markdown, "utf-8");
+    const written = readFileSync(reportOut, "utf-8");
     expect(written).toContain("MIGRATION_REPORT");
     expect(written).toContain("| accounts | 23 | 23 |");
     expect(written).toContain("| buys | 6 | 6 |");

@@ -1,14 +1,14 @@
 import type { Permission, Role } from "@core/permissions";
 import type { IconName } from "@components/ui/Icon";
 
-export type NavItem = { label: string; href: string; icon: IconName; permission?: Permission };
+export type NavItem = { label: string; href: string; icon?: IconName; permission?: Permission };
 export type NavGroup = {
   caption?: string;
-  disclosure?: { id: string; label: string; icon: IconName };
+  disclosure?: { id: string; label: string; icon?: IconName };
   entries: readonly (NavItem | NavGroup)[];
 };
 
-const link = (label: string, href: string, icon: IconName, permission?: Permission): NavItem => ({
+const link = (label: string, href: string, icon?: IconName, permission?: Permission): NavItem => ({
   label,
   href,
   icon,
@@ -50,12 +50,57 @@ export const PANEL_NAVIGATION: Readonly<Record<Role, readonly NavGroup[]>> = {
         link("تنظیمات کالا", "/admin/product-settings", "gear", "catalog.products.read"),
         link("مغایرت‌های دپو", "/stock/intake/depot/review", "warehouse", "inventory.view"),
         link("تأیید خروج دستی دپو", "/stock/exits/depot/review", "box", "inventory.view"),
-        link("مغایرت ورود مواد اولیه", "/stock/intake/raw/review", "inbox", "inventory.view"),
-        link("تأیید خروج مواد اولیه", "/stock/exits/raw/review", "box", "inventory.view"),
+        link("تأیید خروج مواد اولیه", "/stock/exits/raw/review", "upload", "inventory.view"),
         link("گزارش مالی و سوددهی", "/reports#fin", "chart", "reports.view"),
       ],
     },
-    accounting,
+    // Legacy routes stay available by URL. The active dashboard.js menu omits these shortcuts.
+    /*
+    {
+      caption: "کارهای من",
+      entries: ROLE_TASKS.management.map((task) => link(task.name, `/orders?task=${task.key}`, task.icon, "orders.view")),
+    },
+    {
+      caption: "خرید مواد اولیه و کالا",
+      entries: [
+        link("خرید جدید", "/buys?new=1", "plus", "purchasing.edit"),
+        link("همه خریدها", "/buys", "cart", "purchasing.view"),
+      ],
+    },
+    {
+      caption: "سفارش‌ها",
+      entries: [
+        link("مسیر سفارش‌ها", "/orders", "layers", "orders.view"),
+        link("پیش‌فاکتور جدید", "/orders/new", "filePlus", "orders.create"),
+      ],
+    },
+    {
+      caption: "تولید و انبار",
+      entries: [
+        link("تولید", "/production", "factory", "production.view"),
+        link("موجودی انبارها", "/stock", "warehouse", "inventory.view"),
+        link("مغایرت‌های دپو", "/stock/intake/depot/review", "warehouse", "inventory.view"),
+        link("تأیید خروج دستی دپو", "/stock/exits/depot/review", "box", "inventory.view"),
+        link("مغایرت ورود مواد اولیه", "/stock/intake/raw/review", "inbox", "inventory.view"),
+        link("تأیید خروج مواد اولیه", "/stock/exits/raw/review", "box", "inventory.view"),
+      ],
+    },
+    link("تعاریف و تنظیمات", "/admin/products", "gear", "catalog.products.read"),
+    */
+    {
+      ...accounting,
+      entries: [
+        link("حساب‌های دریافتنی", "/finance#rec", undefined, "finance.view"),
+        link("حساب‌های پرداختنی", "/finance#pay", undefined, "finance.view"),
+        {
+          disclosure: { id: "checks", label: "چک‌ها" },
+          entries: [
+            link("چک‌های دریافتنی", "/finance#rec-c", undefined, "finance.view"),
+            link("چک‌های پرداختنی", "/finance#pay-c", undefined, "finance.view"),
+          ],
+        },
+      ],
+    },
   ],
   admin: [
     {

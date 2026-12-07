@@ -1,9 +1,11 @@
 import { prisma } from "@core/database/client";
+import type { Prisma } from "@prisma/client";
 import { addDays, diffDays, instantToJalaliIso, jalaliToInstant, parseJalali } from "@core/calendar";
 import { calcOrder } from "@modules/orders/services/order.service";
 import { recordedInvoiceProfit } from "@modules/orders/lib/invoiceProfit";
+import { readIssuedInvoice } from "@modules/orders/schemas/issued-invoice.schema";
 import { getSettings } from "@modules/settings";
-import { listReceivables } from "@modules/finance/services/receivable.service";
+import { listOpenReceivableObligations } from "@modules/finance/services/accounting.service";
 import { LEAD_STAGES } from "@modules/leads/constants/STAGE";
 
 export async function leadTeamReport(line?: string, owner?: string) {
@@ -29,22 +31,23 @@ export async function profitReport(from: string, to: string) {
   const last = parseJalali(to)!;
   const start = jalaliToInstant(first);
   const end = jalaliToInstant(addDays(last, 1));
-  const [rows, expenses, { vat }] = await Promise.all([
+  const [rows, expenses, payroll, { vat }] = await Promise.all([
     prisma.order.findMany({
       where: { status: { not: "cancelled" }, agreed: { path: ["t"], gte: start, lt: end } },
       include: { items: true },
     }),
     prisma.txn.findMany({
-      where: { direction: "expense", at: { gte: from, lte: to }, amount: { gt: 0 },
+      where: { direction: "expense", at: { gte: from, lte: to }, amount: { gt: 0 }, NOT: { id: { startsWith: "payroll-" } },
         OR: [{ kind: "حقوق پرسنل" }, { kind: "payroll" }, { kind: { startsWith: "هزینه — " } }] },
       select: { kind: true, at: true, amount: true },
     }),
+    prisma.payrollRecord.findMany({ where: { end: { gte: from, lte: to }, net: { gt: 0n } }, select: { end: true, net: true } }),
     getSettings(),
   ]);
   const invoices = rows.flatMap((row) => {
     const agreed = row.agreed;
     if (!agreed || typeof agreed !== "object" || Array.isArray(agreed) || typeof agreed.t !== "number") return [];
-    const revenue = calcOrder(row.items, { ...row, vat }).net;
+    const revenue = readIssuedInvoice(row.issuedInvoice)?.calc.net ?? calcOrder(row.items, { ...row, vat }).net;
     return [{ date: instantToJalaliIso(agreed.t), ...recordedInvoiceProfit(row, revenue) }];
   });
   const known = invoices.filter((row) => row.net !== null);
@@ -53,8 +56,13 @@ export async function profitReport(from: string, to: string) {
   const addEvent = (date: string, amount: number) => { event.set(date, (event.get(date) ?? 0) + amount); };
   let salary = 0;
   let other = 0;
+  for (const record of payroll) {
+    const amount = Number(record.net);
+    salary += amount;
+    if (!missing) addEvent(record.end, -amount);
+  }
   for (const row of expenses) {
-    if (["حقوق پرسنل", "هزینه — حقوق پرسنل", "payroll"].includes(row.kind)) salary += row.amount;
+    if (["حقوق پرسنل", "هزینه — حقوق پرسنل", "هزینه — حقوق", "payroll"].includes(row.kind)) salary += row.amount;
     else other += row.amount;
     if (!missing) addEvent(row.at, -row.amount);
   }
@@ -69,32 +77,47 @@ export async function profitReport(from: string, to: string) {
   };
 }
 
-export async function financeFollowupReport(owner?: string, forToday = false, hideMoney = false) {
-  const receivables = await listReceivables(false, owner);
-  const rows = receivables.groups.flatMap(({ rows }) => rows);
-  const ids = [...new Set(rows.flatMap((row) => row.due && row.orderId ? [row.orderId] : []))];
-  const orders = await prisma.order.findMany({
-    where: { id: { in: ids }, status: { not: "cancelled" } },
-    select: { id: true, agreed: true, saleNumber: true, invoiceNumber: true, owner: { select: { id: true, name: true, displayName: true } },
-      account: { select: { phones: { select: { number: true }, take: 1 }, contacts: { select: { name: true, phone: true } } } },
-      financeFollowups: { orderBy: { at: "desc" }, select: { receivableId: true, result: true, promiseAt: true, nextAt: true } },
+export async function financeFollowupReport(owner?: string, forToday = false, db: Prisma.TransactionClient = prisma) {
+  const today = parseJalali(instantToJalaliIso(Date.now()))!;
+  const obligations = await listOpenReceivableObligations(owner, db);
+  const rows = obligations.flatMap((row) => {
+    const due = parseJalali(row.due);
+    if (!due || !row.due) return [];
+    const days = diffDays(today, due);
+    if (forToday ? days !== 0 : days === 0 || days > 2) return [];
+    return [{ row, days, due: row.due }];
+  });
+  const ids = [...new Set(rows.map(({ row }) => row.documentId))];
+  if (!ids.length) return [];
+  const orders = await db.order.findMany({
+    where: { id: { in: ids }, ownerId: owner, status: { not: "cancelled" } },
+    select: { id: true, saleNumber: true, invoiceNumber: true, contactId: true, owner: { select: { id: true, name: true, displayName: true } },
+      account: { select: { name: true, phones: { select: { number: true }, take: 1 }, contacts: { select: { id: true, name: true, role: true, phone: true } } } },
+      financeFollowups: { orderBy: { at: "desc" }, select: { receivableId: true, result: true, promiseAt: true, nextAt: true, at: true } },
     },
   });
-  const byId = new Map(orders.filter((row) => row.agreed).map((row) => [row.id, row]));
-  const today = parseJalali(instantToJalaliIso(Date.now()))!;
-  return rows.flatMap((row) => {
-    const order = row.orderId ? byId.get(row.orderId) : undefined;
-    const due = parseJalali(row.due);
-    if (!order || !due || !row.due || !("amount" in row) || typeof row.amount !== "number") return [];
-    const days = diffDays(due, today);
-    if (forToday ? days !== 0 : days === 0 || days > 2) return [];
-    const id = row.chequeId ?? order.id;
-    return [{ id, orderId: order.id, account: row.accountName, due: row.due, days, amount: hideMoney ? undefined : row.amount,
-      latest: order.financeFollowups.find((item) => item.receivableId === id),
-      phone: order.account?.phones[0]?.number ?? order.account?.contacts.find(({ phone }) => phone)?.phone ?? "",
-      contacts: order.account?.contacts.map(({ name }) => name) ?? [],
+  const byId = new Map(orders.map((row) => [row.id, row]));
+  return rows.flatMap(({ row, days, due }) => {
+    const order = byId.get(row.documentId);
+    if (!order) return [];
+    const id = row.transactions.find((receipt) => receipt.kind === "cheque")?.id ?? row.key.slice(`rec:${order.id}:`.length);
+    const latest = order.financeFollowups.find((item) => item.receivableId === id);
+    const contact = order.account?.contacts.find((entry) => entry.id === order.contactId);
+    return [{ id, orderId: order.id, account: order.account?.name ?? "مشتری ثبت‌نشده", due, days, amount: row.remaining,
+      latest: latest ? { ...latest, at: Number(latest.at) } : undefined,
+      phone: contact?.phone || order.account?.contacts.find(({ phone }) => phone)?.phone || order.account?.phones[0]?.number || "",
+      contacts: order.account?.contacts.filter(({ name }) => name) ?? [],
       reference: order.saleNumber ?? order.invoiceNumber ?? order.id, ownerId: order.owner?.id ?? "", owner: order.owner?.displayName ?? order.owner?.name ?? "—" }];
   }).sort((a, b) => a.due.localeCompare(b.due));
+}
+
+export async function financeFollowupOwners() {
+  const users = await prisma.user.findMany({
+    where: { off: false, pending: false, roles: { some: { OR: [{ roleKey: "sales" }, { role: { base: "sales" } }] } } },
+    select: { id: true, name: true, displayName: true },
+    orderBy: { name: "asc" },
+  });
+  return users.map((user) => ({ id: user.id, name: user.displayName ?? user.name }));
 }
 export type PanelProfit = Awaited<ReturnType<typeof profitReport>>;
 export type PanelLeadRow = Awaited<ReturnType<typeof leadTeamReport>>[number];

@@ -14,11 +14,12 @@ import { describe, expect, it } from "vitest";
 import {
   generatePlan,
   generatePlanFromPreset,
+  generateQuotePlan,
   presetToParams,
   type PlanParams,
 } from "./planGenerator";
 import { PAYMENT_PRESETS } from "../constants";
-import { diffDays, parseJalali, addMonths, instantToJalali, startOfToday } from "@core/calendar";
+import { diffDays, parseJalali, addMonths, instantToJalali, jalaliToInstant, startOfToday } from "@core/calendar";
 
 /** مبلغ نامتناسب با ۱۰۰٬۰۰۰ برای بررسی گردکردن. */
 const TOTAL = 9_876_543;
@@ -43,6 +44,31 @@ function dueDiffDays(a: string, b: string): number {
   if (pa === null || pb === null) throw new Error(`تاریخ نامعتبر در تست: ${a} / ${b}`);
   return diffDays(pa, pb);
 }
+
+describe("generateQuotePlan — active quote editor", () => {
+  const issue = jalaliToInstant({ jy: 1402, jm: 10, jd: 30 });
+
+  it("anchors instalments to the first cheque across a shorter Persian month", () => {
+    const plan = generateQuotePlan(params({ pre: 30, n: 3 }), 27_123_450, issue);
+    expect(plan.rows.map(({ amount, due }) => [amount, due])).toEqual([
+      [8_000_000, null], [6_000_000, "1402/11/30"], [6_000_000, "1402/12/29"], [7_123_450, "1403/01/30"],
+    ]);
+  });
+
+  it("preserves an exact fixed advance and schedules the delivery balance seven days later", () => {
+    const plan = generateQuotePlan(params({ preMode: "amt", preAmt: 2_123_450, rest: "credit" }), 3_000_000, issue);
+    expect(plan.rows).toEqual([
+      { kind: "cash", amount: 2_123_450, due: null, label: "پیش‌پرداخت" },
+      { kind: "credit", amount: 876_550, due: "1402/11/07", label: "تسویه هنگام تحویل" },
+    ]);
+  });
+
+  it("keeps small positive cheques valid for the issued snapshot", () => {
+    const plan = generateQuotePlan(params({ n: 3 }), 500_000, issue);
+    expect(plan.rows.every((row) => row.amount > 0)).toBe(true);
+    expect(plan.sum).toBe(500_000);
+  });
+});
 
 describe("generatePlan — پیش‌تنظیم‌ها (PRESETS)", () => {
   it("full: کل مبلغ به‌صورت یک ردیف نقد (پیش‌پرداخت ۱۰۰٪)", () => {

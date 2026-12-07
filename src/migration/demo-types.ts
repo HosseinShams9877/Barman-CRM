@@ -148,12 +148,15 @@ export type DemoOrder = {
   install?: number;
   validDays?: number;
   plan?: DemoPlanItem[];
+  issuedInvoice?: { plan?: DemoPlanItem[] };
   receipts?: DemoReceipt[];
+  extraPays?: (Partial<DemoReceipt> & { amount: number })[];
   log?: DemoLogEntry[];
   times?: Record<string, number>;
   stage?: number;
   stageAt?: number;
   due?: number;
+  deliveryDue?: number;
   sentVia?: string[];
   sentAt?: number;
   agreed?: { by?: string; t?: number; how?: string; note?: string; diff?: boolean };
@@ -185,6 +188,7 @@ export type DemoOrderItem = {
 };
 
 export type DemoPlanItem = {
+  id?: string;
   kind: string;
   amount: number;
   due?: number;
@@ -193,6 +197,8 @@ export type DemoPlanItem = {
 
 export type DemoReceipt = {
   id: string;
+  planId?: string;
+  void?: boolean;
   kind: string;
   amount: number;
   t?: number;
@@ -239,12 +245,16 @@ export type DemoBuy = {
   sup?: string;
   created?: number;
   by?: string;
-  lines?: { item: string; qty: number; price: number }[];
-  pay?: { method?: string; note?: string };
+  lines?: { item: string; qty: number; price: number; salePrice?: number | null }[];
+  pay?: { method?: string; note?: string; due?: number | string; plan?: unknown[] };
+  purchaseDate?: number | string;
+  deliveryDue?: number | string;
+  archivedAt?: number;
+  archive?: { t?: number };
   status?: string;
   note?: string;
   log?: DemoLogEntry[];
-  payments?: (DemoBuyPayment & { chq?: { sayad?: string; bank?: string; due?: number; status?: string } })[];
+  payments?: DemoBuyPayment[];
   recv?: { t?: number; by?: string; note?: string };
   paidAt?: number;
 };
@@ -253,9 +263,13 @@ export type DemoBuyPayment = {
   id: string;
   kind: string;
   amount: number;
-  t?: number;
+  t?: number | string;
+  planId?: string;
   ref?: string;
+  bank?: string;
   by?: string;
+  void?: boolean;
+  chq?: { sayad?: string; bank?: string; due?: number; status?: string; paidAt?: number; clearAt?: number };
 };
 
 /** job — app/prod.js. */

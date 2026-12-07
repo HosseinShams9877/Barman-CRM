@@ -8,7 +8,7 @@ import { useCatalogMaterialsQuery } from "@modules/inventory/hooks/useCatalog";
 import { useAdminMaterialsQuery, useCreateMaterialMutation, useUpdateMaterialMutation } from "../hooks/useAdmin";
 import { MATERIAL_UNITS } from "../constants/units";
 import type { MaterialAdminRow } from "../services/catalog.service";
-import { CatalogTable, catalogMoney, normalizeCatalogSearch } from "./ProductCatalog";
+import { CatalogTable, catalogMoney, normalizeCatalogSearch, type CatalogFilter } from "./ProductCatalog";
 
 const headers = ["ماده اولیه", "کد", "واحد", "موجودی انبار", "حداقل موجودی", "قیمت خرید واحد (تومان)", "وضعیت موجودی"];
 const searchLabel = "جست‌وجوی نام یا کد ماده اولیه";
@@ -83,12 +83,22 @@ function MaterialEditor({ material, onClose }: { material: MaterialAdminRow | nu
   </dialog>;
 }
 
-export function MaterialCatalog({ canEdit, title }: { canEdit: boolean; title?: string }) {
+export function MaterialCatalog({ canEdit, title, embedded = false, controls, addLabel = "\uFF0B ثبت ماده اولیه" }: {
+  canEdit: boolean;
+  title?: string;
+  embedded?: boolean;
+  controls?: { filter: CatalogFilter; updateFilter: (values: Partial<CatalogFilter>) => void };
+  addLabel?: string;
+}) {
   const query = useAdminMaterialsQuery();
   const stock = useCatalogMaterialsQuery();
   const [editor, setEditor] = useState<{ item: MaterialAdminRow | null } | null>(null);
-  const [search, setSearch] = useState("");
-  const [availability, setAvailability] = useState("");
+  const [localFilter, setLocalFilter] = useState({ query: "", stock: "" });
+  const { query: search, stock: availability } = controls?.filter ?? localFilter;
+  const updateFilter = (values: Partial<CatalogFilter>) => {
+    if (controls) controls.updateFilter(values);
+    else setLocalFilter((filter) => ({ ...filter, ...values }));
+  };
   const balances = new Map((stock.data?.items ?? []).map(({ id, onHand }) => [id, onHand]));
   const needle = normalizeCatalogSearch(search);
   const visible = [...(query.data?.items ?? [])]
@@ -96,18 +106,15 @@ export function MaterialCatalog({ canEdit, title }: { canEdit: boolean; title?: 
     .filter(({ name, code }) => !needle || [name, code].some((text) => normalizeCatalogSearch(text).includes(needle)))
     .map((item) => ({ item, stock: balances.get(item.id) ?? 0 }))
     .filter(({ stock }) => !availability || (availability === "available" ? stock > 0 : stock <= 0));
-  return <div className="demo-products" data-section="products">
-    {title && <div className="page-head"><div className="title-group"><h1>{title}</h1></div></div>}
-    <section className="product-catalog">
-      <div className="product-tabs" role="group" aria-label="خط محصول" />
+  const content = <>
       <div className="product-filters">
-        <input type="search" id="product-query" aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={(event) => setSearch(event.target.value)} />
+        <input type="search" id="product-query" aria-label={searchLabel} placeholder={searchLabel} value={search} onChange={(event) => updateFilter({ query: event.target.value })} />
         <label hidden>دسته‌بندی<select id="product-category" /></label>
-        <label>موجودی<select id="product-stock" value={availability} onChange={(event) => setAvailability(event.target.value)}>
+        <label>موجودی<select id="product-stock" value={availability} onChange={(event) => updateFilter({ stock: event.target.value })}>
           <option value="">همه</option><option value="available">موجود</option><option value="empty">ناموجود</option>
         </select></label>
-        {canEdit && <button type="button" className="btn primary" data-admin-new="" onClick={() => setEditor({ item: null })}>{"\uFF0B ثبت ماده اولیه"}</button>}
-        <button type="button" className="btn subtle reset-toolbar" data-reset-toolbar="" onClick={() => { setSearch(""); setAvailability(""); }}>پاک کردن فیلترها</button>
+        {canEdit && <button type="button" className="btn primary" data-admin-new="" onClick={() => setEditor({ item: null })}>{addLabel}</button>}
+        <button type="button" className="btn subtle reset-toolbar" data-reset-toolbar="" onClick={() => updateFilter({ query: "", stock: "" })}>پاک کردن فیلترها</button>
       </div>
       <div id="product-results" aria-live="polite">
         {query.isPending || stock.isPending ? <p className="product-empty">در حال بارگذاری مواد…</p>
@@ -124,7 +131,13 @@ export function MaterialCatalog({ canEdit, title }: { canEdit: boolean; title?: 
             }))} />
               : <p className="product-empty">ماده‌ای با این جست‌وجو یا فیلتر پیدا نشد.</p>}
       </div>
-    </section>
     {canEdit && editor && createPortal(<MaterialEditor material={editor.item} onClose={() => setEditor(null)} />, document.body)}
+  </>;
+  return embedded ? content : <div className="demo-products" data-section="products">
+    {title && <div className="page-head"><div className="title-group"><h1>{title}</h1></div></div>}
+    <section className="product-catalog">
+      <div className="product-tabs" role="group" aria-label="خط محصول" />
+      {content}
+    </section>
   </div>;
 }

@@ -909,14 +909,14 @@ svg.icon-xs {
 .fw-q { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
 .fw-q b { border-radius: 8px; padding: 2px 7px; background: var(--color-primary-subtle); color: var(--color-primary); }
 .fw-q [aria-current="page"] { background: var(--color-primary-subtle); color: var(--color-primary); }
-.fw-pipe { display: flex; align-items: stretch; gap: 8px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--color-border); }
+.fw-pipe { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--color-border); }
 .fw-pipe a { display: flex; flex: 1; gap: 8px; align-items: center; border: 1px solid var(--color-border); border-top: 3px solid var(--phase-color, var(--color-border)); border-radius: 10px; padding: 10px; text-decoration: none; color: var(--color-text); }
 .fw-pipe a[aria-current="page"] { background: var(--color-primary-subtle); border-color: var(--phase-color); }
 .fw-pipe b { font-size: 20px; color: var(--phase-color); }
 .mf-tr { display: flex; gap: 3px; margin-top: 5px; }
 .mf-tr i { height: 4px; width: 25px; border-radius: 4px; background: var(--color-border); }
 .mf-tr i[data-active="true"] { background: var(--phase-color); }
-@media (max-width: 767px) { .fw-pipe { flex-wrap: wrap; } .fw-pipe a { flex-basis: 28%; } }
+@media (max-width: 767px) { .fw-pipe a { flex-basis: 28%; } }
 .dialog-backdrop { z-index: 60; align-items: center; overflow: hidden; padding: 16px 12px; }
 .dialog { display: flex; flex-direction: column; padding: 0; margin: 0; max-width: 640px; max-height: calc(100dvh - 32px); border-radius: 18px; overflow: hidden; }
 .dialog-sm { max-width: 480px; }

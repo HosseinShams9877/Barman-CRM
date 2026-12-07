@@ -14,6 +14,7 @@
  *    فیلتر در سرور (R-32 / CD-05).
  */
 import { prisma } from "@core/database/client";
+import type { Prisma } from "@prisma/client";
 import { computeReservedMap, freeQtyOfStock, reservedOf, type ReservedMap } from "./reservation.service";
 import type { StockAlert, StockRow, StockRowNoMoney, ReservationCheckResult } from "../types/move.types";
 import type { Warehouse } from "../constants";
@@ -38,8 +39,8 @@ function key(wh: string, item: string): string {
 }
 
 /** محاسبه نقشه موجودی از همه حرکت‌ها — تجمیعی در دیتابیس (PHASE_05 §۱۳). */
-export async function computeOnHand(): Promise<OnHandMap> {
-  const groups = await prisma.move.groupBy({
+export async function computeOnHand(db: Prisma.TransactionClient = prisma): Promise<OnHandMap> {
+  const groups = await db.move.groupBy({
     by: ["wh", "item"],
     _sum: { qty: true },
   });

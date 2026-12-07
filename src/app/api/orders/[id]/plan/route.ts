@@ -15,6 +15,7 @@ import { requirePermission, shouldHideMoney } from "@core/permissions";
 import { faErrorMap, idParamSchema, parseOrFail } from "@core/validation";
 import { generatePlanSchema } from "@modules/orders/schemas/order.schema";
 import { generateOrderPlan } from "@modules/orders/services/plan.service";
+import { orderOwnerScope } from "@modules/orders/lib/order-permissions";
 
 /** POST /api/orders/[id]/plan — پیشنهاد برنامه نقد/چک با preset یا builder. */
 export async function POST(
@@ -38,7 +39,7 @@ export async function POST(
     const input = parseOrFail(generatePlanSchema, raw, faErrorMap);
 
     // ۴) سرویس — محاسبه خالص، بدون ذخیره‌سازی (PHASE_04 §۳.۵)
-    const plan = await generateOrderPlan(id, input);
+    const plan = await generateOrderPlan(id, input, orderOwnerScope(session));
 
     // ۵) پاسخ
     return NextResponse.json(plan, { status: 200 });

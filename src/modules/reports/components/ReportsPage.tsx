@@ -31,13 +31,11 @@ export function ReportsPage() {
   const me = useMeQuery();
   const hash = useUrlHash().slice(1);
   if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
-  if (me.data?.roles.includes("management") && (hash === "fin" || hash === "profit")) {
+  if (me.data?.roles.includes("management") && (!hash || hash === "fin" || hash === "profit")) {
     return <FinancePanelReport profit={hash === "profit"} />;
   }
-  if (me.data?.roles.includes("salesManager") && (!hash || hash === "leads")) {
-    return <LeadTeamPanelReport />;
-  }
-  return <GeneralReports />;
+  const leadTeam = me.data?.roles.includes("salesManager") && (!hash || hash === "leads");
+  return <div className="container-app py-8">{leadTeam ? <LeadTeamPanelReport /> : <GeneralReports />}</div>;
 }
 
 function GeneralReports() {

@@ -1,4 +1,4 @@
-import { AdminPage } from "@modules/admin";
+import { PanelProducts } from "@modules/admin/components/CombinedCatalogPanel";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "محصولات | بارمان" };
@@ -10,5 +10,5 @@ export const metadata: Metadata = { title: "محصولات | بارمان" };
  * (CD-05/R-02)؛ این مسیر فقط لایه نمایش است.
  */
 export default function AdminProductsRoute() {
-  return <div data-admin-products-page=""><AdminPage initialTab="products" /></div>;
+  return <div data-admin-products-page=""><PanelProducts /></div>;
 }

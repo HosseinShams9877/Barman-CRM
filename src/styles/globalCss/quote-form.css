@@ -1,0 +1,186 @@
+/* The full-window launcher and form sections in quote-dialog.css and app/br.css. */
+dialog.quote-launcher {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  color: var(--palette-quote-ink);
+}
+dialog.quote-launcher[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.quote-launcher::backdrop { background: var(--palette-quote-backdrop); }
+.quote-launch-content { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 16px; }
+.quote-launch-footer { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px max(4px, env(safe-area-inset-bottom)); border-top: 1px solid var(--palette-quote-line); background: var(--palette-card); }
+.quote-launch-footer h2 { margin: 0; font-size: 1rem; }
+.quote-launch-footer button { width: 36px; height: 36px; border: 1px solid var(--palette-quote-line); border-radius: 8px; background: var(--palette-card); color: inherit; font-size: 1.4rem; cursor: pointer; }
+.quote-form .pf-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 3px 5px;
+  margin: 0 0 5px;
+  border: 1px solid var(--palette-panel-line);
+  border-radius: 14px;
+  background: var(--palette-card);
+}
+.quote-form .pf-nav a { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 6px; color: var(--palette-panel-ink); font-size: 13.5px; font-weight: 800; text-decoration: none; white-space: nowrap; }
+.quote-form .pf-nav a:hover { background: var(--palette-panel-accent-soft); border-radius: 8px; }
+.quote-form :is(.pf-nav a i, .pf-sh i) { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--palette-panel-accent-soft); color: var(--palette-panel-accent); font-weight: 900; font-style: normal; }
+.quote-form :is(.pf-nav a.ok i, .pf-sh i) { background: var(--palette-panel-accent); color: var(--palette-card); }
+.quote-form .pf-guide { display: flex; align-items: center; gap: 6px; margin: 0 0 7px; color: var(--palette-panel-muted); font-size: 12px; }
+.quote-form .pf-s { min-width: 0; margin-block-end: 7px; padding: 8px 12px; scroll-margin-block-start: 8px; box-shadow: none; }
+.quote-form .pf-sh { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+.quote-form .pf-sh i { width: 25px; height: 25px; }
+.quote-form .pf-sh h3 { margin: 0; padding: 0; border: 0; font-size: 16.5px; font-weight: 900; }
+.quote-form .pf-s .field { gap: 4px; margin-block: 0; min-width: 0; }
+.quote-form .pf-s :is(.input, .select) { min-height: 34px; padding-block: 5px; }
+.quote-form .pf-s .textarea { min-height: 45px; }
+.quote-form .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.quote-form .linkish { color: var(--palette-panel-accent); font-weight: 800; background: transparent; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.quote-form .pf-new-customer { margin-block-start: 6px; }
+.quote-form .table-wrap { max-width: 100%; overflow-x: auto; }
+.quote-form .tbl { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .8125rem; line-height: 1.45; }
+.quote-form .tbl th { text-align: start; color: var(--palette-panel-ink); background: var(--palette-panel-accent-soft); font-size: .8125rem; }
+.quote-form .tbl :is(th, td) { padding: 5px; border-block-end: 1px solid var(--palette-panel-line); }
+.quote-form .os-ed td { vertical-align: top; }
+.quote-form .os-ed th:first-child { width: 31%; }
+.quote-form .os-ed th:last-child { width: 38px; }
+.quote-form .os-ed :is(.input, .select) { min-width: 0; width: 100%; font-size: .8125rem; }
+.quote-form .os-ed td small { display: block; color: var(--palette-panel-muted); margin-top: 3px; }
+.quote-form .red-t, .quote-form .os-ed td .red-t { color: var(--color-danger-strong); }
+.quote-form .orange-t, .quote-form .os-ed td .orange-t { color: var(--color-warning-strong); }
+.quote-form .os-qty { display: flex; align-items: center; gap: 6px; }
+.quote-form .os-qty small { white-space: nowrap; }
+.quote-form .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; background: var(--palette-card); color: var(--palette-panel-ink); border: 1px solid var(--palette-panel-line); border-radius: 8px; cursor: pointer; }
+.quote-form .chip { display: inline-flex; align-items: center; padding: 3px 7px; border-radius: 999px; font-size: 12px; }
+.quote-form .chip.green { background: var(--color-success-subtle); color: var(--color-success-strong); }
+.quote-form .chip.orange { background: var(--color-warning-subtle); color: var(--color-warning-strong); }
+.quote-form .chip.red { background: var(--color-danger-subtle); color: var(--color-danger-strong); }
+.quote-form .pf-disc { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr)); align-items: start; gap: 8px; margin-bottom: 8px; }
+.quote-form .pf-disc .field > span { font-weight: 700; font-size: 13px; }
+.quote-form .pf-dm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.quote-form .pf-dm > :is(.os-qty, .field) { flex: 1 1 90px; min-width: 0; }
+.quote-form .pf-dm .input { width: 100%; min-width: 0; }
+.quote-form .ad-seg { display: inline-flex; gap: 4px; }
+.quote-form .ad-o { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.quote-form .ld-ck { display: inline-flex; align-items: center; gap: 6px; }
+.quote-form .os-tot { width: min(380px, 100%); margin: 5px 0 0 auto; display: grid; }
+.quote-form .os-tot div { display: flex; justify-content: space-between; gap: 8px; padding-block: 3px; border-bottom: 1px dashed var(--palette-panel-line); font-size: 13.5px; }
+.quote-form .os-tot dd { margin: 0; font-weight: 800; }
+.quote-form .os-tot div:last-child { border-bottom: 0; font-size: 15px; }
+.quote-form .pf-profit { padding: 12px 16px; margin-block: 10px; }
+.quote-form .pf-profit summary { cursor: pointer; color: var(--palette-panel-accent); font-weight: 700; }
+.quote-form .pf-profit summary strong { margin-inline-start: 12px; }
+.quote-form .pf-profit .grid2 { margin-block-start: 8px; }
+.quote-form .pf-payment { padding: 0; margin: 0 0 8px; border: 0; min-width: 0; }
+.quote-form .pf-pre { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-block-end: 12px; }
+.quote-form .pf-pc { display: grid; gap: 4px; text-align: start; padding: 12px; border: 1.5px solid var(--palette-panel-line); border-radius: 14px; background: var(--palette-card); font: inherit; cursor: pointer; color: inherit; }
+.quote-form .pf-pc b { font-size: 14px; font-weight: 900; }
+.quote-form .pf-pc small, .quote-form .pf-rh small { color: var(--palette-panel-muted); font-size: 12.5px; }
+.quote-form .pf-pc.on, .quote-form .pf-pc:hover { border-color: var(--palette-panel-accent); }
+.quote-form .pf-pc.on { background: var(--palette-panel-accent-soft); }
+.quote-form :is(.pf-mini, .pf-bar) { display: flex; overflow: hidden; background: var(--palette-panel-accent-soft); }
+.quote-form .pf-mini { height: 6px; margin-block-start: 4px; border-radius: 4px; }
+.quote-form .pf-bar { height: 12px; gap: 2px; border-radius: 6px; }
+.quote-form :is(.pf-mini, .pf-bar) i { display: block; height: 100%; }
+.quote-form .pf-payment [data-kind="cash"] { background: var(--color-success); }
+.quote-form .pf-payment [data-kind="cheque"] { background: var(--color-info); }
+.quote-form .pf-payment [data-kind="credit"] { background: var(--color-warning); }
+.quote-form .pf-b { display: grid; gap: 10px; padding: 12px 14px; border: 1px dashed var(--palette-panel-control); border-radius: 14px; background: var(--palette-panel-sunken); margin-block-end: 12px; }
+.quote-form .pf-b.off { opacity: .75; }
+.quote-form .pf-bt { margin: 0; font-weight: 800; font-size: 13.5px; }
+.quote-form .pf-q { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 8px; }
+.quote-form .pf-q > span { font-size: 13px; font-weight: 700; color: var(--palette-panel-muted); }
+.quote-form .pf-amt { grid-column: 2; width: min(260px, 100%); }
+.quote-form .ad-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.quote-form .ad-o { padding: 6px 11px; border: 1px solid var(--palette-panel-line); border-radius: 8px; background: var(--palette-card); cursor: pointer; }
+.quote-form .ad-o:has(input:checked) { border-color: var(--palette-panel-accent); background: var(--palette-panel-accent-soft); }
+.quote-form .pf-man { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 13px; border-radius: 10px; color: var(--color-warning-strong); background: var(--color-warning-subtle); }
+.quote-form .pf-res { display: grid; gap: 8px; }
+.quote-form .pf-res > .btn { justify-self: start; }
+.quote-form .pf-rh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.quote-form .pf-rh b { font-size: 14.5px; }
+.quote-form .pf-k { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--palette-card); font-size: 12px; font-weight: 800; }
+.quote-form .quote-payment { min-width: 660px; }
+.quote-form .quote-index, .quote-form .quote-remove { width: 42px; }
+.quote-form .quote-kind, .quote-form .quote-amount { width: 19%; }
+.quote-form .quote-share { width: 8%; }
+.quote-form .quote-due { width: 21%; }
+.quote-form .quote-payment :is(th, td) { vertical-align: middle; }
+.quote-form .quote-payment td :is(.input, .select) { min-width: 0; width: 100%; font-size: .8125rem; }
+.quote-form .quote-payment .quote-date-cell input { text-align: right; }
+.quote-form .quote-payment-note { min-height: 38px; field-sizing: content; resize: vertical; line-height: 1.4; }
+.quote-form .os-plsum { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-weight: 800; font-size: 13.5px; }
+.quote-form .os-plsum.ok { color: var(--color-success-strong); }
+.quote-form .os-plsum.bad { color: var(--color-danger-strong); }
+.quote-form .pf-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; border: 1px solid var(--palette-panel-line); border-radius: 12px; background: var(--palette-card); }
+.quote-form .pf-ft { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-inline-end: auto; }
+.quote-form .pf-ft > small, .quote-form .pf-ft b small { color: var(--palette-panel-muted); }
+.quote-form .pf-ft b { font-size: 20px; font-weight: 900; }
+.quote-form .pf-ft b small { font-size: 12px; }
+.quote-form .pf-ft span { font-size: 13px; font-weight: 800; }
+@media (max-width: 900px) {
+  .quote-form .pf-pre { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .quote-form .pf-nav { gap: 2px; }
+  .quote-form .pf-nav a { flex-direction: column; font-size: 11px; gap: 3px; padding-inline: 2px; white-space: normal; text-align: center; }
+  .quote-form .pf-disc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quote-form .pf-q { grid-template-columns: minmax(0, 1fr); }
+  .quote-form .pf-amt { grid-column: 1; }
+  .quote-form .pf-s :is(.input, .select) { min-height: 40px; }
+  .quote-form :is(.os-ed, .os-ed tbody) { display: block; }
+  .quote-form .os-ed thead { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
+  .quote-form .os-ed tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-bottom: 1px solid var(--palette-panel-line); }
+  .quote-form .os-ed td { display: block; min-width: 0; border: 0; }
+  .quote-form .os-ed td::before { display: block; font-size: 12px; color: var(--palette-panel-muted); }
+  .quote-form .os-ed td:nth-child(1)::before { content: "محصول"; }
+  .quote-form .os-ed td:nth-child(2)::before { content: "رنگ"; }
+  .quote-form .os-ed td:nth-child(3)::before { content: "مقدار"; }
+  .quote-form .os-ed td:nth-child(4)::before { content: "فی (تومان)"; }
+  .quote-form .os-ed td:nth-child(5)::before { content: "مبلغ"; }
+  .quote-form .os-ed td:nth-child(6)::before { content: "موجودی"; }
+}
+@media (max-width: 560px) {
+  .quote-form .grid2 { grid-template-columns: minmax(0, 1fr); }
+}
+.quote-customer-dialog {
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: var(--palette-card);
+  color: var(--palette-panel-ink);
+  overflow: hidden;
+}
+.quote-customer-dialog::backdrop { background: var(--palette-quote-backdrop); }
+.quote-customer-dialog[open] { display: flex; flex-direction: column; }
+.quote-customer-dialog form { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; max-height: inherit; }
+.quote-customer-dialog :is(.modal-h, .modal-f) { display: flex; align-items: center; gap: 10px; flex: none; }
+.quote-customer-dialog .modal-h { justify-content: space-between; padding: 18px 22px; border-bottom: 1px solid var(--palette-panel-line); }
+.quote-customer-dialog .modal-h h2 { margin: 0; font-size: 18px; font-weight: 900; line-height: 1.75; }
+.quote-customer-dialog .modal-h h2 svg { display: inline-block; vertical-align: -3px; }
+.quote-customer-dialog .modal-h .icon-btn { width: 44px; height: 44px; border: 0; }
+.quote-customer-dialog .modal-b { display: grid; flex: 1 1 auto; min-height: 0; gap: 14px; overflow: auto; padding: 20px 22px; }
+.quote-customer-dialog .modal-b .hint { margin: 0; color: var(--palette-panel-muted); font-size: 12.5px; }
+.quote-customer-dialog .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.quote-customer-dialog .field { display: grid; gap: 6px; min-width: 0; margin: 0; }
+.quote-customer-dialog .field > span { color: var(--palette-ink-2); font-size: 13px; font-weight: 700; }
+.quote-customer-dialog :is(.input, .select) { min-height: 42px; border-radius: 10px; border-color: var(--palette-input-border); }
+.quote-customer-dialog .modal-f { justify-content: flex-end; padding: 14px 22px; border-top: 1px solid var(--palette-panel-line); }
+.quote-customer-dialog .modal-f .btn { min-height: 42px; padding: 0 16px; border-radius: 11px; }
+.quote-customer-dialog .modal-f .btn-primary { background: var(--palette-blue-500); border-color: var(--palette-blue-500); }
+@media (max-width: 640px) {
+  .quote-customer-dialog[open] { width: 100vw; max-width: 100vw; max-height: 100dvh; height: 100dvh; margin: 0; border-radius: 0; }
+  .quote-customer-dialog .grid2 { grid-template-columns: minmax(0, 1fr); }
+}

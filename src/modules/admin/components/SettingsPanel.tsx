@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Button, Input } from "@components/ui";
+import { Icon } from "@components/ui/Icon";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { useToast } from "@components/feedback";
 import { ApiError } from "@core/errors";
@@ -27,6 +27,14 @@ type Edits = {
 
 /** نقش‌های فرم سقف تخفیف — admin.js:145 (فقط این سه نقش). */
 const CAP_ROLES: readonly Role[] = ["sales", "salesManager", "management"];
+const companyFields = [
+  ["name", "st-n", "نام شرکت", false],
+  ["en", "st-en", "نام انگلیسی", true],
+  ["tagline", "st-t", "شعار / توضیح", false],
+  ["phone", "st-p", "تلفن", false],
+  ["address", "st-a", "آدرس", false],
+  ["bale", "st-b", "کانال بله / سایت", true],
+] as const;
 
 function toDisplay(v: number | undefined | null): string {
   return v === undefined || v === null ? "" : toFaDigits(String(v));
@@ -60,7 +68,7 @@ export function SettingsPanel({ canEdit }: Props) {
 
   const submit = (e: React.FormEvent): void => {
     e.preventDefault();
-    if (!s) return;
+    if (!s || !canEdit || saveMutation.isPending) return;
 
     const vatNum = parseFaNumber(vat);
     if (!(vatNum >= 0 && vatNum <= 100)) {
@@ -108,55 +116,40 @@ export function SettingsPanel({ canEdit }: Props) {
   if (!s) return null;
 
   return (
-    <form className="flex flex-col gap-6" onSubmit={submit} noValidate>
-      <fieldset className="grid3" disabled={!canEdit}>
-        <legend className="sr-only">اطلاعات شرکت</legend>
-        <Input label="نام شرکت" name="c-name" value={company.name ?? ""} onChange={(e) => setCompany("name", e.target.value)} />
-        <Input label="نام انگلیسی" name="c-en" value={company.en ?? ""} onChange={(e) => setCompany("en", e.target.value)} className="ltr" />
-        <Input label="شعار / توضیح" name="c-tagline" value={company.tagline ?? ""} onChange={(e) => setCompany("tagline", e.target.value)} />
-        <Input label="تلفن" name="c-phone" value={company.phone ?? ""} onChange={(e) => setCompany("phone", e.target.value)} className="ltr" />
-        <Input label="آدرس" name="c-address" value={company.address ?? ""} onChange={(e) => setCompany("address", e.target.value)} />
-        <Input label="کانال بله / سایت" name="c-bale" value={company.bale ?? ""} onChange={(e) => setCompany("bale", e.target.value)} className="ltr" />
-        <Input
-          label="مالیات بر ارزش افزوده (٪)"
-          name="c-vat"
-          inputMode="numeric"
-          value={vat}
-          onChange={(e) => setEdits((x) => ({ ...x, vat: e.target.value }))}
-          error={vatError ?? undefined}
-        />
-        <Input
-          label="اعتبار پیش‌فرض پیش‌فاکتور (روز)"
-          name="c-valid-days"
-          inputMode="numeric"
-          value={validDays}
-          onChange={(e) => setEdits((x) => ({ ...x, validDays: e.target.value }))}
-        />
-      </fieldset>
-
-      <fieldset className="grid3" disabled={!canEdit}>
-        <legend className="text-base font-semibold">سقف تخفیف هر نقش (٪)</legend>
-        {CAP_ROLES.map((r) => {
-          const edited = edits.caps?.[r];
-          const value = edited !== undefined ? edited : toDisplay(s.discountCap?.[r] ?? 0);
-          return (
-            <Input
-              key={r}
-              label={ROLE_LABELS[r]}
-              name={`cap-${r}`}
-              inputMode="numeric"
-              value={value}
-              onChange={(e) => setCap(r, e.target.value)}
-            />
-          );
-        })}
-      </fieldset>
-
+    <form className="admin-general-settings" onSubmit={submit} noValidate>
+      <div className="grid3">
+        {companyFields.map(([key, id, label, ltr]) => (
+          <label className="field" key={key}><span>{label}</span>
+            <input className={ltr ? "input ltr" : "input"} id={id} value={company[key] ?? ""}
+              disabled={!canEdit} onChange={(event) => setCompany(key, event.target.value)} />
+          </label>
+        ))}
+        <label className="field"><span>مالیات بر ارزش افزوده (٪)</span>
+          <input className="input" id="st-v" inputMode="numeric" value={vat} disabled={!canEdit}
+            aria-invalid={vatError ? true : undefined} aria-describedby={vatError ? "st-v-error" : undefined}
+            onChange={(event) => setEdits((prior) => ({ ...prior, vat: event.target.value }))} />
+          {vatError && <small className="field-error" id="st-v-error" role="alert">{vatError}</small>}
+        </label>
+        <label className="field"><span>اعتبار پیش‌فرض پیش‌فاکتور (روز)</span>
+          <input className="input" id="st-vd" inputMode="numeric" value={validDays} disabled={!canEdit}
+            onChange={(event) => setEdits((prior) => ({ ...prior, validDays: event.target.value }))} />
+        </label>
+      </div>
+      <h4 className="os-h4">سقف تخفیف هر نقش (٪)</h4>
+      <div className="grid4">
+        {CAP_ROLES.map((role) => (
+          <label className="field" key={role}><span>{ROLE_LABELS[role]}</span>
+            <input className="input" data-cap={role} inputMode="numeric" disabled={!canEdit}
+              value={edits.caps?.[role] ?? toDisplay(s.discountCap?.[role] ?? 0)}
+              onChange={(event) => setCap(role, event.target.value)} />
+          </label>
+        ))}
+      </div>
       {canEdit ? (
-        <div className="flex justify-end">
-          <Button variant="primary" type="submit" isLoading={saveMutation.isPending} disabled={Object.keys(edits).length === 0}>
-            ذخیره تنظیمات
-          </Button>
+        <div className="os-bar">
+          <button type="submit" className="btn btn-primary" data-ssave disabled={saveMutation.isPending}>
+            <Icon name="checkCircle" size="icon-sm" /> ذخیره تنظیمات
+          </button>
         </div>
       ) : null}
     </form>

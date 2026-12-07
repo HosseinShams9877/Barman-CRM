@@ -3,6 +3,10 @@ import { getStageByStep } from "../constants/orderStage";
 
 type OrderState = { status: string; stage: number; ownerId: string | null };
 
+export function orderOwnerScope({ roles, userId }: { roles: readonly Role[]; userId: string }): string | undefined {
+  return roles.every((role) => role === "sales") ? userId : undefined;
+}
+
 /** Stage ownership from Demo app/core.js:182-189. */
 export function canActOnStage(order: OrderState, roles: readonly Role[], actorId: string): boolean {
   if (order.status !== "open") return false;

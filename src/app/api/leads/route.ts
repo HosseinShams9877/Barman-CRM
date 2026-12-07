@@ -74,6 +74,7 @@ export async function POST(req: Request): Promise<Response> {
     // ۳) اعتبارسنجی — بدنه JSON
     const raw = await readJsonBody(req);
     const input = parseOrFail(createLeadSchema, raw, faErrorMap);
+    if (input.intake?.name) requirePermission(session, "customers.create");
 
     // تخصیص به کاربر دیگر نیازمند leads.assign است (CD-23)
     if (input.ownerId !== undefined && input.ownerId !== session.userId) {

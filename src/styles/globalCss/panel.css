@@ -298,6 +298,8 @@
   outline-offset: 0;
 }
 .admin-lists-page .hint { color: var(--palette-muted); font-size: 12.5px; }
+.admin-general-settings { padding: 16px; }
+.admin-general-settings .os-h4 { font-size: 14px; font-weight: 900; margin: 14px 0 8px; }
 .admin-lists-page .os-bar {
   display: flex;
   flex-wrap: wrap;
@@ -341,6 +343,25 @@
 .staff-table { min-inline-size: 0; overflow-x: auto; }
 .staff-table td > div { min-inline-size: 0; overflow-wrap: anywhere; }
 .staff-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.staff-edit-dialog {
+  width: min(520px, calc(100% - 22px));
+  max-height: 92dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--palette-panel-line);
+  border-radius: 16px;
+  background: var(--palette-card);
+  color: var(--palette-panel-ink);
+}
+.staff-edit-dialog::backdrop { background: var(--palette-quote-backdrop); }
+.staff-edit-dialog .dialog-head { padding: 17px 20px; border-bottom: 1px solid var(--palette-panel-line); }
+.staff-edit-dialog .dialog-body { padding: 18px 20px; }
+.staff-edit-dialog .actions { display: flex; align-items: center; gap: 12px; }
+.staff-edit-dialog .hint, .staff-edit-dialog .actions { margin-block-start: 10px; }
+.staff-edit-dialog .error:not(:empty) { margin-block-start: 10px; color: var(--color-danger-strong); }
+@media (max-width: 680px) {
+  .staff-edit-dialog .dialog-body { padding: 14px; }
+}
 @media (max-width: 500px) {
   .staff-fields { grid-template-columns: minmax(0, 1fr); }
 }
@@ -363,11 +384,10 @@
   background: var(--color-surface);
 }
 
-.panel-numbering-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-  gap: var(--space-3);
-}
+.invoice-numbering fieldset { min-width: 0; padding: 14px; }
+.invoice-numbering fieldset label { display: grid; align-items: initial; }
+.invoice-numbering output { display: inline-block; padding: 8px 0; color: var(--palette-panel-accent); }
+.invoice-numbering [role="status"]:empty { display: none; }
 
 .panel-filter-bar {
   margin-block: var(--space-3);
@@ -577,13 +597,103 @@
 
 /* پوسته کاتالوگ ادمین. منوی کوچک هم‌عرض صفحه است. */
 .app-shell[data-catalog-shell] {
-  grid-template-columns: 230px minmax(0, 1fr);
-  grid-template-rows: 1fr;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+}
+
+/* Management desk from Demo dashboard.css, sales-manager.css and table-layout.css. */
+.management-home .page-head { margin-block-end: 12px; }
+.management-home .page-head .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.management-home .page-head .btn-primary { background: var(--palette-panel-accent); border-color: var(--palette-panel-accent); color: var(--palette-card); }
+.management-home .page-head .btn-primary:hover { background: var(--palette-panel-accent-hover); }
+.main-content .management-home :is(.inline-finance, .review-queue-card) {
+  margin-block-end: 16px;
+  padding: 12px 14px;
+  border-color: var(--palette-panel-line);
+  border-radius: 14px;
+  background: var(--palette-card);
+  box-shadow: none;
+}
+.management-home .invoice-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+.management-home .review-queue-card .invoice-filters input { flex: 0 1 420px; min-inline-size: min(180px, 100%); }
+.management-home .review-queue-card .invoice-table { border: 1px solid var(--palette-review-queue-line); border-radius: 10px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.management-home .review-queue-card .invoice-table :is(th, td) { padding: 7px 10px; text-align: center; border-inline-end: 1px solid var(--palette-panel-line); overflow-wrap: anywhere; }
+.management-home .review-queue-card .invoice-table :is(th, td):last-child { border-inline-end: 0; }
+.management-home .review-queue-card .invoice-table th { background: var(--palette-review-queue-heading); }
+.management-home .review-queue-card td:first-child { font-weight: 700; color: var(--palette-panel-accent-hover); }
+.management-home .review-queue-card .review-open { background: var(--palette-review-queue-action); border-color: transparent; min-width: 64px; }
+.management-home .invoice-empty { padding: 12px 0 0; text-align: center; }
+.management-home .management-review { display: grid; gap: 9px; min-inline-size: 0; }
+.management-home .review-block { border: 1px solid var(--palette-panel-line); border-radius: 9px; padding: 9px 11px; min-inline-size: 0; }
+.management-home .review-block h3 { background: var(--palette-panel-accent-soft); margin: -9px -11px 7px; padding: 6px 10px; border-radius: 8px 8px 0 0; }
+.management-home .review-block p { margin: 0; overflow-wrap: anywhere; }
+.management-home .review-block summary { cursor: pointer; }
+.management-home .review-block .invoice-table { margin-block-start: 0; }
+.management-home .review-block .invoice-table :is(th, td) { overflow-wrap: anywhere; }
+.management-home .review-facts { display: flex; flex-wrap: wrap; gap: 6px 15px; margin: 0; }
+.management-home .review-facts div { display: flex; gap: 6px; min-inline-size: 0; }
+.management-home .review-facts dt { color: var(--palette-panel-muted); }
+.management-home .review-facts dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.management-home .review-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 9px; }
+.management-home .review-columns .review-facts { display: grid; }
+.management-home .review-columns .review-facts div { justify-content: space-between; }
+.management-home .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.management-home .review-return { color: var(--palette-catalog-error); }
+:is(.management-home, .finance-report) :is(.section-head, .pills, .tabs, .compact-paging) { display: flex; align-items: center; }
+:is(.management-home, .finance-report) .section-head { justify-content: space-between; gap: 12px; }
+:is(.management-home, .finance-report) :is(.pills, .tabs) { flex-wrap: wrap; gap: 8px; }
+.inline-finance :is(.tabs, .filters) { margin-top: 7px; }
+.inline-finance .tabs [aria-pressed="true"] {
+  background: var(--palette-panel-accent-soft);
+  border-color: var(--palette-panel-accent);
+}
+.inline-finance .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
+.inline-finance .filters label { min-inline-size: 0; }
+:is(.management-home, .finance-report) .reset-toolbar { white-space: nowrap; align-self: end; }
+:is(.management-home, .finance-report) .empty-state { padding: 26px 0 8px; color: var(--palette-panel-muted); }
+:is(.management-home, .finance-report) .empty-state.error { color: var(--palette-catalog-error); }
+.inline-finance .report-unit { display: block; white-space: nowrap; color: var(--palette-panel-muted); }
+:is(.management-home, .finance-report) .data-table { margin-top: 6px; table-layout: fixed; }
+:is(.management-home, .finance-report) .data-table :is(th, td) { padding-block: 5px; }
+.inline-finance .due-table-scroll { overflow-x: auto; }
+:is(.management-home, .finance-report) .compact-paging { justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 6px; }
+:is(.management-home, .finance-report) .compact-paging .btn { min-height: 29px; padding: 3px 9px; }
+
+@media (min-width: 681px) {
+  .inline-finance .report-table { min-inline-size: 930px; }
+  .inline-finance .report-table th:nth-child(1) { width: 16%; }
+  .inline-finance .report-table th:nth-child(2) { width: 9%; }
+  .inline-finance .report-table th:nth-child(3) { width: 13%; }
+  .inline-finance .report-table th:nth-child(4) { width: 11%; }
+  .inline-finance .report-table th:nth-child(5) { width: 8%; }
+  .inline-finance .report-table th:nth-child(n+6):nth-child(-n+8) { width: 11%; }
+  .inline-finance .report-table th:nth-child(9) { width: 10%; }
+  .inline-finance .report-table :is(th, td) { padding-inline: 7px; }
+  .inline-finance .report-table .btn { max-inline-size: 100%; white-space: normal; line-height: 1.35; }
+}
+
+@media (max-width: 680px) {
+  .management-home .page-head { flex-wrap: wrap; }
+  .management-home .review-columns { grid-template-columns: minmax(0, 1fr); }
+  .management-home .review-queue-card .invoice-filters input { flex: 1 1 100%; }
+  .management-home .review-queue-card .invoice-table :is(th, td) { text-align: end; border-inline-end: 0; }
+  :is(.management-home, .finance-report) .data-table td::before { flex: 0 0 42%; overflow-wrap: normal; }
+  :is(.management-home, .finance-report) .data-table td > div { flex: 1; min-inline-size: 0; overflow-wrap: anywhere; }
+  :is(.management-home, .finance-report) .section-head { align-items: flex-start; flex-wrap: wrap; }
+  .inline-finance .filters { grid-template-columns: minmax(0, 1fr); }
+}
+
+[data-catalog-shell] .topbar {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+[data-catalog-shell] .topbar .menu-btn {
+  display: none;
 }
 
 [data-catalog-shell] .workspace {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: 2;
   width: 100%;
   padding: 34px clamp(18px, 3vw, 44px);
 }
@@ -592,8 +702,8 @@
   position: sticky;
   top: 0;
   grid-column: 1;
-  grid-row: 1;
-  width: 230px;
+  grid-row: 1 / -1;
+  width: var(--sidebar-width);
   visibility: visible;
   transform: none;
   box-shadow: none;
@@ -608,8 +718,6 @@
   margin-block: 5px;
   border-block-start: 1px solid var(--color-menu-border);
 }
-
-[data-catalog-shell] .menu-toggle { display: none; }
 
 @media (max-width: 375px) {
   .app-shell .topbar {
@@ -642,21 +750,7 @@
   [data-catalog-shell] .side-brand { padding: 0 10px; }
   [data-catalog-shell] .sidebar[data-open="false"] :is(.side-nav, .side-foot) { display: none; }
   [data-catalog-shell] .sidebar[data-open="true"] .side-nav { margin-block-start: 8px; }
-  [data-catalog-shell] .menu-toggle {
-    display: inline-flex;
-    justify-content: center;
-    align-items: center;
-    gap: 7px;
-    border-radius: 8px;
-    padding: 8px 13px;
-    min-height: 40px;
-    border: 1px solid var(--palette-panel-line);
-    background: var(--palette-card);
-    color: var(--palette-panel-sidebar);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
+  [data-catalog-shell] .topbar .menu-btn { display: grid; }
 }
 .invoice-profit[data-negative="true"] { color: var(--color-danger-strong); }
 .lead-followup-calendar {

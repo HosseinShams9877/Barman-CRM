@@ -29,9 +29,11 @@
 import { z } from "zod";
 import { prisma } from "@core/database/client";
 import { nextPrefixedId, SEQ_START } from "@core/database";
-import { conflict, notFound } from "@core/errors";
+import { badRequest, conflict, notFound } from "@core/errors";
+import { instantToJalaliIso } from "@core/calendar";
 import { isValidIranPhone, normalizePhone, roundToStep } from "@core/formatting";
 import type { Prisma } from "@prisma/client";
+import { readContactRoles } from "@modules/customers/services/contact-roles.service";
 import { BOARD_STAGES, stageLabel } from "../constants/STAGE";
 import type { LeadStageKey } from "../constants/STAGE";
 export { reviveTarget } from "../constants/STAGE";
@@ -49,14 +51,14 @@ import {
   moveStageSchema,
   updateLeadSchema,
 } from "../schemas/lead.schema";
-import { importLeadsSchema } from "../schemas/import.schema";
+import { leadImportRequestSchema } from "../schemas/import.schema";
 import type { ImportResult, ImportRowResult } from "../schemas/import.schema";
 
 type CreateInput = z.infer<typeof createLeadSchema>;
 type UpdateInput = z.infer<typeof updateLeadSchema>;
 type ListQuery = z.infer<typeof listLeadsQuerySchema>;
 type MoveInput = z.infer<typeof moveStageSchema>;
-type ImportInput = z.infer<typeof importLeadsSchema>;
+type ImportInput = z.infer<typeof leadImportRequestSchema>;
 
 /**
  * محدوده دید لیست سرنخ‌ها — توسط Route Handler از مجوز `leads.viewAll`
@@ -235,8 +237,26 @@ async function ownerNamesByUserId(userIds: string[]): Promise<Map<string, string
  * شماره نرمال‌شده باید یکتا باشد؛ در غیر این صورت ۴۰۹ با پیام Demo
  * (leads.js:334). شناسه‌ها `AC-<n>` و `LD-<n>` (app/core.js:365).
  */
+export async function getLeadIntakeOptions() {
+  const [sources, roles] = await Promise.all([readLeadSources(), readContactRoles()]);
+  return { sources, roles };
+}
+
+async function readLeadSources() {
+  const list = await prisma.list.findUnique({ where: { key: "sources" }, select: { items: true } });
+  return Array.isArray(list?.items)
+    ? list.items.filter((value): value is string => typeof value === "string" && Boolean(value))
+    : LEAD_SOURCES;
+}
+
 export async function createLead(input: CreateInput, byUserId: string): Promise<LeadDetail> {
   const phone = normalizePhone(input.phone);
+  const intake = input.intake;
+  if (intake) {
+    const { sources, roles } = await getLeadIntakeOptions();
+    if (!sources.includes(input.source)) throw badRequest("منبع ورود معتبر نیست.");
+    if (intake.role && !roles.includes(intake.role)) throw badRequest("سمت مخاطب معتبر نیست.");
+  }
 
   const dup = await prisma.accountPhone.findFirst({
     where: { number: phone },
@@ -257,8 +277,11 @@ export async function createLead(input: CreateInput, byUserId: string): Promise<
     await tx.account.create({
       data: {
         id: accountId,
-        name: "",
-        kind: "unknown",
+        ownerId,
+        name: intake?.name ?? "",
+        kind: intake?.name ? "customer" : "unknown",
+        ...(intake?.name ? { partyKind: intake.kind } : {}),
+        ...(intake?.name && intake.contact ? { contacts: { create: { name: intake.contact, role: intake.role, phone } } } : {}),
         active: true,
         address: "",
         note: "",
@@ -288,7 +311,8 @@ export async function createLead(input: CreateInput, byUserId: string): Promise<
         at: now,
         kind: "in",
         result: "",
-        note: `ورود شماره — منبع: ${input.source}`,
+        note: `ورود شماره — منبع: ${input.source}${intake?.sourceNote ? ` (${intake.sourceNote})` : ""}`,
+        ...(intake ? { nextAt: instantToJalaliIso(now), nextAction: "تماس و شناسایی" } : {}),
         byUserId,
       },
     });
@@ -463,7 +487,13 @@ export async function importLeads(
   input: ImportInput,
   byUserId: string,
 ): Promise<ImportResult> {
-  const parsed = parseCsv(input.csv);
+  const bulk = "numbers" in input ? input : null;
+  const parsed = "csv" in input ? parseCsv(input.csv) : {
+    headerFound: true,
+    rows: input.numbers.split(/\r?\n/).map((raw, index): CsvRow => ({
+      row: index + 1, phoneRaw: raw.trim(), source: input.source, line: input.line, title: "", note: "",
+    })).filter(({ phoneRaw }) => phoneRaw.length > 0),
+  };
   if (!parsed.headerFound) {
     return {
       created: 0,
@@ -480,6 +510,7 @@ export async function importLeads(
   }
 
   const ownerId = input.ownerId ?? byUserId;
+  const allowedSources = bulk ? await readLeadSources() : LEAD_SOURCES;
   const results: ImportRowResult[] = [];
   const valid: CsvRow[] = [];
 
@@ -487,11 +518,11 @@ export async function importLeads(
   for (const r of parsed.rows) {
     const phone = normalizePhone(r.phoneRaw);
     const base: ImportRowResult = { row: r.row, phone: r.phoneRaw, ok: false };
-    if (!isValidIranPhone(phone)) {
+    if (!isValidIranPhone(phone) || (bulk && !/^[+۰-۹0-9()\s-]+$/.test(r.phoneRaw))) {
       results.push({ ...base, error: "شماره را کامل و درست وارد کنید (مثلاً ۰۹۱۲۱۲۳۴۵۶۷)." });
       continue;
     }
-    if (r.source.length === 0 || !(LEAD_SOURCES as readonly string[]).includes(r.source)) {
+    if (!allowedSources.includes(r.source)) {
       results.push({ ...base, error: "منبع ورود را انتخاب کنید؛ برای گزارش لازم است." });
       continue;
     }
@@ -520,7 +551,9 @@ export async function importLeads(
       });
     }
 
-    if (toCreate.length > 0) {
+    if (bulk?.preview) {
+      results.push(...toCreate.map((r) => ({ row: r.row, phone: r.phoneRaw, ok: true })));
+    } else if (toCreate.length > 0) {
       const accountIds = await prisma.account.findMany({ select: { id: true } });
       const leadIds = await prisma.lead.findMany({ select: { id: true } });
       let acSeq = maxSeq("AC", accountIds.map((a) => a.id));
@@ -537,6 +570,7 @@ export async function importLeads(
           await tx.account.create({
             data: {
               id: accountId,
+              ownerId: byUserId,
               name: "",
               kind: "unknown",
               active: true,
@@ -570,6 +604,7 @@ export async function importLeads(
               result: "",
               note: `ورود شماره — منبع: ${r.source}`,
               byUserId,
+              ...(bulk ? { nextAt: instantToJalaliIso(now), nextAction: "تماس و شناسایی" } : {}),
             },
           });
           results.push({ row: r.row, phone: r.phoneRaw, ok: true });
@@ -580,7 +615,7 @@ export async function importLeads(
 
   results.sort((a, b) => a.row - b.row);
   return {
-    created: results.filter((r) => r.ok).length,
+    created: bulk?.preview ? 0 : results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).length,
     rows: results,
   };

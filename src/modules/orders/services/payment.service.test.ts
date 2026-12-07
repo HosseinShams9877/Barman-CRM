@@ -37,7 +37,7 @@ vi.mock("@core/database/client", () => {
   const userFindMany = vi.fn();
   const productFindMany = vi.fn();
   const tx = {
-    order: { create: orderCreate, update: orderUpdate },
+    order: { create: orderCreate, update: orderUpdate, findUnique },
     orderStageLog: { create: stageLogCreate },
     orderPayment: { create: paymentCreate, update: paymentUpdate },
     orderCheque: { create: chequeCreate, update: chequeUpdate },

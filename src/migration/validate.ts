@@ -28,6 +28,7 @@ const prefixedId = (prefix: string) =>
   });
 
 const accountSchema = z.object({
+  ownerId: z.string().nullable(),
   id: prefixedId("AC"),
   name: z.string().max(192),
   kind: z.enum(ACCOUNT_KINDS.map((k) => k.key) as [string, ...string[]]),
@@ -98,6 +99,9 @@ const orderSchema = z.object({
   preset: z.string(),
   skipped: z.unknown(),
   planBuilder: z.unknown(),
+  issuedInvoice: z.object({
+    plan: z.array(z.object({ kind: z.enum(["cash", "cheque", "credit"]), amount: z.number().positive(), due: z.string().nullable(), label: z.string() })),
+  }).nullable().optional(),
   backNote: z.unknown(),
   smOk: z.unknown(),
   mgrOk: z.unknown(),
@@ -142,6 +146,7 @@ const chequeSchema = z.object({
   id: z.string().min(1),
   orderId: prefixedId("PF"),
   sayad: z.string(),
+  clearedAt: z.number().int().positive().nullable().optional(),
   amount: z.number().int().nonnegative(),
   due: z.string().regex(/^\d{4}\/\d{2}\/\d{2}$/),
   status: z.enum(CHEQUE_STATUSES),
@@ -178,6 +183,13 @@ const buySchema = z.object({
   kind: z.enum(["raw", "agency"]),
   status: z.enum(BUY_STATUSES as readonly [string, ...string[]]),
   total: z.number().int().nonnegative(),
+  purchaseDate: z.string().nullable().optional(),
+  deliveryDue: z.string().nullable().optional(),
+  archivedAt: z.number().int().positive().nullable().optional(),
+  paymentPlan: z.array(z.object({
+    kind: z.enum(["cash", "cheque", "delivery", "credit"]), amount: z.number().int().positive(),
+    due: z.string().nullable(), note: z.string(),
+  })).optional(),
   note: z.string(),
   createdBy: z.string().min(1),
   createdAt: z.number().int().nonnegative(),
@@ -191,15 +203,34 @@ const buyItemSchema = z.object({
   productId: z.string().min(1).nullable(),
   qty: z.number().nonnegative(),
   price: z.number().int().nonnegative(),
+  salePrice: z.number().int().nonnegative().nullable().optional(),
 }).refine(({ materialId, productId }) => (materialId === null) !== (productId === null), "هر قلم خرید باید دقیقاً یک ماده یا کالا داشته باشد.");
+
+const buyPaymentSchema = z.object({
+  id: z.string().min(1),
+  buyId: prefixedId("BY"),
+  planIndex: z.number().int().nonnegative().optional(),
+  kind: z.enum(["cash", "transfer"]),
+  amount: z.int32().nonnegative(),
+  date: z.string().regex(/^(?:\d{4}\/\d{2}\/\d{2})?$/),
+  bank: z.string(),
+  reference: z.string(),
+  void: z.boolean(),
+  byUserId: z.string().nullable(),
+  createdAt: z.number().int().nonnegative(),
+});
 
 const buyChequeSchema = z.object({
   id: z.string().min(1),
   buyId: prefixedId("BY"),
+  planIndex: z.number().int().nonnegative().optional(),
   amount: z.number().int().nonnegative(),
   due: z.string().regex(/^\d{4}\/\d{2}\/\d{2}$/),
   sayad: z.string().nullable(),
   status: z.enum(["issued", "paid"]),
+  bank: z.string().optional(),
+  createdAt: z.number().int().nonnegative().nullable().optional(),
+  paidAt: z.number().int().nonnegative().nullable().optional(),
 });
 
 const buyStatusLogSchema = z.object({
@@ -298,6 +329,7 @@ export function validateMapped(data: MappedData, ids: {
   check(data.handoffs, handoffSchema, "order_handoffs", (r) => r.id);
   check(data.buys, buySchema, "buys", (r) => r.id);
   check(data.buyItems, buyItemSchema, "buy_items", (r) => r.id);
+  check(data.buyPayments, buyPaymentSchema, "buy_payments", (r) => r.id);
   check(data.buyCheques, buyChequeSchema, "buy_cheques", (r) => r.id);
   check(data.buyStatusLogs, buyStatusLogSchema, "buy_status_log", (r) => r.id);
   check(data.jobs, jobSchema, "jobs", (r) => r.id);
@@ -355,6 +387,7 @@ export function validateMapped(data: MappedData, ids: {
 
   // --- ارجاعات نرم کاربر (null شدن + گزارش شفاف) ---
   const softUserRefs: { value: string | null; collection: string; id: string }[] = [];
+  for (const a of data.accounts) softUserRefs.push({ value: a.ownerId, collection: "accounts", id: a.id });
   for (const l of data.leads) softUserRefs.push({ value: l.ownerId, collection: "leads", id: l.id });
   for (const f of data.followups) softUserRefs.push({ value: f.byUserId, collection: "lead_followups", id: `${f.leadId}/${f.id}` });
   for (const o of data.orders) {
@@ -364,6 +397,7 @@ export function validateMapped(data: MappedData, ids: {
   for (const sl of data.stageLogs) softUserRefs.push({ value: sl.byUserId, collection: "order_stage_log", id: sl.orderId });
   for (const p of data.payments) softUserRefs.push({ value: p.byUserId, collection: "order_payments", id: p.orderId });
   for (const b of data.buys) softUserRefs.push({ value: b.createdBy, collection: "buys", id: b.id });
+  for (const p of data.buyPayments) softUserRefs.push({ value: p.byUserId, collection: "buy_payments", id: p.id });
   for (const sl of data.buyStatusLogs) softUserRefs.push({ value: sl.byUserId, collection: "buy_status_log", id: sl.buyId });
   for (const mv of data.moves) softUserRefs.push({ value: mv.byUserId, collection: "moves", id: mv.id });
 
@@ -373,6 +407,7 @@ export function validateMapped(data: MappedData, ids: {
       referentialIssues.push({ collection: ref.collection, id: ref.id, ref: ref.value, kind: "byUserId/owner" });
     }
   }
+  for (const a of data.accounts) if (a.ownerId !== null && !ids.userIds.has(a.ownerId)) a.ownerId = null;
   for (const l of data.leads) if (l.ownerId !== null && !ids.userIds.has(l.ownerId)) l.ownerId = null;
   for (const o of data.orders) {
     if (o.ownerId !== null && !ids.userIds.has(o.ownerId)) o.ownerId = null;
@@ -382,6 +417,7 @@ export function validateMapped(data: MappedData, ids: {
   for (const sl of data.stageLogs) if (sl.byUserId !== null && !ids.userIds.has(sl.byUserId)) sl.byUserId = null;
   for (const p of data.payments) if (p.byUserId !== null && !ids.userIds.has(p.byUserId)) p.byUserId = null;
   for (const b of data.buys) if (!ids.userIds.has(b.createdBy)) b.createdBy = [...ids.userIds][0] ?? "u1";
+  for (const p of data.buyPayments) if (p.byUserId !== null && !ids.userIds.has(p.byUserId)) p.byUserId = null;
   for (const sl of data.buyStatusLogs) if (sl.byUserId !== null && !ids.userIds.has(sl.byUserId)) sl.byUserId = null;
   for (const mv of data.moves) if (mv.byUserId !== null && !ids.userIds.has(mv.byUserId)) mv.byUserId = null;
 

@@ -21,6 +21,9 @@ import { prisma } from "@core/database/client";
 import { newMoveId, nextPrefixedId } from "@core/database";
 import { getSettings } from "@modules/settings/services/settings.service";
 import { issueDocumentNumber } from "@modules/settings/services/document-numbering.service";
+import { intakeReceiptLineSchema } from "@modules/inventory/schemas/intake.schema";
+import { matchInvoiceAllocations } from "@modules/orders/lib/invoiceAllocations";
+import { z } from "zod";
 import { instantToJalaliIso } from "@core/calendar";
 import { badRequest, conflict, forbidden, notFound } from "@core/errors";
 import type { Role } from "@core/permissions";
@@ -50,7 +53,10 @@ import type {
   BuyListResultNoMoney,
   BuyListItem,
   BuyListItemNoMoney,
+  PurchasePaymentTerm,
 } from "../types/buy.types";
+import { purchaseDraftSchema, purchasePlanSchema } from "../schemas/buy.schema";
+import { purchaseItemIds } from "./supplier.service";
 
 /** بازیگر انجام‌دهنده عملیات (مشتق از نشست سرور). */
 export type BuyActor = { userId: string; roles: Role[] };
@@ -154,7 +160,10 @@ function toListItem(row: BuyRow): BuyListItem {
     paymentCount: payments.filter((payment) => !payment.void).length,
     createdByName: row.creator?.name ?? null,
     createdAt: isoFromUtc(Number(row.createdAt)),
+    ...(row.purchaseDate ? { purchaseDate: row.purchaseDate } : {}),
+    ...(row.archivedAt ? { archivedAt: Number(row.archivedAt) } : {}),
     rev: row.rev,
+    ...(row.status === "req" && row.purchaseDraft ? { editorDraft: true as const } : {}),
     calc: { total: row.total, itemsTotal, sideCostsTotal, paid, due: calcDue(row.status as BuyStatus, row.total, paid) },
   };
 }
@@ -170,6 +179,9 @@ function toDetail(row: BuyRow): BuyDetail {
     ...toListItem(row),
     note: row.note,
     updatedAt: Number(row.updatedAt),
+    ...(row.deliveryDue ? { deliveryDue: row.deliveryDue } : {}),
+    ...(row.paymentPlan ? { paymentPlan: purchasePlanSchema.safeParse(row.paymentPlan).data } : {}),
+    ...(row.purchaseDraft ? { draft: purchaseDraftSchema.safeParse(row.purchaseDraft).data } : {}),
     items: row.items.map((it) => ({
       id: it.id,
       materialId: it.materialId,
@@ -181,6 +193,7 @@ function toDetail(row: BuyRow): BuyDetail {
       unit: (it.material ?? it.product)?.unit ?? "",
       qty: it.qty,
       price: it.price,
+      ...(it.salePrice !== null && it.salePrice !== undefined ? { salePrice: it.salePrice } : {}),
     })),
     sideCosts,
     payments: payments.map((payment) => ({
@@ -223,12 +236,15 @@ function stripListItem(item: BuyListItem): BuyListItemNoMoney {
 }
 
 function stripDetail(detail: BuyDetail): BuyDetailNoMoney {
-  const { calc, items, sideCosts, payments, cheques, ...rest } = detail;
+  const { calc, items, sideCosts, payments, cheques, paymentPlan, draft, ...rest } = detail;
   void calc;
+  void paymentPlan;
+  void draft;
   return {
     ...rest,
-    items: items.map(({ price, ...it }) => {
+    items: items.map(({ price, salePrice, ...it }) => {
       void price;
+      void salePrice;
       return it;
     }),
     sideCosts: sideCosts.map(({ amount, ...cost }) => {
@@ -268,6 +284,7 @@ export async function listBuys(
   hideMoney: boolean,
 ): Promise<BuyListResult | BuyListResultNoMoney> {
   const where: Prisma.BuyWhereInput = {};
+  if (params.archive) where.archivedAt = params.archive === "archived" ? { not: null } : null;
   if (params.status !== null) where.status = params.status;
   if (params.kind) where.kind = params.kind;
   if (params.supplierId !== null) where.supplierId = params.supplierId;
@@ -283,21 +300,54 @@ export async function listBuys(
     prisma.buy.count({ where }),
     prisma.buy.findMany({
       where,
-      orderBy: [{ createdAt: "desc" }],
-      skip: (params.page - 1) * params.pageSize,
-      take: params.pageSize,
+      orderBy: params.archive === "archived" ? [{ archivedAt: "desc" }] : [{ createdAt: "desc" }],
+      ...(params.archive ? {} : { skip: (params.page - 1) * params.pageSize, take: params.pageSize }),
       include: BUY_INCLUDE,
     }),
   ]);
 
   const items = rows.map((r) => (hideMoney ? stripListItem(toListItem(r)) : toListItem(r)));
+  const reviewIds = params.archive ? rows.filter((row) => row.status === "fin").map((row) => row.id) : [];
+  if (reviewIds.length) {
+    const discrepancies = await prisma.inventoryIntake.findMany({
+      where: { source: "buy", reference: { in: reviewIds }, issues: { some: { status: "pending" } } },
+      select: { reference: true },
+    });
+    const pending = new Set(discrepancies.map((row) => row.reference));
+    items.forEach((item) => { if (pending.has(item.id)) item.intakeDiscrepancy = true; });
+  }
+  if (params.archive === "active") {
+    items.sort((a, b) => (b.purchaseDate ?? b.createdAt).localeCompare(a.purchaseDate ?? a.createdAt));
+  }
   return { items, total, page: params.page, pageSize: params.pageSize };
 }
 
 /** GET /api/buys/[id] — جزئیات خرید با اقلام، چک‌ها و تاریخچه وضعیت. */
-export async function getBuy(id: string, hideMoney: boolean): Promise<BuyDetail | BuyDetailNoMoney> {
+export async function getBuy(id: string, hideMoney: boolean, review = false): Promise<BuyDetail | BuyDetailNoMoney> {
   const row = await loadBuyOr404(id);
-  return hideMoney ? stripDetail(toDetail(row)) : toDetail(row);
+  const detail = toDetail(row);
+  if (review && (row.status === "fin" || row.status === "recv")) {
+    const intake = await prisma.inventoryIntake.findFirst({
+      where: { source: "buy", reference: id, warehouse: BUY_KIND_WAREHOUSE[row.kind as BuyKind] },
+      select: {
+        issues: { where: { status: "pending" }, take: 1, select: { id: true } },
+        receipts: { orderBy: { at: "desc" }, select: { at: true, lines: true } },
+      },
+    });
+    if (intake?.issues.length) detail.intakeDiscrepancy = true;
+    if (intake?.receipts.length) {
+      const receiptLines = z.array(intakeReceiptLineSchema);
+      const receivedByLine = new Map<string, number>();
+      for (const receipt of intake.receipts) {
+        for (const { lineId, qty } of receiptLines.safeParse(receipt.lines).data ?? []) {
+          receivedByLine.set(lineId, round3((receivedByLine.get(lineId) ?? 0) + qty));
+        }
+      }
+      detail.receivedByLine = Object.fromEntries(receivedByLine);
+      detail.lastReceiptAt = Number(intake.receipts[0]?.at);
+    }
+  }
+  return hideMoney ? stripDetail(detail) : detail;
 }
 
 // --- ایجاد و ویرایش ----------------------------------------------------------
@@ -342,6 +392,35 @@ type PricedItem = {
   qty: number;
   price: number;
 };
+
+function assertPurchaseTerms(supplierId: string | null | undefined, total: number, terms?: PurchasePaymentTerm[]) {
+  if (!supplierId) throw badRequest("طرف خرید را انتخاب کنید.");
+  if (!terms?.length || terms.some((entry) => (entry.kind === "cheque" || entry.kind === "credit") && !entry.due)) {
+    throw badRequest("مبلغ و موعد ردیف‌های پرداخت را کامل کنید.");
+  }
+  if (terms.reduce((sum, entry) => sum + entry.amount, 0) !== total) {
+    throw badRequest("جمع برنامهٔ پرداخت با جمع خرید برابر نیست.");
+  }
+}
+
+async function assertPurchaseSupplier(supplierId: string | null | undefined, kind: BuyKind, items: PricedItem[]) {
+  if (!supplierId) throw badRequest("طرف خرید را انتخاب کنید.");
+  const supplier = await prisma.supplier.findUnique({
+    where: { id: supplierId },
+    select: { kind: true, items: true, products: { select: { id: true } } },
+  });
+  if (!supplier || supplier.kind !== kind) throw badRequest("طرف خرید با نوع خرید سازگار نیست.");
+  const available = new Set(purchaseItemIds(supplier.items, supplier.products));
+  if (items.some((item) => !available.has(item.materialId ?? item.productId ?? ""))) {
+    throw badRequest("اقلام خرید متعلق به طرف خرید انتخاب‌شده نیستند.");
+  }
+}
+
+function assertPurchaseTotal(total: number) {
+  if (!Number.isSafeInteger(total) || total > 2_147_483_647) {
+    throw badRequest("مبلغ کل خرید بیشتر از سقف مجاز است.");
+  }
+}
 
 /**
  * تکمیل قیمت اقلام بر اساس نوع خرید (فاز ۱۰).
@@ -443,6 +522,14 @@ export async function createBuy(
   const sideCosts = input.sideCosts ?? [];
   const sideCostsTotal = sumSideCosts(sideCosts);
   const total = calcBuyTotal(priced) + sideCostsTotal;
+  assertPurchaseTotal(total);
+  if (input.submit || (input.draft ? input.supplierId : input.purchaseDate)) {
+    await assertPurchaseSupplier(input.supplierId, kind, priced);
+  }
+  if (input.submit) {
+    if (!input.purchaseDate) throw badRequest("تاریخ خرید معتبر وارد کنید.");
+    assertPurchaseTerms(input.supplierId, total, input.paymentPlan);
+  }
 
   await prisma.$transaction(async (tx) => {
     await tx.buy.create({
@@ -451,8 +538,11 @@ export async function createBuy(
         ...(invoiceNumbering ? { invoiceNumber: await issueDocumentNumber(tx, kind === "raw" ? "rawPurchase" : "agencyPurchase", invoiceNumbering) } : {}),
         supplierId: input.supplierId ?? null,
         kind,
-        status: "req",
+        status: input.submit ? "ok" : "req",
         total,
+        ...(input.purchaseDate ? { purchaseDate: input.purchaseDate } : {}),
+        ...(input.paymentPlan ? { paymentPlan: input.paymentPlan } : {}),
+        ...(input.draft ? { purchaseDraft: input.draft } : {}),
         sideCosts: sideCosts as Prisma.InputJsonValue,
         note: input.note ?? null,
         createdBy: actor.userId,
@@ -460,11 +550,12 @@ export async function createBuy(
         updatedAt: now,
         rev: 0,
         items: {
-          create: priced.map((it) => ({
+          create: priced.map((it, index) => ({
             materialId: it.materialId,
             productId: it.productId,
             qty: it.qty,
             price: it.price,
+            ...(kind === "agency" && input.items[index]?.salePrice !== undefined ? { salePrice: input.items[index].salePrice } : {}),
           })),
         },
       },
@@ -473,13 +564,13 @@ export async function createBuy(
       data: {
         buyId: id,
         fromStatus: null,
-        toStatus: "req",
+        toStatus: input.submit ? "ok" : "req",
         at: now,
         byUserId: actor.userId,
-        note: "ثبت درخواست خرید",
+        note: input.submit ? "خرید برای تأیید مالی ارسال شد." : input.draft ? "پیش‌نویس خرید ذخیره شد" : "ثبت درخواست خرید",
       },
     });
-    await syncMaterialPrices(tx as never, priced, sideCostsTotal, now);
+    if (!input.draft) await syncMaterialPrices(tx as never, priced, sideCostsTotal, now);
   });
 
   return getBuy(id, false);
@@ -494,7 +585,7 @@ export async function createBuy(
 export async function updateBuy(
   id: string,
   input: UpdateBuyInput,
-  _actor: BuyActor,
+  actor: BuyActor,
   hideMoney: boolean,
 ): Promise<BuyDetail | BuyDetailNoMoney> {
   const row = await prisma.buy.findUnique({ where: { id }, include: { items: true } });
@@ -518,6 +609,10 @@ export async function updateBuy(
       input.supplierId === null ? { disconnect: true } : { connect: { id: input.supplierId } };
   }
   if (input.note !== undefined) data.note = input.note;
+  if (input.purchaseDate !== undefined) data.purchaseDate = input.purchaseDate;
+  if (input.paymentPlan !== undefined) data.paymentPlan = input.paymentPlan;
+  if (input.draft) data.purchaseDraft = input.draft;
+  if (input.submit && row.purchaseDraft) data.purchaseDraft = Prisma.DbNull;
   if (input.sideCosts !== undefined) data.sideCosts = input.sideCosts as Prisma.InputJsonValue;
 
   let pendingMaterialPrices: PricedItem[] | null = null;
@@ -553,11 +648,12 @@ export async function updateBuy(
     data.total = calcBuyTotal(priced) + sumSideCosts(costs);
     data.items = {
       deleteMany: {},
-      create: priced.map((it) => ({
+      create: priced.map((it, index) => ({
         materialId: it.materialId,
         productId: it.productId,
         qty: it.qty,
         price: it.price,
+        ...(kind === "agency" && input.items?.[index]?.salePrice !== undefined ? { salePrice: input.items[index].salePrice } : {}),
       })),
     };
     pendingMaterialPrices = priced;
@@ -568,7 +664,37 @@ export async function updateBuy(
     data.total = calcBuyTotal(row.items) + sumSideCosts(input.sideCosts);
   }
 
-  await prisma.buy.update({ where: { id }, data });
+  const total = typeof data.total === "number" ? data.total : row.total;
+  assertPurchaseTotal(total);
+  if (input.draft || input.purchaseDate || input.submit) {
+    const supplierId = input.supplierId === undefined ? row.supplierId : input.supplierId;
+    const priced = pendingMaterialPrices ?? row.items;
+    if (!input.draft || supplierId) await assertPurchaseSupplier(supplierId, input.kind ?? (row.kind as BuyKind), priced);
+    if (input.submit) {
+      if (!priced.length) throw badRequest("اطلاعات و قیمت اقلام را کامل کنید.");
+      if (!input.purchaseDate && !row.purchaseDate) throw badRequest("تاریخ خرید معتبر وارد کنید.");
+      assertPurchaseTerms(supplierId, total, input.paymentPlan ?? purchasePlanSchema.safeParse(row.paymentPlan).data);
+    }
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.buy.update({ where: { id, status: "req", rev: input.rev }, data: { ...data, ...(input.submit ? { status: "ok" } : {}) } });
+        if (input.submit || input.draft) await tx.buyStatusLog.create({
+          data: { buyId: id, fromStatus: row.status, toStatus: input.submit ? "ok" : "req", at: Date.now(), byUserId: actor.userId,
+            note: input.submit ? "خرید برای تأیید مالی ارسال شد." : "پیش‌نویس خرید ذخیره شد" },
+        });
+        if (pendingMaterialPrices && !input.draft) await syncMaterialPrices(tx as never, pendingMaterialPrices,
+          sumSideCosts(input.sideCosts ?? sideCostsOf(row.sideCosts)), Date.now());
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw conflict("این خرید تغییر کرده است. نسخهٔ تازه را از فهرست باز کنید.");
+      }
+      throw error;
+    }
+    return getBuy(id, hideMoney);
+  } else {
+    await prisma.buy.update({ where: { id }, data });
+  }
   if (pendingMaterialPrices) {
     const costs = input.sideCosts ?? sideCostsOf(row.sideCosts);
     await syncMaterialPrices(prisma as never, pendingMaterialPrices, sumSideCosts(costs), Date.now());
@@ -618,6 +744,7 @@ export async function approveBuy(
     throw badRequest(transitionError(row.status, "ok"));
   }
   assertRev(row, input.rev);
+  if (row.purchaseDraft) throw badRequest("خرید را از فرم ثبت خرید تکمیل و ارسال کنید.");
 
   const now = Date.now();
   await prisma.$transaction(async (tx) => {
@@ -655,26 +782,52 @@ export async function financeBuy(
   hideMoney: boolean,
 ): Promise<BuyDetail | BuyDetailNoMoney> {
   const row = await loadBuyOr404(id);
+  assertRev(row, input.rev);
   if (!isLegalTransition(row.status as BuyStatus, "fin")) {
     throw badRequest(transitionError(row.status, "fin"));
   }
-  assertRev(row, input.rev);
 
   const cheques = input.cheques ?? [];
   const payments = input.payments ?? [];
   const chequeSum = cheques.reduce((a, c) => a + c.amount, 0);
   const paymentSum = payments.reduce((a, payment) => a + payment.amount, 0);
-  if (chequeSum + paymentSum > row.total) {
+  const recorded = (row.payments ?? []).filter((payment) => !payment.void);
+  const alreadyCommitted = recorded.reduce((sum, payment) => sum + payment.amount, 0)
+    + row.cheques.reduce((sum, cheque) => sum + cheque.amount, 0);
+  if (alreadyCommitted + chequeSum + paymentSum > row.total) {
     throw badRequest("جمع پرداخت‌های نقدی، حواله و چک‌ها نمی‌تواند بیشتر از مبلغ کل خرید باشد.");
+  }
+
+  const terms = purchasePlanSchema.safeParse(row.paymentPlan).data ?? [];
+  if (row.paymentPlan && (!terms.length || terms.reduce((sum, term) => sum + term.amount, 0) !== row.total)) {
+    throw badRequest("برنامهٔ پرداخت با مبلغ خرید هم‌خوان نیست و نیاز به اصلاح دارد.");
+  }
+  const allocated = matchInvoiceAllocations(terms, recorded.map((payment) => ({ ...payment, due: null }))).payments
+    .map((matches) => matches.reduce((sum, payment) => sum + payment.amount, 0));
+  for (const payment of payments) {
+    if (!terms.length && payment.planIndex === undefined) continue;
+    if (payment.planIndex === undefined) throw badRequest("ردیف واریز در برنامهٔ پرداخت پیدا نشد.");
+    const term = terms[payment.planIndex];
+    if (term?.kind !== "cash") throw badRequest("ردیف واریز در برنامهٔ پرداخت پیدا نشد.");
+    const paid = (allocated[payment.planIndex] ?? 0) + payment.amount;
+    if (!payment.reference || paid > term.amount) {
+      throw badRequest("مبلغ واریز باید در محدودهٔ مانده باشد و برای مبلغ مثبت، شماره پیگیری لازم است.");
+    }
+    allocated[payment.planIndex] = paid;
   }
 
   const now = Date.now();
   await prisma.$transaction(async (tx) => {
+    await tx.buy.update({
+      where: { id, rev: row.rev, status: row.status },
+      data: { status: "fin", updatedAt: now, rev: row.rev + 1 },
+    });
     if (payments.length > 0) {
       await tx.buyPayment.createMany({
         data: payments.map((payment) => ({
           buyId: id,
           kind: payment.kind,
+          planIndex: payment.planIndex,
           amount: payment.amount,
           date: payment.date,
           bank: payment.bank,
@@ -694,13 +847,10 @@ export async function financeBuy(
           sayad: c.sayad ?? null,
           bank: c.bank,
           status: "issued",
+          createdAt: now,
         })),
       });
     }
-    await tx.buy.update({
-      where: { id },
-      data: { status: "fin", updatedAt: now, rev: row.rev + 1 },
-    });
     await tx.buyStatusLog.create({
       data: {
         buyId: id,
@@ -711,6 +861,11 @@ export async function financeBuy(
         note: `تأیید مالی با ${payments.length} پرداخت مستقیم و ${cheques.length} چک صادره`,
       },
     });
+  }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      throw conflict("پرونده تغییر کرده است. خرید را دوباره از میز کار باز کنید.");
+    }
+    throw error;
   });
 
   return getBuy(id, hideMoney);
@@ -841,7 +996,7 @@ export async function receiveBuy(
  * آن را از فهرست چک‌های صادرهٔ پرداختنی خارج می‌کند و `paid` خرید را
  * افزایش می‌دهد (دروازه خروج ۴ PHASE_06).
  *
- * توجه: چک خرید فاقد فیلد `updatedAt` است، پس فقط وضعیت عوض می‌شود.
+ * زمان پاس شدن برای فهرست چک و گزارش جریان نقدی ثبت می‌شود.
  */
 export async function payBuyCheque(
   buyId: string,
@@ -865,7 +1020,7 @@ export async function payBuyCheque(
   await prisma.$transaction(async (tx) => {
     await tx.buyCheque.update({
       where: { id: chequeId },
-      data: { status: "paid" },
+      data: { status: "paid", paidAt: BigInt(now) },
     });
     await tx.buyStatusLog.create({
       data: {
@@ -887,6 +1042,7 @@ export async function payBuyCheque(
 /** تبدیل خروجی Zod لیست به `BuyListParams` سرویس. */
 export function toListParams(query: BuyListQuery): BuyListParams {
   return {
+    ...(query.archive ? { archive: query.archive } : {}),
     status: query.status ?? null,
     kind: query.kind ?? undefined,
     supplierId: query.supplierId ?? null,

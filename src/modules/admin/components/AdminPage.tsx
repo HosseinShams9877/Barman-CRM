@@ -57,12 +57,12 @@ export function AdminPage({ initialTab = "products", title, initialProductId }: 
       </div>
     );
   }
-  if (current.key === "lists") {
+  if (current.key === "lists" || current.key === "settings") {
     return (
       <div className="admin-lists-page col" id="page">
         <header className="ac-head">
           <div className="ac-head-t">
-            <span className="ac-head-i"><Icon name="list" /></span>
+            <span className="ac-head-i"><Icon name={TAB_ICONS[current.key]} /></span>
             <div><h2>{current.label}</h2></div>
           </div>
         </header>
@@ -70,13 +70,13 @@ export function AdminPage({ initialTab = "products", title, initialProductId }: 
           {me.data?.roles[0] !== "admin" ? (
             <div className="seg-tabs ld-tabs" role="tablist" aria-label="بخش‌های مدیریت">
               {visibleTabs.filter(({ key }) => key !== "accounttypes" && key !== "leadcols").map((tab) => (
-                <Link key={tab.key} href={`/admin/${tab.key}`} role="tab" aria-selected={tab.key === "lists"}>
+                <Link key={tab.key} href={`/admin/${tab.key}`} role="tab" aria-selected={tab.key === current.key}>
                   {tab.key === "users" ? "کاربران و دسترسی" : tab.label}
                 </Link>
               ))}
             </div>
           ) : null}
-          <ListsEditor canEdit={canEdit} />
+          {current.key === "lists" ? <ListsEditor canEdit={canEdit} /> : <SettingsPanel canEdit={canEdit} />}
         </section>
       </div>
     );
@@ -112,7 +112,6 @@ export function AdminPage({ initialTab = "products", title, initialProductId }: 
       <section className={current.key === "customers" ? "stack gap-4" : "card"} role="tabpanel" aria-label={current.label}>
         {current.key === "customers" ? <AccountList /> : null}
         {current.key === "accounttypes" ? <AccountTypesPanel canEdit={canEdit} /> : null}
-        {current.key === "settings" ? <SettingsPanel canEdit={canEdit} /> : null}
       </section>}
     </div>
   );

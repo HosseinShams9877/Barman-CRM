@@ -28,6 +28,7 @@ function toSearchParams(params: BuyListParams): string {
   sp.set("page", String(params.page));
   sp.set("pageSize", String(params.pageSize));
   sp.set("q", params.q);
+  if (params.archive) sp.set("archive", params.archive);
   if (params.status !== null) sp.set("status", params.status);
   if (params.kind !== null && params.kind !== undefined) sp.set("kind", params.kind);
   if (params.supplierId !== null) sp.set("supplierId", params.supplierId);
@@ -46,10 +47,10 @@ export function useBuysQuery(params: BuyListParams, enabled = true) {
 }
 
 /** GET /api/buys/[id] — جزئیات خرید با اقلام، چک‌ها و تاریخچه وضعیت. */
-export function useBuyDetailQuery(id: string | null) {
+export function useBuyDetailQuery(id: string | null, view?: "review") {
   return useQuery<BuyDetail | BuyDetailNoMoney, ApiError>({
-    queryKey: queryKeys.buys.detail(id ?? ""),
+    queryKey: view ? [...queryKeys.buys.detail(id ?? ""), view] : queryKeys.buys.detail(id ?? ""),
     enabled: id !== null,
-    queryFn: () => apiFetch<BuyDetail | BuyDetailNoMoney>(`/api/buys/${id}`),
+    queryFn: () => apiFetch<BuyDetail | BuyDetailNoMoney>(`/api/buys/${encodeURIComponent(id ?? "")}${view ? "?view=" + view : ""}`),
   });
 }

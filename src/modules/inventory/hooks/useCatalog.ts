@@ -43,11 +43,11 @@ export type CatalogMaterial = {
 };
 
 /** GET /api/catalog/products — محصولات فعال با BOM. */
-export function useCatalogProductsQuery(enabled = true) {
+export function useCatalogProductsQuery(enabled = true, view?: "quote") {
   return useQuery<{ items: CatalogProduct[] }, ApiError>({
-    queryKey: queryKeys.catalog.products(),
+    queryKey: view ? [...queryKeys.catalog.products(), view] : queryKeys.catalog.products(),
     enabled,
-    queryFn: () => apiFetch<{ items: CatalogProduct[] }>("/api/catalog/products"),
+    queryFn: () => apiFetch<{ items: CatalogProduct[] }>(view ? "/api/catalog/products?view=quote" : "/api/catalog/products"),
   });
 }
 

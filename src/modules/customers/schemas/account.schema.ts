@@ -48,6 +48,7 @@ export const createAccountSchema = z
   .object({
     name: z.string().trim().max(192).default(""),
     kind: accountKindSchema,
+    partyKind: z.enum(["person", "company"]).optional(),
     active: z.boolean().default(true),
     address: z.string().trim().max(512).default(""),
     /** شهر (Demo: app/admin.js:92 — فیلد c-c) */

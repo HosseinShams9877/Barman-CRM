@@ -219,9 +219,10 @@ describe("mapEntities — مرحله ۴: accounts", () => {
     expect(data.contacts[0]).toMatchObject({ id: "c0", accountId: "AC-101", name: "مهندس رستمی" });
   });
 
-  it("فیلدهای بدون مدل (city/src/owner) گزارش می‌شوند", () => {
+  it("مالک منتقل می‌شود و فیلدهای بدون مدل گزارش می‌شوند", () => {
     const drop = data.droppedFields.find((d) => d.collection === "accounts" && d.id === "AC-101");
-    expect(drop?.fields).toEqual(expect.arrayContaining(["city", "src", "owner"]));
+    expect(drop?.fields).toEqual(["city", "src"]);
+    expect(data.accounts.find((a) => a.id === "AC-101")?.ownerId).toBe("u5");
   });
 
   it("هیچ حسابی رد نشده", () => {
@@ -315,9 +316,28 @@ describe("mapEntities — مرحله ۴: orders", () => {
     expect(data.orders[1]!.prep).toMatchObject({ t: 1794046132566, packs: 0 });
   });
 
-  it("plan (برنامه پرداخت) گزارش می‌شود — فقط رسیدها منتقل می‌شوند", () => {
-    const drop = data.droppedFields.find((d) => d.collection === "orders" && d.id === "PF-1201");
-    expect(drop?.fields).toEqual(expect.arrayContaining(["plan (برنامه پرداخت — رسیدها منتقل می‌شوند)"]));
+  it("برنامه پرداخت مستقل از رسیدها با سررسید شمسی منتقل می‌شود", () => {
+    expect(data.orders[0]?.issuedInvoice?.plan).toEqual([
+      { kind: "cash", amount: 100, due: "1405/07/20", label: "" },
+    ]);
+  });
+
+  it("رسیدهای بخشی و باطل‌شده را به برنامهٔ نسخهٔ صادرشده متصل می‌کند", () => {
+    const source = {
+      ...DOCS.orders[0]!,
+      issuedInvoice: { plan: [
+        { id: "cash", kind: "cash", amount: 500 },
+        { id: "balance", kind: "credit", amount: 1000, due: 1794391605345 },
+      ] },
+      receipts: [{ id: "void", kind: "cash", planId: "cash", amount: 500, t: 1791889605345, void: true }],
+      extraPays: [{ planId: "balance", amount: 250, t: 1791889605345 }],
+    };
+    const result = mapEntities({ ...DOCS, orders: [source] }).data;
+    expect(result.orders[0]?.issuedInvoice?.plan.map(({ amount }) => amount)).toEqual([500, 1000]);
+    expect(result.payments).toMatchObject([
+      { id: "PF-1201-void", kind: "cash", amount: 500, planIndex: 0, void: true },
+      { id: "PF-1201-extra-0", kind: "cash", amount: 250, planIndex: 1, void: false },
+    ]);
   });
 });
 
@@ -350,9 +370,10 @@ describe("mapEntities — مرحله ۴: buys", () => {
     expect(data.buyStatusLogs[1]).toMatchObject({ fromStatus: "req", toStatus: "recv" });
   });
 
-  it("پرداخت نقدی خرید → گزارش فیلد (مدل هدف ندارد)", () => {
-    const drop = data.droppedFields.find((d) => d.collection === "buys" && d.id === "BY-301");
-    expect(drop).toBeDefined();
+  it("روش پرداخت قدیمی به برنامه پرداخت خرید تبدیل می‌شود", () => {
+    expect(data.buys[0]?.paymentPlan).toEqual([
+      { kind: "cash", amount: 27_000_000, due: null, note: "" },
+    ]);
   });
 });
 

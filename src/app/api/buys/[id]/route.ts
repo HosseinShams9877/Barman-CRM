@@ -10,7 +10,9 @@ import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission, shouldHideMoney } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { parseOrFail, faErrorMap } from "@core/validation";
+import { z } from "zod";
 import {
   buyIdParamSchema,
   updateBuySchema,
@@ -21,7 +23,7 @@ import {
 type BuyRouteContext = { params: Promise<{ id: string }> };
 
 /** GET /api/buys/[id] — جزئیات خرید شامل اقلام، چک‌ها و تاریخچه وضعیت. */
-export async function GET(_req: Request, ctx: BuyRouteContext): Promise<Response> {
+export async function GET(req: Request, ctx: BuyRouteContext): Promise<Response> {
   try {
     // ۱) احراز هویت
     const store = await cookies();
@@ -32,9 +34,11 @@ export async function GET(_req: Request, ctx: BuyRouteContext): Promise<Response
 
     // ۳) اعتبارسنجی — پارامتر مسیر
     const { id } = parseOrFail(buyIdParamSchema, await ctx.params, faErrorMap);
+    const view = parseOrFail(z.literal("review").optional(), new URL(req.url).searchParams.get("view") ?? undefined, faErrorMap);
+    if (view) requireFeature(session, "path:purchases");
 
     // ۴) سرویس — noMoney نقش‌های فاقد money.view (R-32)
-    const buy = await getBuy(id, shouldHideMoney(session));
+    const buy = await getBuy(id, shouldHideMoney(session), view === "review");
 
     // ۵) پاسخ
     return NextResponse.json(buy, { status: 200 });
@@ -57,6 +61,11 @@ export async function PATCH(req: Request, ctx: BuyRouteContext): Promise<Respons
     const { id } = parseOrFail(buyIdParamSchema, await ctx.params, faErrorMap);
     const raw = await readJsonBody(req);
     const input = parseOrFail(updateBuySchema, raw, faErrorMap);
+    if (input.draft) {
+      requirePermission(session, "money.view");
+      requireFeature(session, "path:purchases");
+    }
+    if (input.submit) requirePermission(session, "purchasing.approve");
 
     // ۴) سرویس
     const buy = await updateBuy(

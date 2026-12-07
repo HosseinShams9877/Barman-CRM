@@ -23,12 +23,8 @@ export const leadLineSchema = z.enum(["prod", "agency"]);
 export const leadStageSchema = z.enum(["raw", "opp", "pf", "won", "lost"]);
 
 /** منبع سرنخ — یکی از مقادیر ثابت data.js:76. */
-export const leadSourceSchema = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .refine((v) => (LEAD_SOURCES as readonly string[]).includes(v), {
+const sourceNameSchema = z.string().trim().min(1).max(64);
+export const leadSourceSchema = sourceNameSchema.refine((v) => LEAD_SOURCES.includes(v), {
     message: "منبع ورود معتبر نیست.",
   });
 
@@ -41,14 +37,24 @@ export const leadSourceSchema = z
 export const createLeadSchema = z
   .object({
     phone: z.string().trim().min(1).max(32),
-    source: leadSourceSchema,
+    source: sourceNameSchema,
     line: leadLineSchema.default("prod"),
     title: z.string().trim().max(192).default(""),
     amount: moneySchema.nullable().optional(),
     note: z.string().trim().max(2048).default(""),
     ownerId: z.string().trim().min(1).max(64).optional(),
+    intake: z.object({
+      name: z.string().trim().max(192),
+      kind: z.enum(["person", "company"]),
+      contact: z.string().trim().max(100),
+      role: z.string().trim().max(80),
+      sourceNote: z.string().trim().max(500),
+    }).optional(),
   })
   .superRefine((val, ctx) => {
+    if (!val.intake && !LEAD_SOURCES.includes(val.source)) {
+      ctx.addIssue({ code: "custom", path: ["source"], message: "منبع ورود معتبر نیست." });
+    }
     const p = normalizePhone(val.phone);
     if (!isValidIranPhone(p)) {
       ctx.addIssue({

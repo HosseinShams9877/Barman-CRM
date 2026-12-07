@@ -1,4 +1,4 @@
-import { AccountList } from "@modules/customers";
+import { CustomerWorkspace } from "@modules/customers/components/SalesCustomers";
 
 /**
  * /customers — صفحه حساب‌های مشتری (PHASE_03 §۵).
@@ -7,9 +7,5 @@ import { AccountList } from "@modules/customers";
  * بدون fetch مستقیم در useEffect. صفحه تنها لایه نمایش است.
  */
 export default function CustomersPage() {
-  return (
-    <div className="container-app py-8 flex flex-col gap-6">
-      <AccountList />
-    </div>
-  );
+  return <CustomerWorkspace />;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import { panelHome } from "@components/layout/panelNavigation";
 import { Dashboard } from "@modules/home/components/Dashboard";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
@@ -27,7 +27,9 @@ export default function HomePage() {
   if (!me.data || panelHome(me.data.roles[0]) !== "/") return null;
   return (
     <div className="container-app py-8">
-      <Dashboard />
+      <Suspense fallback={null}>
+        <Dashboard />
+      </Suspense>
     </div>
   );
 }

@@ -16,9 +16,9 @@ import type { SupplierRow } from "../types/supplier.types";
 const suppliersKey = [...queryKeys.buys.all, "suppliers"] as const;
 
 /** GET /api/suppliers — فهرست تأمین‌کنندگان مواد خام. */
-export function useSuppliersQuery() {
+export function useSuppliersQuery(forPurchase = false) {
   return useQuery<SupplierRow[], ApiError>({
-    queryKey: suppliersKey,
-    queryFn: () => apiFetch<SupplierRow[]>("/api/suppliers"),
+    queryKey: forPurchase ? [...suppliersKey, "purchase"] : suppliersKey,
+    queryFn: () => apiFetch<SupplierRow[]>(forPurchase ? "/api/suppliers?view=purchase" : "/api/suppliers"),
   });
 }

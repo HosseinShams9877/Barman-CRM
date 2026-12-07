@@ -5,9 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Card, DataTable, Dialog, MoneyInput } from "@components/ui";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { JalaliDateInput } from "@components/shared";
+import { JalaliDatePicker } from "@components/shared/JalaliDatePicker";
 import { apiFetch } from "@core/api";
 import { queryKeys } from "@core/query";
-import { addDays, formatJalaliIso, instantToJalaliIso, parseJalali } from "@core/calendar";
+import { addDays, daysInMonth, diffDays, formatJalaliIso, instantToJalaliIso, JALALI_MAX_YEAR, parseJalali } from "@core/calendar";
 import { formatToman, formatTomanInput, parseTomanInputToRial, toEnDigits, toFaDigits } from "@core/formatting";
 import { useStaff } from "@modules/admin/hooks/useStaff";
 import { effectiveRates, payModes, type PayMode, type StaffDirectory } from "@modules/admin/schemas/staff.schema";
@@ -35,10 +36,14 @@ function usePayrollMutation() {
   });
 }
 
-export function PayrollPanel({ canEdit }: { canEdit: boolean }) {
+type EmbeddedPayroll = { id: string; pay: boolean; close: () => void };
+
+export function PayrollPanel({ canEdit, embedded }: { canEdit: boolean; embedded?: EmbeddedPayroll }) {
   const query = useQuery({ queryKey: queryKeys.finance.payroll(), queryFn: () => apiFetch<{ items: PayrollRow[] }>("/api/finance/payroll") });
   const staff = useStaff(canEdit);
-  const [view, setView] = useState<View | null>(null);
+  const [view, setView] = useState<View | null>(() => embedded
+    ? { kind: embedded.pay ? "pay" : "details", id: embedded.id }
+    : null);
   const [settled, setSettled] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -51,8 +56,10 @@ export function PayrollPanel({ canEdit }: { canEdit: boolean }) {
   const row = view && "id" in view ? query.data?.items.find((item) => item.id === view.id) : undefined;
   const totals = rows.reduce((sum, record) => [sum[0]! + record.net, sum[1]! + record.paid, sum[2]! + record.remaining], [0, 0, 0]);
   const showDetails = (record: PayrollRow) => setView({ kind: "details", id: record.id });
+  const closeView = () => embedded ? embedded.close() : setView(null);
   return (
     <section className="stack gap-4" aria-label="حقوق">
+      {!embedded && <>
       <div className="toolbar">
         <div className="toolbar" role="group" aria-label="وضعیت حقوق">
           <Button variant={!settled ? "primary" : "ghost"} aria-pressed={!settled} onClick={() => setSettled(false)}>در انتظار پرداخت</Button>
@@ -80,51 +87,58 @@ export function PayrollPanel({ canEdit }: { canEdit: boolean }) {
             { key: "actions", header: "جزئیات", render: (record) => <Button variant="ghost" size="sm" onClick={() => showDetails(record)}>جزئیات</Button> },
           ]} />
         </> : null}
+      </>}
+      {embedded && !row && (query.isPending ? <LoadingState label="بارگذاری حقوق…" />
+        : <ErrorState message={query.error ? errorMessage(query.error) : "ردیف حقوق پیدا نشد."} onRetry={() => void query.refetch()} />)}
       {view?.kind === "create" || view?.kind === "correct" ? (
-        staff.data ? <SalaryDialog key={view.kind} staff={staff.data} row={row} onClose={() => row ? showDetails(row) : setView(null)} onSaved={showDetails} />
-          : <Dialog open title="ثبت حقوق" onClose={() => setView(null)}>{staff.isError ? <ErrorState message={errorMessage(staff.error)} onRetry={() => void staff.refetch()} /> : <LoadingState label="بارگذاری کارکنان…" />}</Dialog>
+        staff.data ? <SalaryDialog key={view.kind} staff={staff.data} row={row} embedded={!!embedded} onClose={() => row ? showDetails(row) : closeView()} onSaved={showDetails} />
+          : <Dialog open title="ثبت حقوق" embedded={!!embedded} onClose={closeView}>{staff.isError ? <ErrorState message={errorMessage(staff.error)} onRetry={() => void staff.refetch()} /> : <LoadingState label="بارگذاری کارکنان…" />}</Dialog>
       ) : null}
-      {row && view?.kind === "details" ? <Dialog open size="lg" title={row.staffName + " · " + period(row)} onClose={() => setView(null)}>
+      {row && view?.kind === "details" ? <Dialog open size="lg" title={row.staffName + " · " + period(row)} embedded={!!embedded} onClose={closeView}>
         <div className="stack gap-4">
-          <p>حقوق خالص {money(row.net)} · پرداخت‌شده {money(row.paid)} · مانده {money(row.remaining)}</p>
-          {row.available < row.remaining ? <p>چک در انتظار وصول {money(row.remaining - row.available)} · قابل پرداخت {money(row.available)}</p> : null}
-          <details><summary>ریز محاسبه حقوق</summary>
+          <dl className="account-summary">
+            {([["حقوق خالص", row.net], ["پرداخت‌شده", row.paid], ["مانده", row.remaining]] as const).map(([label, value]) =>
+              <div key={label}><dt>{label}</dt><dd>{money(value)}</dd></div>)}
+          </dl>
+          <details className="salary-breakdown"><summary>ریز محاسبه حقوق</summary>
             <p>{payModes[row.mode]} · حقوق پایه {money(row.base)} · کسورات {money(row.deduction)}</p>
             {row.mode !== "fixed" ? <p>کارکرد {toFaDigits(row.work ?? 0)} · نرخ واحد {money(row.rate ?? 0)}</p> : null}
             <ul>{row.benefits.map((benefit, index) => <li key={index}>{benefit.title} · {money(benefit.amount)}</li>)}</ul>
           </details>
+          {row.available < row.remaining ? <p className="hint">چک در انتظار وصول: {money(row.remaining - row.available)} · قابل پرداخت: {money(row.available)}</p> : null}
           {row.note ? <p>{row.note}</p> : null}
           <h3 className="h3">سوابق پرداخت</h3>
-          <DataTable rows={row.payments} rowKey={(entry) => entry.id} caption="سوابق پرداخت" empty="پرداختی برای این دوره ثبت نشده است." columns={[
-            { key: "date", header: "تاریخ ثبت", render: (entry) => toFaDigits(entry.date) },
+          <div className="salary-payment-history"><DataTable rows={row.payments} rowKey={(entry) => entry.id} caption="سوابق پرداخت" empty="پرداختی برای این دوره ثبت نشده." columns={[
+            { key: "date", header: "تاریخ ثبت", render: (entry) => <bdi className="salary-history-date">{toFaDigits(entry.date)}</bdi> },
             { key: "method", header: "روش", render: (entry) => entry.method === "cheque" ? "چک" : "نقد" },
-            { key: "amount", header: "مبلغ (تومان)", render: (entry) => formatToman(entry.amount) },
+            { key: "amount", header: "مبلغ (تومان)", render: (entry) => <bdi className="salary-history-amount">{formatToman(entry.amount)}</bdi> },
             { key: "reference", header: "شمارهٔ پیگیری", render: (entry) => entry.reference || "—" },
             { key: "due", header: "سررسید", render: (entry) => entry.due ? toFaDigits(entry.due) : "—" },
-            { key: "state", header: "وضعیت", render: (entry) => entry.method !== "cheque" ? "پرداخت‌شده" : entry.clearedOn ? "وصول‌شده · " + toFaDigits(entry.clearedOn) :
-              canEdit ? <Button variant="ghost" size="sm" onClick={() => setView({ kind: "clear", id: row.id, paymentId: entry.id })}>ثبت وصول چک</Button> : "در انتظار وصول" },
-          ]} />
+            { key: "state", header: "وضعیت", render: (entry) => entry.method !== "cheque" ? <span className="pill">پرداخت‌شده</span>
+              : entry.clearedOn ? <><span className="pill">وصول‌شده</span><small className="salary-clear-date"><bdi className="salary-history-date">{toFaDigits(entry.clearedOn)}</bdi></small></>
+                : canEdit ? <button className="btn" type="button" data-clear-cheque={entry.id} onClick={() => setView({ kind: "clear", id: row.id, paymentId: entry.id })}>ثبت وصول چک</button> : "در انتظار وصول" },
+          ]} /></div>
           {row.corrections.length ? <><h3 className="h3">سوابق اصلاح</h3><DataTable rows={row.corrections} rowKey={(entry) => entry.id} caption="سوابق اصلاح" columns={[
             { key: "date", header: "تاریخ", render: (entry) => toFaDigits(instantToJalaliIso(entry.at)) },
             { key: "reason", header: "دلیل", render: (entry) => entry.reason },
             { key: "before", header: "حقوق قبلی", render: (entry) => money(entry.before) },
             { key: "after", header: "حقوق اصلاح‌شده", render: (entry) => money(entry.after) },
           ]} /></> : null}
-          {canEdit ? <div className="toolbar">
-            {row.available > 0 ? <Button onClick={() => setView({ kind: "pay", id: row.id })}>ثبت پرداخت</Button> : null}
-            <Button variant="ghost" onClick={() => setView({ kind: "correct", id: row.id })}>اصلاح حقوق</Button>
+          {canEdit ? <div className="actions">
+            {row.available > 0 ? <button type="button" className="btn primary" data-add-payment="" onClick={() => setView({ kind: "pay", id: row.id })}>ثبت پرداخت</button> : null}
+            <button type="button" className="btn" data-edit-salary="" onClick={() => setView({ kind: "correct", id: row.id })}>اصلاح حقوق</button>
           </div> : null}
         </div>
       </Dialog> : null}
-      {row && view?.kind === "pay" ? <PaymentDialog row={row} onClose={() => showDetails(row)} onSaved={showDetails} /> : null}
-      {row && view?.kind === "clear" && view.paymentId ? <ClearDialog row={row} paymentId={view.paymentId} onClose={() => showDetails(row)} onSaved={showDetails} /> : null}
+      {row && view?.kind === "pay" ? <PaymentDialog row={row} embedded={!!embedded} onClose={() => showDetails(row)} onSaved={showDetails} /> : null}
+      {row && view?.kind === "clear" && view.paymentId ? <ClearDialog row={row} paymentId={view.paymentId} embedded={!!embedded} onClose={() => showDetails(row)} onSaved={showDetails} /> : null}
     </section>
   );
 }
 
-type SalaryProps = { row?: PayrollRow; onClose: () => void; onSaved: (row: PayrollRow) => void };
+type SalaryProps = { row?: PayrollRow; embedded?: boolean; onClose: () => void; onSaved: (row: PayrollRow) => void };
 
-function SalaryDialog({ staff, row, onClose, onSaved }: SalaryProps & { staff: StaffDirectory }) {
+function SalaryDialog({ staff, row, embedded, onClose, onSaved }: SalaryProps & { staff: StaffDirectory }) {
   const mutation = usePayrollMutation();
   const [staffId, setStaff] = useState(row?.staffId ?? "");
   const [mode, setMode] = useState<PayMode>(row?.mode ?? "fixed");
@@ -156,7 +170,7 @@ function SalaryDialog({ staff, row, onClose, onSaved }: SalaryProps & { staff: S
     else setRate(display);
   }
 
-  return <Dialog open title={row ? "اصلاح حقوق" : "ثبت حقوق"} size="lg" onClose={() => { if (!mutation.isPending) onClose(); }}>
+  return <Dialog open title={row ? "اصلاح حقوق" : "ثبت حقوق"} size="lg" embedded={embedded} onClose={() => { if (!mutation.isPending) onClose(); }}>
     <form className="stack gap-4" onSubmit={(event) => {
       event.preventDefault();
       if (!valid) return;
@@ -206,7 +220,7 @@ function SalaryDialog({ staff, row, onClose, onSaved }: SalaryProps & { staff: S
   </Dialog>;
 }
 
-function PaymentDialog({ row, onClose, onSaved }: SalaryProps & { row: PayrollRow }) {
+function PaymentDialog({ row, embedded, onClose, onSaved }: SalaryProps & { row: PayrollRow }) {
   const save = usePayrollMutation();
   const [cash, setCash] = useState("");
   const [cashReference, setCashReference] = useState("");
@@ -216,13 +230,27 @@ function PaymentDialog({ row, onClose, onSaved }: SalaryProps & { row: PayrollRo
   const [cheques, setCheques] = useState<{ amount: string; due: string; reference: string }[]>([]);
   const [error, setError] = useState("");
   const cashValue = parseTomanInputToRial(cash);
-  const total = cheques.reduce((sum, entry) => sum + parseTomanInputToRial(entry.amount), cashValue);
+  const chequeTotal = cheques.reduce((sum, entry) => sum + parseTomanInputToRial(entry.amount), 0);
+  const balance = row.available - cashValue - chequeTotal;
+  const currentDay = today();
+  const validCash = Number.isSafeInteger(cashValue) && cashValue >= 0 && cashValue <= row.available;
+  const validCheques = cheques.length === count && cheques.every((entry) => parseTomanInputToRial(entry.amount) > 0
+    && !!parseJalali(entry.due) && entry.due >= currentDay);
   function build() {
     const date = parseJalali(first);
     const days = count <= 1 ? 0 : Number(toEnDigits(gap));
-    const rest = (row.available - cashValue) / 10;
-    if (!date || first < today() || !Number.isInteger(days) || days < (count > 1 ? 1 : 0) || days > 3650 || rest < count) {
-      setError("سررسید، فاصله و ماندهٔ قابل پرداخت را بررسی کنید.");
+    const rest = Math.floor((row.available - cashValue) / 10);
+    if (!date || first < currentDay) {
+      setError("اولین سررسید را از تقویم انتخاب کنید. سررسید باید امروز یا بعد از آن باشد.");
+      return;
+    }
+    const last = { jy: JALALI_MAX_YEAR, jm: 12, jd: daysInMonth(JALALI_MAX_YEAR, 12) };
+    if (!Number.isSafeInteger(days) || (count > 1 && days <= 0) || days * (count - 1) > diffDays(date, last)) {
+      setError("فاصلهٔ چک‌ها را با یک عدد صحیح مثبت به روز وارد کنید.");
+      return;
+    }
+    if (!validCash || !count || rest < count) {
+      setError("ماندهٔ قابل پرداخت برای تعداد چک‌های انتخاب‌شده کافی نیست.");
       return;
     }
     setError("");
@@ -233,49 +261,74 @@ function PaymentDialog({ row, onClose, onSaved }: SalaryProps & { row: PayrollRo
       reference: cheques[index]?.reference ?? "",
     })));
   }
-  return <Dialog open size="lg" title={"پرداخت حقوق · " + row.staffName} onClose={() => { if (!save.isPending) onClose(); }}>
-    <form className="stack gap-4" onSubmit={(event) => {
+  const columns = ["چک", "سررسید", "مبلغ (تومان)", "شماره چک (اختیاری)"];
+  const updateCheque = (index: number, patch: Partial<(typeof cheques)[number]>) =>
+    setCheques((entries) => entries.map((entry, i) => i === index ? { ...entry, ...patch } : entry));
+  return <Dialog open size="lg" title={"پرداخت حقوق · " + row.staffName} embedded={embedded} onClose={() => { if (!save.isPending) onClose(); }}>
+    <form className="salary-plan" onSubmit={(event) => {
       event.preventDefault();
+      if (!validCash || !validCheques || balance < 0 || cashValue + chequeTotal <= 0) return;
       save.mutate({ action: "pay", id: row.id, version: row.version, cash: cashValue, cashReference, cheques: cheques.map((entry) => ({
         ...entry, amount: parseTomanInputToRial(entry.amount),
       })) }, { onSuccess: onSaved });
     }}>
-      <h3 className="h3">پرداخت نقدی امروز</h3>
-      <MoneyInput label="مبلغ نقدی (تومان)" value={cash} onChange={setCash} />
-      <label className="field">شماره پیگیری (اختیاری)<input className="input" maxLength={120} value={cashReference} onChange={(event) => setCashReference(event.target.value)} /></label>
-      <h3 className="h3">چک‌ها</h3>
-      <label className="field">تعداد چک<select className="select" value={count} onChange={(event) => { setCount(Number(event.target.value)); setCheques([]); }}>
-        <option value="0">بدون چک</option>{[1,2,3,4,5,6].map((item) => <option key={item} value={item}>{toFaDigits(item)}</option>)}
-      </select></label>
-      {count > 0 ? <>
-        <div className="toolbar"><JalaliDateInput label="اولین سررسید" value={first} onChange={setFirst} />
-          {count > 1 ? <label className="field">فاصله چک‌ها (روز)<input className="input" inputMode="numeric" value={gap} onChange={(event) => setGap(event.target.value)} /></label> : null}
-          <Button variant="ghost" onClick={build}>تولید چک‌ها</Button>
+      <section className="buy-plan">
+        <h3>پرداخت نقدی امروز</h3>
+        <div className="account-check-fields">
+          <MoneyInput name="cash" label="مبلغ نقدی (تومان)" placeholder="۰" value={cash} onChange={setCash} />
+          <label className="field">شماره پیگیری (اختیاری)<input name="cashRef" className="input" maxLength={120} value={cashReference} onChange={(event) => setCashReference(event.target.value)} /></label>
         </div>
-        {cheques.map((entry, index) => <div key={index} className="repeat-row">
-          <JalaliDateInput label={"سررسید چک " + toFaDigits(index + 1)} required value={entry.due} onChange={(due) => setCheques((list) => list.map((item, i) => i === index ? { ...item, due } : item))} />
-          <MoneyInput label="مبلغ چک (تومان)" required value={entry.amount} onChange={(amount) => setCheques((list) => list.map((item, i) => i === index ? { ...item, amount } : item))} />
-          <label className="field">شماره چک (اختیاری)<input className="input" maxLength={120} value={entry.reference} onChange={(event) => setCheques((list) => list.map((item, i) => i === index ? { ...item, reference: event.target.value } : item))} /></label>
-        </div>)}
-      </> : null}
-      <p>قابل پرداخت {money(row.available)} · جمع پرداخت {money(total)} · مانده {money(row.available - total)}</p>
-      {error || save.isError ? <p className="field-error" role="alert">{error || errorMessage(save.error)}</p> : null}
-      <div className="toolbar"><Button type="submit" disabled={total <= 0 || total > row.available || cheques.length !== count} isLoading={save.isPending}>ذخیره پرداخت</Button><Button variant="ghost" onClick={onClose}>بازگشت</Button></div>
+      </section>
+      <section className="buy-plan">
+        <h3>چک‌ها</h3>
+        <p className="hint">پس از کسر پرداخت نقدی، باقی مبلغ قابل پرداخت بین چک‌ها تقسیم می‌شود.</p>
+        <div className="salary-plan-settings account-check-fields">
+          <label className="field">تعداد چک<select name="count" className="select" value={count} onChange={(event) => { setCount(Number(event.target.value)); setCheques([]); setError(""); }}>
+            <option value="0">بدون چک</option>{[1, 2, 3, 4, 5, 6].map((item) => <option key={item} value={item}>{toFaDigits(item)}</option>)}
+          </select></label>
+          <div className="salary-cheque-settings" hidden={!count}>
+            <label className="field">اولین سررسید<JalaliDatePicker id="salary-first-cheque" value={first} onChange={setFirst} /></label>
+            <label className="field">فاصله چک‌ها (روز)<input className="input" name="gap" inputMode="numeric" disabled={count < 2}
+              value={gap} onChange={(event) => setGap(event.target.value)} /></label>
+            <button className="btn" type="button" data-build-plan="" onClick={build}>تولید چک‌ها</button>
+          </div>
+        </div>
+        <div data-cheque-table="" hidden={!cheques.length}>
+          <table className="data-table account-table buy-table">
+            <thead><tr>{columns.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+            <tbody>{cheques.map((entry, index) => <tr key={index} data-salary-cheque="">
+              <td data-label={columns[0]}><div>{toFaDigits(index + 1)}</div></td>
+              <td data-label={columns[1]}><div><JalaliDatePicker id={"salary-cheque-due-" + index}
+                label={"سررسید چک " + toFaDigits(index + 1)} value={entry.due} onChange={(due) => updateCheque(index, { due })} /></div></td>
+              <td data-label={columns[2]}><div><MoneyInput id={"salary-cheque-amount-" + index} name="chequeAmount" aria-label={"مبلغ چک " + toFaDigits(index + 1)}
+                required value={entry.amount} onChange={(amount) => updateCheque(index, { amount })} /></div></td>
+              <td data-label={columns[3]}><div><input name="chequeRef" className="input" aria-label={"شماره چک " + toFaDigits(index + 1)}
+                maxLength={120} value={entry.reference} onChange={(event) => updateCheque(index, { reference: event.target.value })} /></div></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>
+      <p data-balance="" aria-live="polite">قابل پرداخت {money(row.available)} · نقدی امروز {money(validCash ? cashValue : 0)} · جمع چک‌ها {money(chequeTotal)} · {balance < 0 ? "مازاد" : "مانده"} {money(Math.abs(balance))}</p>
+      <p className="error" role="alert">{!validCash ? "مبلغ نقدی باید بین صفر و مبلغ قابل پرداخت باشد." : error || (save.isError ? errorMessage(save.error) : "")}</p>
+      <div className="actions">
+        <button type="submit" className="btn primary" disabled={!validCash || !validCheques || balance < 0 || cashValue + chequeTotal <= 0 || save.isPending}>ذخیره پرداخت</button>
+        <button type="button" className="btn" data-cancel-plan="" onClick={onClose}>بازگشت</button>
+      </div>
     </form>
   </Dialog>;
 }
 
-function ClearDialog({ row, paymentId, onClose, onSaved }: SalaryProps & { row: PayrollRow; paymentId: string }) {
+function ClearDialog({ row, paymentId, embedded, onClose, onSaved }: SalaryProps & { row: PayrollRow; paymentId: string }) {
   const save = usePayrollMutation();
   const [date, setDate] = useState(today);
-  return <Dialog open title="ثبت وصول چک" onClose={() => { if (!save.isPending) onClose(); }}>
+  return <Dialog open title="ثبت وصول چک حقوق" embedded={embedded} onClose={() => { if (!save.isPending) onClose(); }}>
     <form className="stack gap-4" onSubmit={(event) => {
       event.preventDefault();
       save.mutate({ action: "clear", id: row.id, version: row.version, paymentId, date }, { onSuccess: onSaved });
     }}>
-      <JalaliDateInput label="تاریخ وصول" value={date} onChange={setDate} required />
+      <label className="field">تاریخ وصول واقعی<JalaliDatePicker id="salary-cleared-date" value={date} onChange={setDate} required /></label>
       {save.isError ? <p className="field-error" role="alert">{errorMessage(save.error)}</p> : null}
-      <div><Button type="submit" isLoading={save.isPending}>ثبت وصول چک</Button></div>
+      <div><Button type="submit" isLoading={save.isPending}>تأیید وصول</Button></div>
     </form>
   </Dialog>;
 }

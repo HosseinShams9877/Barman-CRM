@@ -10,9 +10,11 @@
  *
  * قانون noMoney (R-32): نسخه بدون مبالغ ستون‌های پولی را حذف می‌کند.
  */
-import { formatJalaliFa, instantToJalali } from "@core/calendar";
-import { formatToman, toFaDigits } from "@core/formatting";
-import { getStage } from "@modules/orders/constants";
+import { addDays, formatJalaliFa, instantToJalali } from "@core/calendar";
+import { formatPhoneFa, formatToman, toFaDigits } from "@core/formatting";
+import { getStage, PAYMENT_KIND_LABELS, PAYMENT_PRESETS } from "@modules/orders/constants";
+import { invoiceAmount } from "../lib/invoiceDisplay";
+import { generatePlan, presetToParams } from "./planGenerator";
 import type { PrintableOrder, PrintableOrderNoMoney } from "./print.service";
 
 /** تبدیل ارقام به فارسی برای نمایش (CD-06). */
@@ -125,6 +127,7 @@ export function renderPrintError(orderId: string, message: string): string {
  * HTML فاکتور کامل — معادل صفحه چاپ قبلی (PHASE_04 §۹) با همان فیلدها.
  */
 export function renderPrintOrder(order: PrintableOrder | PrintableOrderNoMoney): string {
+  if ("calc" in order && order.customerCopy) return renderCustomerInvoice(order);
   const noMoney = !("calc" in order);
   const calc = noMoney ? null : order.calc;
 
@@ -238,4 +241,77 @@ export function renderPrintOrder(order: PrintableOrder | PrintableOrderNoMoney):
   </footer>
 </div>`,
   );
+}
+
+function renderCustomerInvoice(order: PrintableOrder) {
+  const reference = order.invoiceNumber ?? order.id;
+  const { company, calc, invoiceBilling } = order;
+  const issue = order.issuedAt || order.createdAt;
+  const date = formatJalaliFa(instantToJalali(issue));
+  const valid = formatJalaliFa(addDays(instantToJalali(order.sent?.at || issue), order.validDays));
+  const preset = PAYMENT_PRESETS.find(({ key }) => key === order.preset);
+  const params = preset ? presetToParams(preset) : order.planBuilder;
+  const terms = order.invoicePlan ?? (params ? generatePlan(params, calc.total, issue).rows : []);
+  const quantity = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
+  const totals: [string, string][] = [
+    ["جمع اقلام", invoiceAmount(calc.sub)],
+  ];
+  if (calc.disc) totals.push(["تخفیف", "−" + invoiceAmount(calc.disc)]);
+  if (order.ship) totals.push(["حمل", invoiceAmount(order.ship)]);
+  if (order.install) totals.push(["نصب", invoiceAmount(order.install)]);
+  if (calc.vat) totals.push([`مالیات بر ارزش افزوده (${fa(order.vatRate)}‏٪)`, invoiceAmount(calc.vat)]);
+
+  return `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>پیش‌فاکتور ${esc(reference)} — ${esc(company.name)}</title>
+<link rel="stylesheet" href="/print-assets/invoice.css">
+</head>
+<body>
+  <div class="pf-bar"><button type="button" class="btn btn-primary" onclick="window.print()">دانلود PDF / چاپ</button></div>
+  <main class="pf" id="pf">
+    <div class="pf-h">
+      <div class="pf-b">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 10h36v28H6z" fill="none" stroke="currentColor" stroke-width="2.6"/>
+          <path d="M6 20c6-6 12 6 18 0s12-6 18 0M6 29c6-6 12 6 18 0s12-6 18 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+        <span><b>${esc(company.name)}</b><small>${esc(company.tagline)} — ${esc(company.en)}</small></span>
+      </div>
+      <div class="pf-meta"><b>پیش‌فاکتور</b><br>شماره: <span class="ltr">${esc(reference)}</span><br>تاریخ: ${date}<br>اعتبار تا: ${valid}</div>
+    </div>
+    <dl class="pf-to">
+      <div><dt>خریدار</dt><dd>${esc(order.accountName || "—")}</dd><dt>مخاطب</dt>
+        <dd>${esc(order.contactName || "—")}${invoiceBilling?.role ? " (" + esc(invoiceBilling.role) + ")" : ""}</dd></div>
+      <div><dt>تلفن</dt><dd class="ltr">${esc(formatPhoneFa(invoiceBilling?.phone))}</dd>
+        <dt>شهر</dt><dd>${esc(invoiceBilling?.city || "—")}</dd></div>
+    </dl>
+    <table>
+      <thead><tr><th>#</th><th>شرح کالا</th><th>کد</th><th>رنگ</th><th>مقدار</th><th>فی (تومان)</th><th>مبلغ (تومان)</th></tr></thead>
+      <tbody>${order.items.map((item, index) => `<tr>
+        <td>${fa(index + 1)}</td><td>${esc(item.productName)}</td><td class="ltr">${esc(item.productCode)}</td><td>${esc(item.color || "—")}</td>
+        <td>${quantity.format(item.qty)} ${esc(item.unit)}</td>
+        <td>${invoiceAmount(item.price)}</td><td>${invoiceAmount(Math.round(item.qty * item.price * (1 - item.discount / 100)))}</td>
+      </tr>`).join("")}</tbody>
+    </table>
+    <div class="tot">
+      ${totals.map(([label, amount]) => `<div><span>${label}</span><b>${amount}</b></div>`).join("")}
+      <div class="g"><span>مبلغ قابل پرداخت</span><b>${invoiceAmount(calc.total)} تومان</b></div>
+    </div>
+    <h3>شرایط پرداخت</h3>
+    <table>
+      <thead><tr><th>#</th><th>نوع</th><th>مبلغ (تومان)</th><th>موعد</th><th>توضیح</th></tr></thead>
+      <tbody>${terms.map((entry, index) => `<tr>
+        <td>${fa(index + 1)}</td><td>${PAYMENT_KIND_LABELS[entry.kind]}</td><td>${invoiceAmount(entry.amount)}</td>
+        <td>${esc(entry.due ? fa(entry.due) : "هنگام تأیید")}</td><td>${esc(entry.label)}</td>
+      </tr>`).join("")}</tbody>
+    </table>
+    ${order.note ? `<h3>توضیحات</h3><p class="pf-note">${esc(order.note)}</p>` : ""}
+    <p class="pf-note">این پیش‌فاکتور تا ${valid} معتبر است. پس از واریز یا تحویل چک طبق شرایط بالا، سفارش قطعی و برای آماده‌سازی یا تولید ارسال می‌شود.<br>
+      ${esc(company.address)} — تلفن: ${esc(company.phone)} — ${esc(company.bale)}</p>
+    <div class="pf-sign"><div>مهر و امضای فروشنده</div><div>تأیید خریدار</div></div>
+  </main>
+</body>
+</html>`;
 }

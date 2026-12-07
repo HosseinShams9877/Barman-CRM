@@ -14,6 +14,7 @@ import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { toFaDigits, formatToman, parseTomanInputToRial } from "@core/formatting";
 import { instantToJalaliIso } from "@core/calendar";
 import { BANKS } from "@modules/orders/constants";
+import { invoiceAmount } from "@modules/orders/lib/invoiceDisplay";
 import { useFinanceBuyMutation, useReturnBuyMutation } from "../hooks/useBuyMutations";
 import type { BuyDetail, BuyDetailNoMoney } from "../types/buy.types";
 
@@ -29,6 +30,7 @@ type ChequeDraft = {
 
 type PaymentDraft = {
   key: string;
+  planIndex?: number;
   kind: "cash" | "transfer";
   amount: string;
   date: string;
@@ -53,13 +55,17 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
   const canSeeMoney = new Set(me.data?.permissions ?? []).has("money.view");
   const financeMutation = useFinanceBuyMutation();
   const returnMutation = useReturnBuyMutation();
+  const plan = "paymentPlan" in buy ? buy.paymentPlan : undefined;
+  const planned = Boolean(plan?.length);
 
   // والد دیالوگ را فقط هنگام باز بودن mount می‌کند، پس مقداردهی اولیه
   // state همان reset در هر بار open است (جای useEffect — React Docs).
   const [cheques, setCheques] = useState<ChequeDraft[]>(() => [
     { key: nextKey(), amount: "", due: "", sayad: "", bank: "" },
   ]);
-  const [payments, setPayments] = useState<PaymentDraft[]>([]);
+  const [payments, setPayments] = useState<PaymentDraft[]>(() => plan?.flatMap((term, planIndex) => term.kind === "cash"
+    ? [{ key: `cash-${planIndex}`, planIndex, kind: "cash", amount: "", date: "", bank: "", reference: "" }]
+    : []) ?? []);
   const [returnReason, setReturnReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -82,18 +88,20 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
     const valid = cheques.filter(
       (row) => row.amount.trim().length > 0 && row.due.trim().length > 0,
     );
+    const actualPayments = payments.flatMap((row) => {
+      if (!row.amount.trim()) return [];
+      const amount = parseTomanInputToRial(row.amount);
+      if (planned && amount === 0) return [];
+      return [{ kind: row.kind, ...(row.planIndex === undefined ? {} : { planIndex: row.planIndex }), amount,
+        date: planned ? instantToJalaliIso(Date.now()) : row.date.trim(), bank: row.bank.trim(), reference: row.reference.trim(), note: "" }];
+    });
+    if (planned && actualPayments.some((payment) => !payment.reference)) {
+      setFormError("مبلغ واریز باید در محدودهٔ مانده باشد و برای مبلغ مثبت، شماره پیگیری لازم است.");
+      return;
+    }
     const payload = {
       rev: buy.rev,
-      ...(payments.some((row) => row.amount.trim().length > 0) ? { payments: payments
-        .filter((row) => row.amount.trim().length > 0)
-        .map((row) => ({
-          kind: row.kind,
-          amount: parseTomanInputToRial(row.amount),
-          date: row.date.trim(),
-          bank: row.bank.trim(),
-          reference: row.reference.trim(),
-          note: "",
-        })) } : {}),
+      ...(actualPayments.length ? { payments: actualPayments } : {}),
       cheques:
         valid.length > 0
           ? valid.map((row) => ({
@@ -133,17 +141,28 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
       open={open}
       size="lg"
       title={`تأیید مالی خرید ${toFaDigits(buy.id)}`}
-      description="چک‌های صادره با وضعیت «صادر شده» ثبت می‌شوند. بدون چک هم قابل تأیید است."
+      description={planned ? undefined : "چک‌های صادره با وضعیت «صادر شده» ثبت می‌شوند. بدون چک هم قابل تأیید است."}
       onClose={onClose}
     >
-      <form className="stack gap-4" onSubmit={handleSubmit}>
+      <form id={planned ? "buy-finance-approve" : undefined} className="stack gap-4" onSubmit={handleSubmit}>
         {canSeeMoney ? (
           <p className="text-muted" dir="ltr">
             مبلغ کل خرید: {formatToman(total)} تومان
           </p>
         ) : null}
 
-        <div>
+        {planned ? <>
+          <p className="hint">فقط واریز انجام‌شده را با شمارهٔ پیگیری وارد کنید. پرداخت‌های بعدی در برنامهٔ خرید باقی می‌مانند.</p>
+          {payments.map((row) => <div className="filters" key={row.key}>
+            <label>مبلغ واریزشده از {invoiceAmount(plan?.[row.planIndex!]?.amount ?? 0)} تومان
+              <MoneyInput data-cash-index={row.planIndex} value={row.amount} onChange={(amount) =>
+                setPayments((items) => items.map((item) => item.key === row.key ? { ...item, amount } : item))} />
+            </label>
+            <label>شمارهٔ پیگیری واریز<input className="input" data-cash-reference={row.planIndex} value={row.reference}
+              onChange={(event) => setPayments((items) => items.map((item) => item.key === row.key ? { ...item, reference: event.target.value } : item))} />
+            </label>
+          </div>)}
+        </> : <><div>
           <div className="page-head">
             <h2 className="h3">پرداخت نقدی یا حواله</h2>
             <Button
@@ -265,20 +284,21 @@ export function BuyFinanceDialog({ open, onClose, buy }: BuyFinanceDialogProps) 
           </div>
         </div>
 
+        </>}
         {formError ? <p className="field-error" role="alert">{formError}</p> : null}
 
-        <div className="field">
+        {!planned && <div className="field">
           <label className="field-label" htmlFor="buy-return-reason">دلیل برگشت به مدیریت</label>
           <textarea id="buy-return-reason" className="input" rows={2} value={returnReason} onChange={(event) => setReturnReason(event.target.value)} placeholder="در صورت نیاز به اصلاح، دلیل را بنویسید." />
-        </div>
+        </div>}
 
         <div className="toolbar" aria-label="عملیات تأیید مالی">
           <Button type="submit" isLoading={financeMutation.isPending}>
-            تأیید مالی
+            {planned ? "تأیید مالی خرید" : "تأیید مالی"}
           </Button>
-          <Button type="button" variant="danger" isLoading={returnMutation.isPending} onClick={handleReturn}>
+          {!planned && <Button type="button" variant="danger" isLoading={returnMutation.isPending} onClick={handleReturn}>
             برگشت به مدیریت
-          </Button>
+          </Button>}
           <Button
             type="button"
             variant="ghost"

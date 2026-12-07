@@ -1,4 +1,4 @@
-import { BuyDetail } from "@modules/purchasing";
+import { BuysList } from "@modules/purchasing";
 
 /**
  * /buys/[id] — جزئیات خرید با ماشین حالت req → ok → fin → recv
@@ -15,7 +15,7 @@ export default async function BuyDetailPage({ params }: BuyDetailPageProps) {
   const { id } = await params;
   return (
     <div className="container-app py-8 flex flex-col gap-6">
-      <BuyDetail id={id} />
+      <BuysList reviewId={id} />
     </div>
   );
 }

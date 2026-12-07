@@ -9,10 +9,12 @@ import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission } from "@core/permissions";
+import { faErrorMap, parseOrFail } from "@core/validation";
 import { listSuppliers } from "@modules/purchasing/services/supplier.service";
+import { z } from "zod";
 
 /** GET /api/suppliers — فهرست تأمین‌کنندگان مواد خام. */
-export async function GET(): Promise<Response> {
+export async function GET(req: Request): Promise<Response> {
   try {
     // ۱) احراز هویت
     const store = await cookies();
@@ -21,9 +23,10 @@ export async function GET(): Promise<Response> {
     // ۲) مجوز — منبع حقیقت در سرور (R-02)
     requirePermission(session, "purchasing.view");
 
-    // ۳) اعتبارسنجی — بدون ورودی
+    const view = parseOrFail(z.literal("purchase").optional(), new URL(req.url).searchParams.get("view") ?? undefined, faErrorMap);
+    if (view) requirePermission(session, "purchasing.edit");
     // ۴) سرویس
-    const suppliers = await listSuppliers();
+    const suppliers = await listSuppliers(Boolean(view));
 
     // ۵) پاسخ
     return NextResponse.json(suppliers, { status: 200 });

@@ -8,9 +8,7 @@
  *  ۱. پرداخت‌های سفارش باطل‌نشده → dir +1، kind «واریز مشتری»
  *     (fin-core.js:50 — receipts kind "cash").
  *  ۲. چک‌های دریافتی وصول‌شده (status "clear") → dir +1، kind
- *     «وصول چک مشتری»، تاریخ = سررسید (fin-core.js:51:
- *     `r.chq.clearAt || r.chq.due` — فاز ۴ فیلد clearAt ندارد،
- *     پس due به‌کار می‌رود — تفسیر ثبت‌شده در DECISION_LOG).
+ *     «وصول چک مشتری»، تاریخ وصول یا سررسید (fin-core.js:51).
  *  ۳. چک‌های صادره خرید پاس‌شده (status "paid") → dir −1، kind
  *     «چک صادره خرید»، تاریخ = سررسید (fin-core.js:55).
  *  ۴. تراکنش‌های دفتر هزینه/درآمد متفرقه (txns) — dir و kind از رکورد
@@ -28,7 +26,7 @@
  * noMoney (R-32): تمام فیلدهای پولی در پاسخ حذف می‌شوند.
  */
 import { prisma } from "@core/database/client";
-import { jalaliToJdn, parseJalali } from "@core/calendar";
+import { instantToJalaliIso, jalaliToJdn, parseJalali } from "@core/calendar";
 import { toDisplayKind, type TxnDirection } from "../constants";
 import type {
   CashflowMonth,
@@ -86,7 +84,8 @@ export async function getCashflow(
     }
     for (const c of order.cheques) {
       if (c.status !== "clear") continue;
-      events.push({ at: c.due, label: "وصول چک مشتری", direction: "income", amount: c.amount });
+      const at = c.clearedAt ? instantToJalaliIso(Number(c.clearedAt)) : c.due;
+      events.push({ at, label: "وصول چک مشتری", direction: "income", amount: c.amount });
     }
   }
 
@@ -94,7 +93,7 @@ export async function getCashflow(
     for (const chq of buy.cheques) {
       if (chq.status !== "paid") continue;
       events.push({
-        at: chq.due,
+        at: chq.paidAt ? instantToJalaliIso(Number(chq.paidAt)) : chq.due,
         label: "چک صادره خرید",
         direction: "expense",
         amount: chq.amount,

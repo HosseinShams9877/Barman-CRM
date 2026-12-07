@@ -17,7 +17,7 @@ import {
   parseOrFail,
   faErrorMap,
 } from "@core/validation";
-import { importLeadsSchema } from "@modules/leads/schemas/import.schema";
+import { leadImportRequestSchema } from "@modules/leads/schemas/import.schema";
 import { importLeads } from "@modules/leads/services/lead.service";
 
 /** POST /api/leads/import — ذخیره ردیف‌های معتبر و گزارش همه ردیف‌ها. */
@@ -32,7 +32,7 @@ export async function POST(req: Request): Promise<Response> {
 
     // ۳) اعتبارسنجی — بدنه JSON
     const raw = await readJsonBody(req);
-    const input = parseOrFail(importLeadsSchema, raw, faErrorMap);
+    const input = parseOrFail(leadImportRequestSchema, raw, faErrorMap);
 
     // تخصیص به کاربر دیگر نیازمند leads.assign است (CD-23)
     if (input.ownerId !== undefined && input.ownerId !== session.userId) {

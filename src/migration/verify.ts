@@ -121,6 +121,7 @@ export async function verifyMigration(args: {
     handoffs: data.handoffs.length,
     buys: data.buys.length,
     buyItems: data.buyItems.length,
+    buyPayments: data.buyPayments.length,
     buyCheques: data.buyCheques.length,
     buyStatusLogs: data.buyStatusLogs.length,
     jobs: data.jobs.length,

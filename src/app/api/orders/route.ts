@@ -13,10 +13,12 @@ import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission, shouldHideMoney } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { faErrorMap, parseOrFail } from "@core/validation";
 import { createOrderSchema, listOrdersQuerySchema } from "@modules/orders/schemas/order.schema";
 import { createOrder, listOrders } from "@modules/orders/services/order.service";
 import type { OrderListScope } from "@modules/orders/services/order.service";
+import { orderOwnerScope } from "@modules/orders/lib/order-permissions";
 
 /** GET /api/orders — لیست سفارش‌ها با فیلتر مرحله/وضعیت/مالک و جستجو. */
 export async function GET(req: Request): Promise<Response> {
@@ -57,10 +59,12 @@ export async function GET(req: Request): Promise<Response> {
     // (CD-05) `orders.viewAll` ندارد — بنابراین دامنه بر اساس نقش تعیین
     // می‌شود، نه مجوز.
     const scope: OrderListScope = {
-      restrictToOwner: session.roles.every((r) => r === "sales"),
+      restrictToOwner: Boolean(orderOwnerScope(session)),
       userId: session.userId,
       role: session.roles[0],
     };
+    if (query.invoiceState) requireFeature(session, "path:invoices");
+    const scopedSalesInvoice = Boolean(query.invoiceState) && scope.role === "sales" && scope.restrictToOwner;
     // پارامترهای اختیاری Zod به قرارداد `OrderListParams` (null به‌جای undefined)
     // نگاشت می‌شوند — service دقیقاً همین قرارداد را می‌خواند.
     const result = await listOrders(
@@ -79,7 +83,7 @@ export async function GET(req: Request): Promise<Response> {
         bucket: query.bucket,
       },
       scope,
-      shouldHideMoney(session),
+      shouldHideMoney(session) && !scopedSalesInvoice,
     );
 
     // ۵) پاسخ
@@ -98,13 +102,14 @@ export async function POST(req: Request): Promise<Response> {
 
     // ۲) مجوز
     requirePermission(session, "orders.create");
+    requireFeature(session, "quoteCreate");
 
     // ۳) اعتبارسنجی — بدنه JSON (پیام فارسی — CD-28)
     const raw = await readJsonBody(req);
     const input = parseOrFail(createOrderSchema, raw, faErrorMap);
 
     // ۴) سرویس — سقف تخفیف سه‌حالته اینجا اجرا می‌شود (CD-25)
-    const order = await createOrder(input, { userId: session.userId, roles: session.roles });
+    const order = await createOrder(input, session, shouldHideMoney(session));
 
     // ۵) پاسخ
     return NextResponse.json(order, { status: 201 });

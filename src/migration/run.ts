@@ -179,6 +179,7 @@ function removeRejected(data: MappedData, rejected: RejectedRecord[]): void {
   data.stageLogs = data.stageLogs.filter((s) => !rejectedIds("order_stage_log").has(s.id));
   data.handoffs = data.handoffs.filter((h) => !rejectedIds("order_handoffs").has(h.id));
   data.buyItems = data.buyItems.filter((i) => !rejectedIds("buy_items").has(i.id));
+  data.buyPayments = data.buyPayments.filter((p) => !rejectedIds("buy_payments").has(p.id));
   data.buyCheques = data.buyCheques.filter((c) => !rejectedIds("buy_cheques").has(c.id));
   data.buyStatusLogs = data.buyStatusLogs.filter((s) => !rejectedIds("buy_status_log").has(s.id));
 
@@ -199,6 +200,7 @@ function removeRejected(data: MappedData, rejected: RejectedRecord[]): void {
   data.buys = data.buys.filter((b) => !rejectedIds("buys").has(b.id));
   const deadBuys = rejectedIds("buys");
   data.buyItems = data.buyItems.filter((i) => !deadBuys.has(i.buyId));
+  data.buyPayments = data.buyPayments.filter((p) => !deadBuys.has(p.buyId));
   data.buyCheques = data.buyCheques.filter((c) => !deadBuys.has(c.buyId));
   data.buyStatusLogs = data.buyStatusLogs.filter((s) => !deadBuys.has(s.buyId));
 

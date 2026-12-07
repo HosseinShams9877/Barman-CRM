@@ -22,24 +22,29 @@
 "use client";
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button, Input } from "@components/ui";
+import { Icon } from "@components/ui/Icon";
 import { JalaliDateInput } from "@components/shared";
+import { apiFetch } from "@core/api";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { faErrorMap } from "@core/validation";
-import { formatToman, toEnDigits, toFaDigits } from "@core/formatting";
+import { formatPhoneFa, formatToman, toEnDigits, toFaDigits } from "@core/formatting";
+import { useAccountQuery } from "@modules/customers/hooks/useAccount";
 import { useStockQuery } from "@modules/inventory/hooks/useMoves";
 import { useAccountsQuery } from "@modules/customers/hooks/useAccounts";
 import {
-  AGREED_HOW,
   BACK_REASONS,
   PREP_CHECKS,
   QC_CHECKS,
-  SEND_VIA_LABELS,
-  SEND_VIAS,
 } from "../constants";
-import type { AgreedHowKey, SendVia } from "../constants";
+import type { SendVia } from "../constants";
 import { stageActionSchema, type StageAction } from "../schemas/order.schema";
-import { useStageActionMutation } from "../hooks/useOrderMutations";
+import { usePrintTokenMutation, useStageActionMutation } from "../hooks/useOrderMutations";
+import { useOrderDetailQuery } from "../hooks/useOrders";
+import { invoiceAmount } from "../lib/invoiceDisplay";
+import { CustomerAgreement } from "./CustomerAgreement";
+import "@/styles/globalCss/send-order.css";
 import { useToast } from "@components/feedback";
 import { PAYMENT_KIND_LABELS, PAYMENT_PRESETS, getStageByStep, presetLabel } from "../constants";
 import { generatePlan, presetToParams, type PlanParams } from "../services/planGenerator";
@@ -51,13 +56,15 @@ type PrepCheckKey = (typeof PREP_CHECKS)[number];
 
 export type StageActionsProps = {
   order: OrderDetail | OrderDetailNoMoney;
+  financeReview?: boolean;
+  onCustomerConfirmed?: (order: OrderDetail | OrderDetailNoMoney) => void;
 };
 
 /**
  * پنل اقدامات مرحله‌ی فعلی — در وضعیت باز و با مجوز تغییر وضعیت
  * نمایش داده می‌شود. سایر حالت‌ها فقط یک توضیح می‌دهند.
  */
-export function StageActions({ order }: StageActionsProps) {
+export function StageActions({ order, financeReview, onCustomerConfirmed }: StageActionsProps) {
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
   const canChange = permissions.has("orders.status.change");
@@ -93,7 +100,8 @@ export function StageActions({ order }: StageActionsProps) {
     case 4:
       return <SendPanel order={order} />;
     case 5:
-      return <FinalizePanel order={order} />;
+      return "calc" in order ? <CustomerAgreement order={order} terms={planOf(order)?.rows ?? []}
+        requiresVerification={financeReview && me.data?.roles.includes("finance")} onConfirmed={onCustomerConfirmed} /> : null;
     case 6:
       return <PacceptPanel order={order} />;
     case 7:
@@ -149,6 +157,10 @@ function useStageAction(orderId: string) {
 /** برنامه پرداخت پیشنهادی سفارش — برای نمایش در تأیید مدیریت (فاز ۱۰). */
 function planOf(order: OrderDetail | OrderDetailNoMoney) {
   if (!("calc" in order)) return null;
+  const rows = order.invoicePlan?.length ? order.invoicePlan : order.quotePlan;
+  if (rows?.length) {
+    return { label: presetLabel(order.preset) || "برنامه دلخواه", preset: order.preset, rows, sum: rows.reduce((sum, row) => sum + row.amount, 0) };
+  }
   if (order.preset) {
     const preset = PAYMENT_PRESETS.find((p) => p.key === order.preset);
     if (preset) return { label: presetLabel(preset.key), ...generatePlan(presetToParams(preset), order.calc.total) };
@@ -427,225 +439,96 @@ function ReviewBar({ order }: PanelProps) {
 
 function SendPanel({ order }: PanelProps) {
   const { run, pending, error } = useStageAction(order.id);
-  const [via, setVia] = useState<SendVia[]>([]);
-  const [note, setNote] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
-
-  const toggleVia = (key: SendVia): void => {
-    setVia((list) => (list.includes(key) ? list.filter((v) => v !== key) : [...list, key]));
-  };
-
+  const toast = useToast();
+  const print = usePrintTokenMutation();
+  const details = useOrderDetailQuery(order.id, "invoice");
+  const account = useAccountQuery(order.accountId ?? null);
+  const channels = useQuery({ queryKey: ["orders", "send-channels"], queryFn: () => apiFetch<{ items: string[] }>("/api/orders/send-channels") });
+  const [selected, setSelected] = useState(["پیامک (لینک PDF)", "واتساپ"]);
+  const [url, setUrl] = useState("");
+  const [localError, setLocalError] = useState("");
+  const total = details.data && "calc" in details.data ? details.data.calc.total : "calc" in order ? order.calc.total : null;
+  const previewPath = "/print/orders/" + encodeURIComponent(order.id);
+  const contact = account.data?.contacts.find(({ id }) => id === order.contactId) ?? account.data?.contacts[0];
+  const phone = contact?.phone || account.data?.phones[0]?.number || "";
+  const active = (channels.data?.items ?? []).filter((channel) => selected.includes(channel));
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
-    setFields({});
-    const payload: StageAction = { action: "send", via, note: note.trim() };
+    setLocalError("");
+    const via = [...new Set(active.map((channel): SendVia =>
+      channel.startsWith("پیامک") ? "sms" : channel === "ایمیل" ? "email" : "chat"))];
+    const payload: StageAction = { action: "send", via, channels: active };
     const bad = validate(payload);
-    if (bad) {
-      setFields(bad);
-      return;
-    }
+    if (bad) { setLocalError("حداقل یک راه ارسال را انتخاب کنید"); return; }
     run(payload);
   };
 
-  return (
-    <PanelShell
-      title="ارسال پیش‌فاکتور برای مشتری"
-      description="حداقل یک کانال ارسال را انتخاب کنید — پیش‌فاکتور به مرحله‌ی مالی می‌رود."
-      error={error}
-    >
-      <form className="stack gap-3" onSubmit={handleSubmit} noValidate>
-        <fieldset className="stack gap-2">
-          <legend className="field-label">کانال ارسال</legend>
-          {SEND_VIAS.map((v) => (
-            <label key={v} className="flex gap-2 items-center">
-              <input
-                type="checkbox"
-                checked={via.includes(v)}
-                onChange={() => toggleVia(v)}
-                disabled={pending}
-              />
-              <span>{SEND_VIA_LABELS[v]}</span>
-            </label>
-          ))}
-          {fields.via ? (
-            <p className="field-error" role="alert">
-              {fields.via}
-            </p>
-          ) : null}
-        </fieldset>
-        <NoteField value={note} onChange={setNote} disabled={pending} error={fields.note} />
-        <Button type="submit" isLoading={pending}>
-          ارسال پیش‌فاکتور
-        </Button>
-      </form>
-    </PanelShell>
-  );
+  async function share(copy: boolean) {
+    setLocalError("");
+    const preview = copy ? null : window.open("about:blank", "_blank");
+    if (preview) preview.opener = null;
+    try {
+      const { token } = await print.mutateAsync({ id: order.id, view: "invoice" });
+      const path = new URL(previewPath + "?t=" + encodeURIComponent(token), window.location.origin).href;
+      setUrl(path);
+      if (copy) {
+        await navigator.clipboard.writeText(path);
+        toast.push("لینک کپی شد", "success");
+      } else if (preview) preview.location.replace(path);
+      else window.location.assign(path);
+    } catch (failure) {
+      preview?.close();
+      setLocalError(failure instanceof Error ? failure.message : "دریافت لینک پیش‌فاکتور انجام نشد.");
+    }
+  }
+
+  return <form className="rv customer-send" onSubmit={handleSubmit} noValidate>
+    <section className="rv-box">
+      <h4><i>۱</i>پیش‌فاکتوری که مشتری می‌بیند</h4>
+      <div className="os-link">
+        <span className="ltr">{url || previewPath}</span>
+        <button type="button" className="btn btn-sm" disabled={print.isPending} data-customer-preview onClick={() => void share(false)}>
+          <Icon name="print" size="icon-sm" /> دیدن / PDF
+        </button>
+        <button type="button" className="btn btn-sm" data-copy disabled={print.isPending} onClick={() => void share(true)}>
+          <Icon name="clipboard" size="icon-sm" /> کپی لینک
+        </button>
+      </div>
+      <p className="hint">مشتری با این لینک پیش‌فاکتور را می‌بیند و PDF آن را دانلود می‌کند.
+        {total === null ? null : <> جمع کل <b>{invoiceAmount(total)}</b> تومان</>}</p>
+    </section>
+    <section className="rv-box">
+      <h4><i>۲</i>از چه راهی می‌فرستید؟</h4>
+      <div className="ad-row">
+        {(channels.data?.items ?? []).map((channel) => <label className="ad-o" key={channel}>
+          <input type="checkbox" name="sv" value={channel} checked={selected.includes(channel)} disabled={pending}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setSelected((values) => checked ? [...values, channel] : values.filter((value) => value !== channel));
+            }} /><span>{channel}</span>
+        </label>)}
+      </div>
+      {channels.isError ? <button className="btn btn-sm" type="button" onClick={() => void channels.refetch()}>تلاش دوباره</button> : null}
+      <div className="grid2">
+        <label className="field"><span>شماره گیرنده{contact?.name ? ` (${contact.name})` : ""}</span>
+          <input className="input ltr" id="sv-p" key={phone} defaultValue={formatPhoneFa(phone)} />
+        </label>
+        <label className="field"><span>ایمیل (اگر ایمیل انتخاب شده)</span>
+          <input className="input ltr" id="sv-e" key={account.data?.email ?? ""} defaultValue={account.data?.email ?? ""} />
+        </label>
+      </div>
+    </section>
+    <section className="rv-box rv-dec">
+      <h4><i>۳</i>فرستادید؟</h4>
+      <p className="hint">بعد از فرستادن، این دکمه را بزنید. پرونده می‌رود به «منتظر تأیید مشتری» و فردا یادآور پیگیری برایتان ثبت می‌شود.</p>
+      <div className="os-bar"><button type="submit" className="btn btn-primary btn-lg" data-sendnow
+        disabled={pending || channels.isPending}><Icon name="send" size="icon-sm" /> ارسال شد — منتظر جواب مشتری</button></div>
+      {localError || error ? <p className="field-error" role="alert">{localError || error}</p> : null}
+    </section>
+  </form>;
 }
 
 // --- مرحله ۵: قطعی‌سازی ---------------------------------------------------
-
-function FinalizePanel({ order }: PanelProps) {
-  const { run, pending, error } = useStageAction(order.id);
-  const [how, setHow] = useState("");
-  const [agreedNote, setAgreedNote] = useState("");
-  const [fields, setFields] = useState<Record<string, string>>({});
-  const plan = planOf(order);
-  const chequeRows = plan?.rows.filter((r) => r.kind === "cheque") ?? [];
-  const [cheques, setCheques] = useState<{ sayad: string; bank: string; due: string; owner: string }[]>([]);
-  const cashTotal = plan?.rows.filter((r) => r.kind === "cash").reduce((a, r) => a + r.amount, 0) ?? 0;
-
-  const chequeAt = (i: number) => cheques[i] ?? { sayad: "", bank: "", due: "", owner: "" };
-  const setCheque = (i: number, patch: Partial<{ sayad: string; bank: string; due: string; owner: string }>): void => {
-    setCheques((prev) => {
-      const next = [...prev];
-      next[i] = { ...chequeAt(i), ...patch };
-      return next;
-    });
-  };
-
-  const handleSubmit = (e: React.FormEvent): void => {
-    e.preventDefault();
-    setFields({});
-    if (how.length === 0) {
-      setFields({ agreedHow: "نحوه‌ی توافق مشتری را انتخاب کنید." });
-      return;
-    }
-    const payload: StageAction = {
-      action: "finalize",
-      agreedHow: how as AgreedHowKey,
-      agreedNote: agreedNote.trim(),
-      ...(chequeRows.length > 0
-        ? {
-            cheques: chequeRows.map((_r, i) => {
-              const c = chequeAt(i);
-              return {
-                ...(c.due.trim() ? { due: c.due.trim() } : {}),
-                ...(c.sayad.trim() ? { sayad: toEnDigits(c.sayad.trim()) } : {}),
-                ...(c.bank.trim() ? { bank: c.bank.trim() } : {}),
-                ...(c.owner.trim() ? { owner: c.owner.trim() } : {}),
-              };
-            }),
-          }
-        : {}),
-    };
-    const bad = validate(payload);
-    if (bad) {
-      setFields(bad);
-      return;
-    }
-    run(payload);
-  };
-
-  return (
-    <PanelShell
-      title="قطعی‌سازی سفارش"
-      description="سفارش تولیدی به تولید می‌رود؛ سفارش نمایندگی مراحل ۶/۷/۸ را پرش می‌کند."
-      error={error}
-    >
-      <form className="stack gap-3" onSubmit={handleSubmit} noValidate>
-        {plan ? (
-          <>
-            <PaymentSummary order={order} />
-            <p className="field-hint">
-              پرداخت نقدی هنگام قطعی: <b dir="ltr">{formatToman(cashTotal)} تومان</b> —
-              چک‌ها تا وصول، پرداخت‌شده محسوب نمی‌شوند ({toFaDigits(chequeRows.length)} فقره).
-            </p>
-            {chequeRows.length > 0 ? (
-              <div className="stack gap-2">
-                <p className="field-label">جزئیات چک‌ها (اختیاری — بعداً هم قابل تکمیل است)</p>
-                {chequeRows.map((r, i) => (
-                  <div key={i} className="flex flex-wrap items-end gap-2">
-                    <span className="pf-k">{toFaDigits(i + 1)}</span>
-                    <span dir="ltr" className="text-muted">
-                      {formatToman(r.amount)} تومان
-                    </span>
-                    <Input
-                      id={`fin-chq-sayad-${i}`}
-                      label="شماره صیادی"
-                      dir="ltr"
-                      inputMode="numeric"
-                      value={chequeAt(i).sayad}
-                      onChange={(e) => setCheque(i, { sayad: e.target.value })}
-                      disabled={pending}
-                    />
-                    <Input
-                      id={`fin-chq-bank-${i}`}
-                      label="بانک"
-                      value={chequeAt(i).bank}
-                      onChange={(e) => setCheque(i, { bank: e.target.value })}
-                      disabled={pending}
-                    />
-                    <Input
-                      id={`fin-chq-due-${i}`}
-                      label="سررسید (YYYY/MM/DD)"
-                      dir="ltr"
-                      value={chequeAt(i).due}
-                      onChange={(e) => setCheque(i, { due: e.target.value })}
-                      disabled={pending}
-                    />
-                    <Input
-                      id={`fin-chq-owner-${i}`}
-                      label="دارنده چک"
-                      value={chequeAt(i).owner}
-                      onChange={(e) => setCheque(i, { owner: e.target.value })}
-                      disabled={pending}
-                    />
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <p className="field-hint">
-            برنامه پرداخت هنوز تعیین نشده است. ابتدا در کارت «برنامه پرداخت» یک پیش‌تنظیم یا برنامه
-            دلخواه بسازید؛ سپس قطعی‌سازی کنید.
-          </p>
-        )}
-        <div className="field">
-          <label className="field-label" htmlFor="finalize-how">
-            نحوه‌ی توافق مشتری
-          </label>
-          <select
-            id="finalize-how"
-            className="select"
-            value={how}
-            onChange={(e) => setHow(e.target.value)}
-            disabled={pending}
-            required
-          >
-            <option value="">— انتخاب کنید —</option>
-            {AGREED_HOW.map((a) => (
-              <option key={a.key} value={a.key}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-          {fields.agreedHow ? (
-            <p className="field-error" role="alert">
-              {fields.agreedHow}
-            </p>
-          ) : null}
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="finalize-note">
-            یادداشت توافق
-          </label>
-          <textarea
-            id="finalize-note"
-            className="textarea"
-            rows={2}
-            value={agreedNote}
-            onChange={(e) => setAgreedNote(e.target.value)}
-            disabled={pending}
-          />
-        </div>
-        <Button type="submit" isLoading={pending}>
-          قطعی‌سازی سفارش
-        </Button>
-      </form>
-    </PanelShell>
-  );
-}
 
 // --- مرحله ۶: پذیرش تولید ------------------------------------------------
 

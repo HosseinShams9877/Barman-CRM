@@ -43,9 +43,9 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="app-shell" data-catalog-shell={catalogShell || undefined}>
-      {!catalogShell && <Navbar sidebarOpen={drawerOpen} onOpenSidebar={() => setDrawerOpen((open) => !open)} />}
+      <Navbar sidebarOpen={drawerOpen} onOpenSidebar={() => setDrawerOpen((open) => !open)} />
       <div className="app-body">
-        <Sidebar open={drawerOpen} onClose={close} onToggleInline={catalogShell ? () => setDrawerOpen((open) => !open) : undefined} />
+        <Sidebar open={drawerOpen} onClose={close} inline={catalogShell} />
         {drawerOpen && !catalogShell ? (
           <button
             type="button"

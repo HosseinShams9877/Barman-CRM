@@ -17,7 +17,7 @@ import {
   moveStageSchema,
   updateLeadSchema,
 } from "../schemas/lead.schema";
-import { importLeadsSchema } from "../schemas/import.schema";
+import { leadImportRequestSchema } from "../schemas/import.schema";
 import type { ImportResult } from "../schemas/import.schema";
 import { invalidateLeads } from "../queries/invalidations";
 
@@ -25,7 +25,7 @@ type CreateInput = z.infer<typeof createLeadSchema>;
 type UpdateInput = z.infer<typeof updateLeadSchema>;
 type MoveInput = z.infer<typeof moveStageSchema>;
 type FollowupInput = z.infer<typeof createFollowupSchema>;
-type ImportInput = z.infer<typeof importLeadsSchema>;
+type ImportInput = z.infer<typeof leadImportRequestSchema>;
 
 /** POST /api/leads — ایجاد سرنخ جدید. */
 export function useCreateLeadMutation() {
@@ -69,6 +69,8 @@ export function useImportLeadsMutation() {
   const queryClient = useQueryClient();
   return useMutation<ImportResult, ApiError, ImportInput>({
     mutationFn: (input) => apiFetch<ImportResult>("/api/leads/import", { method: "POST", json: input }),
-    onSuccess: () => invalidateLeads(queryClient),
+    onSuccess: (_result, input) => {
+      if (!("numbers" in input && input.preview)) invalidateLeads(queryClient);
+    },
   });
 }

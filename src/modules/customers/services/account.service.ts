@@ -218,9 +218,10 @@ export async function getAccount(id: string): Promise<AccountDetail> {
 async function assertPhonesAvailable(
   numbers: string[],
   excludeAccountId: string | null,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<void> {
   if (numbers.length === 0) return;
-  const dup = await prisma.accountPhone.findFirst({
+  const dup = await db.accountPhone.findFirst({
     where: {
       number: { in: numbers },
       ...(excludeAccountId ? { accountId: { not: excludeAccountId } } : {}),
@@ -234,7 +235,8 @@ async function assertPhonesAvailable(
 }
 
 /** ایجاد حساب — شناسه `AC-<n>`، مهر زمان UTC ms. */
-export async function createAccount(input: CreateInput): Promise<AccountDetail> {
+export async function createAccount(input: CreateInput, ownerId?: string, transaction?: Prisma.TransactionClient): Promise<AccountDetail> {
+  const db = transaction ?? prisma;
   // نوع داینامیک (فاز ۱۰) — وجود نوع و الزام نام بر اساس AccountType.
   const kindType = await assertAccountType(input.kind);
   if (kindType.requiresName && input.name.trim().length === 0) {
@@ -243,9 +245,10 @@ export async function createAccount(input: CreateInput): Promise<AccountDetail> 
   await assertPhonesAvailable(
     input.phones.map((p) => p.number),
     null,
+    db,
   );
 
-  const ids = await prisma.account.findMany({ select: { id: true } });
+  const ids = await db.account.findMany({ select: { id: true } });
   const id = nextPrefixedId("AC", ids.map((a) => a.id));
   const now = Date.now();
 
@@ -253,9 +256,11 @@ export async function createAccount(input: CreateInput): Promise<AccountDetail> 
   const create = async (db: Prisma.TransactionClient) => db.account.create({
     data: {
       id,
+      ...(ownerId ? { ownerId } : {}),
       ...(settings.invoiceNumbering ? { invoiceNumber: await issueDocumentNumber(db, "AC", settings.invoiceNumbering) } : {}),
       name: input.name,
       kind: input.kind,
+      ...(input.partyKind ? { partyKind: input.partyKind } : {}),
       active: input.active,
       address: input.address,
       city: input.city,
@@ -281,8 +286,8 @@ export async function createAccount(input: CreateInput): Promise<AccountDetail> 
     },
   });
 
-  const a = settings.invoiceNumbering ? await prisma.$transaction(create) : await create(prisma);
-  const typeRows = await prisma.accountType.findMany({ select: { key: true, label: true } });
+  const a = !transaction && settings.invoiceNumbering ? await prisma.$transaction(create) : await create(db);
+  const typeRows = await db.accountType.findMany({ select: { key: true, label: true } });
   const kindLabels = new Map(typeRows.map((t) => [t.key, t.label]));
   return {
     ...toListItem({ ...a, contacts: a.contacts.map((c) => ({ id: c.id })) }, settings.vat, false, kindLabels),

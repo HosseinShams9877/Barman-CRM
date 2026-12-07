@@ -49,9 +49,10 @@ export function useMovesQuery(params: MoveListParams) {
  * سرور فیلتر `wh` ندارد و هر دو انبار را در یک پاسخ برمی‌گرداند؛
  * کلاینت بر اساس `wh` فیلتر می‌کند (CD-09 — کلید query شامل wh است).
  */
-export function useStockQuery(wh: "raw" | "depot" | null) {
+export function useStockQuery(wh: "raw" | "depot" | null, enabled = true) {
   return useQuery<StockRow[] | StockRowNoMoney[], ApiError>({
     queryKey: queryKeys.stock.list(wh),
+    enabled,
     queryFn: () =>
       apiFetch<{ items: StockRow[] | StockRowNoMoney[] }>("/api/stock").then(
         (r) => r.items,

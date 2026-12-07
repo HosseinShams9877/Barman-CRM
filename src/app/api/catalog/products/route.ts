@@ -13,11 +13,14 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
-import { requireAnyPermission, shouldHideMoney } from "@core/permissions";
+import { requireAnyPermission, requirePermission, shouldHideMoney } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
+import { faErrorMap, parseOrFail } from "@core/validation";
 import { prisma } from "@core/database/client";
+import { z } from "zod";
 
 /** GET /api/catalog/products — همه محصولات فعال با BOM. */
-export async function GET(): Promise<Response> {
+export async function GET(req: Request): Promise<Response> {
   try {
     // ۱) احراز هویت
     const store = await cookies();
@@ -25,6 +28,11 @@ export async function GET(): Promise<Response> {
 
     // ۲) مجوز — حداقل یکی از مجوزهای انبار/تولید
     requireAnyPermission(session, ["inventory.view", "production.view"]);
+    const view = parseOrFail(z.literal("quote").optional(), new URL(req.url).searchParams.get("view") ?? undefined, faErrorMap);
+    if (view === "quote") {
+      requirePermission(session, "orders.create");
+      requireFeature(session, "quoteCreate");
+    }
 
     // ۳/۴) بدون ورودی — خواندن کاتالوگ
     const products = await prisma.product.findMany({
@@ -33,7 +41,7 @@ export async function GET(): Promise<Response> {
       include: { bom: true },
     });
 
-    const hideMoney = shouldHideMoney(session);
+    const hidePrice = view !== "quote" && shouldHideMoney(session);
     const items = products.map((p) => ({
       id: p.id,
       code: p.code,
@@ -45,7 +53,7 @@ export async function GET(): Promise<Response> {
       colors: p.colors,
       bom: p.bom.map((b) => ({ materialId: b.materialId, qty: b.qty })),
       // R-32: فیلتر پولی در سرور
-      ...(hideMoney ? {} : { price: p.price }),
+      ...(hidePrice ? {} : { price: p.price }),
     }));
 
     // ۵) پاسخ

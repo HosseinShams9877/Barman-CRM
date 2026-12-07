@@ -274,7 +274,7 @@ describe("لغو سفارش (order.js:59)", () => {
   it("نقش مالی در مرحله پرداخت می‌تواند سفارش را قطعی کند", async () => {
     mockApi({ ...ORDER, stage: 5, stageKey: "pay" }, ME(FULL_PERMS, ["finance"]));
     renderDetail();
-    expect(await screen.findByRole("button", { name: "قطعی‌سازی سفارش" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "تأیید و قطعی کردن سفارش" })).toBeInTheDocument();
     expect(screen.queryByLabelText("دلیل لغو")).not.toBeInTheDocument();
   });
 

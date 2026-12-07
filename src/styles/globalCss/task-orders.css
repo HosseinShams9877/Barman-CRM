@@ -1,0 +1,48 @@
+/* Task queue markup from app/orders.js and the final queue styles in app/br.css. */
+.task-orders { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.task-orders .q-how { padding: 12px 16px; }
+.task-orders .q-how ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.task-orders .q-how li { display: flex; gap: 8px; align-items: flex-start; font-size: 0.83rem; color: var(--color-text-secondary); line-height: 1.7; }
+.task-orders .q-how i { display: grid; place-items: center; flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; background: var(--palette-blue-500); color: var(--palette-card); font-size: 0.75rem; font-style: normal; }
+.task-orders .q-list { padding: 0; overflow: hidden; }
+.task-orders .q-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--color-border-subtle); font-size: 0.88rem; }
+.task-orders :is(.q-h .red-t, .q-due.late) { color: var(--color-danger-strong); }
+.task-orders .q-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--color-border-subtle); cursor: pointer; transition: background 0.12s; }
+.task-orders .q-row:last-child { border-bottom: 0; }
+.task-orders .q-row:hover { background: var(--palette-search-bg); }
+.task-orders .q-row.first { background: linear-gradient(90deg, transparent, var(--palette-queue-first)); box-shadow: inset -3px 0 0 var(--palette-blue-500); }
+.task-orders .q-due { flex: none; width: 78px; padding: 8px 4px; border-radius: 12px; background: var(--palette-queue-due); text-align: center; }
+.task-orders .q-due b { display: block; font-size: 0.88rem; }
+.task-orders .q-due small { font-size: 0.7rem; color: var(--color-text-muted); }
+.task-orders :is(.q-due.late, .q-tag.red) { background: var(--color-danger-subtle); }
+.task-orders .q-due.late small, .task-orders .q-tag.red { color: var(--color-danger-strong); }
+.task-orders :is(.q-due.soon, .q-tag.orange) { background: var(--color-warning-subtle); color: var(--color-warning-strong); }
+.task-orders .q-main { flex: 1; min-width: 0; }
+.task-orders .q-t { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.task-orders .q-t b { font-size: 0.95rem; }
+.task-orders .q-t span { font-weight: 600; }
+.task-orders .q-t small { color: var(--color-text-muted); font-size: 0.78rem; }
+.task-orders .q-first { padding: 1px 8px; border-radius: 999px; background: var(--palette-blue-500); color: var(--palette-card); font-size: 0.7rem; font-style: normal; }
+.task-orders .q-it { margin: 4px 0 0; overflow: hidden; color: var(--color-text-secondary); font-size: 0.82rem; text-overflow: ellipsis; white-space: nowrap; }
+.task-orders .q-m { color: var(--color-text); }
+.task-orders .q-ex { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.task-orders .q-tag { padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; }
+.task-orders .q-go { flex: none; white-space: nowrap; }
+.task-orders .q-info { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 14px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--palette-card); color: var(--color-text-secondary); font-size: 0.84rem; }
+.task-orders .q-grp { border-top: 3px solid var(--color-stage-approval); }
+.task-orders .q-gh { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--color-border-subtle); background: var(--palette-queue-group); }
+.task-orders .q-gh div { flex: 1; }
+.task-orders .q-gh b { display: block; font-size: 0.92rem; }
+.task-orders .q-gh small { color: var(--color-text-muted); font-size: 0.78rem; }
+.task-orders .q-sn { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 8px; background: var(--color-stage-approval); color: var(--palette-card); font-size: 0.78rem; }
+.task-orders .q-gh em { color: var(--color-stage-approval); font-size: 1.1rem; font-style: normal; font-weight: 800; }
+.task-orders .task-empty { display: grid; justify-items: center; gap: 12px; padding: 18px; }
+.task-orders .task-empty p { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+  .task-orders .q-how ol { grid-template-columns: 1fr; }
+  .task-orders .q-row { flex-wrap: wrap; }
+  .task-orders .q-due { display: flex; align-items: baseline; order: 2; gap: 6px; width: auto; padding: 4px 10px; }
+  .task-orders .q-main { flex: 1 1 100%; order: 1; }
+  .task-orders .q-go { order: 3; margin-inline-start: auto; }
+  .task-orders .q-it { white-space: normal; }
+}

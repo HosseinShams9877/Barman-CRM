@@ -34,9 +34,9 @@ export type { GeneratePlanInput };
  *
  * @throws notFound اگر سفارش وجود نکند.
  */
-export async function generateOrderPlan(orderId: string, input: GeneratePlanInput): Promise<PlanResult> {
+export async function generateOrderPlan(orderId: string, input: GeneratePlanInput, ownerId?: string): Promise<PlanResult> {
   const row = await prisma.order.findUnique({
-    where: { id: orderId },
+    where: { id: orderId, ...(ownerId ? { ownerId } : {}) },
     include: { items: true },
   });
   if (!row) throw notFound("سفارش مورد نظر پیدا نشد.");

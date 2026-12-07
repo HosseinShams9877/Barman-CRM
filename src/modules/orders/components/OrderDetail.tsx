@@ -34,21 +34,26 @@ import { faErrorMap } from "@core/validation";
 import { ORDER_STATUS_LABELS, getStageByStep, ORDER_STAGES } from "../constants";
 import { cancelOrderSchema } from "../schemas/order.schema";
 import { canActOnStage, canCancelOrder } from "../lib/order-permissions";
+import { isIncompleteCheque } from "../lib/cheque";
 import { useOrderDetailQuery } from "../hooks/useOrders";
 import {
   useCancelOrderMutation,
   usePrintTokenMutation,
 } from "../hooks/useOrderMutations";
 import type { OrderStageKey, StageOwnerRole } from "../constants/orderStage";
+import type { OrderDetail as Order, OrderDetailNoMoney } from "../types/order.types";
 import { OrderPipeline } from "./OrderPipeline";
 import { StageActions } from "./StageActions";
 import { PaymentPlanBuilder } from "./PaymentPlanBuilder";
 import { PaymentsPanel } from "./PaymentsPanel";
 import { ChequeEditor } from "./ChequeEditor";
+import { OrderReceipts } from "./OrderReceipts";
 import { OrderFormDialog } from "./OrderFormDialog";
 
 export type OrderDetailProps = {
+  financeReview?: boolean;
   id: string;
+  backHref?: string;
 };
 
 /** برچسب نوع خط محصول (همان مقادیر leads LINE). */
@@ -134,7 +139,7 @@ function dueFa(dueMs: number): string {
   return hours >= 24 ? `${toFaDigits(Math.round(hours / 24))} روز` : `${toFaDigits(hours)} ساعت`;
 }
 
-export function OrderDetail({ id }: OrderDetailProps) {
+export function OrderDetail({ id, backHref = "/orders", financeReview }: OrderDetailProps) {
   const router = useRouter();
   const me = useMeQuery();
   const permissions = new Set(me.data?.permissions ?? []);
@@ -147,8 +152,11 @@ export function OrderDetail({ id }: OrderDetailProps) {
   const printToken = usePrintTokenMutation();
 
   const [editOpen, setEditOpen] = useState(false);
+  const [confirmation, setConfirmation] = useState<Order | OrderDetailNoMoney | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const salesDraft = query.data?.stage === 1 && Boolean(me.data?.roles.includes("sales"));
+  const draft = useOrderDetailQuery(editOpen && salesDraft ? id : null, "quote-draft");
 
   if (query.isLoading || me.isLoading) {
     return <LoadingState label="در حال بارگذاری سفارش…" />;
@@ -184,6 +192,12 @@ export function OrderDetail({ id }: OrderDetailProps) {
   const nextStage = ORDER_STAGES.find((s) => s.step === order.stage + 1);
   const guide = STAGE_GUIDES[order.stage] ?? [];
   const showsWorkspace = canChange && me.data && canActOnStage(order, me.data.roles, me.data.id);
+  const showsAgreement = showsWorkspace && order.stage === 5;
+  const chequeTask = backHref === "/orders?task=nochq" && order.stage >= 6;
+  const canCompleteCheque = permissions.has("finance.edit") && Boolean(me.data?.roles.some((role) => role === "management" || role === "finance"));
+  const confirmedStage = confirmation && getStageByStep(confirmation.stage);
+  const incompleteCheques = confirmation?.cheques.filter(isIncompleteCheque).length ?? 0;
+  const mayContinue = confirmation && me.data && canActOnStage(confirmation, me.data.roles, me.data.id);
 
   const handlePrint = (): void => {
     printToken.mutate(
@@ -280,13 +294,28 @@ export function OrderDetail({ id }: OrderDetailProps) {
                 ویرایش
               </Button>
             ) : null}
-            <Link className="btn btn-ghost btn-sm" href="/orders">
+            <Link className="btn btn-ghost btn-sm" href={backHref}>
               بازگشت به لیست
             </Link>
           </div>
         </div>
       </header>
 
+      {confirmation && confirmedStage ? <section className="done-card dc2 order-confirmation" role="status">
+        <span className="dc-ic"><Icon name="checkCircle" /></span>
+        <h2>انجام شد</h2>
+        <p className="dc-msg">مشتری تأیید کرد و سفارش قطعی شد{incompleteCheques
+          ? ` — ${toFaDigits(incompleteCheques)} چک ناقص (بعداً تکمیل)` : ""}
+          {confirmation.stage === 9 ? " — از موجودی انبار دپو" : " — نیاز به تولید"}</p>
+        <dl className="dc-sum">
+          <div><dt>مرحله انجام‌شده</dt><dd>{getStageByStep(5)?.label}</dd></div>
+          <div><dt>این سفارش الان</dt><dd>مرحله «{confirmedStage.label}» — {WHO_LABELS[confirmedStage.who]}</dd></div>
+        </dl>
+        <div className="dc-btns">
+          {mayContinue && <button type="button" className="btn btn-primary btn-lg" data-cont onClick={() => setConfirmation(null)}>ادامه: {confirmedStage.label}</button>}
+          <Link href="/" className="btn btn-lg">بازگشت به میز کار</Link>
+        </div>
+      </section> : <>
       {order.backNote ? (
         <div className="alert alert-warning os-backnote">
           <Icon name="alert" />
@@ -337,7 +366,10 @@ export function OrderDetail({ id }: OrderDetailProps) {
             </ol>
           ) : null}
           <div className="order-work-body">
-            <StageActions order={order} />
+            <StageActions order={order} financeReview={financeReview} onCustomerConfirmed={(updated) => {
+              setConfirmation(updated);
+              window.scrollTo(0, 0);
+            }} />
           </div>
           {nextStage ? (
             <p className="order-work-next">
@@ -509,7 +541,8 @@ export function OrderDetail({ id }: OrderDetailProps) {
         <p className="text-muted">نقش شما مجوز مشاهده مبالغ این سفارش را ندارد (R-32).</p>
       )}
 
-      {canSeeMoney && hasMoney ? (
+      {canSeeMoney && hasMoney && chequeTask && <OrderReceipts order={order} canComplete={canCompleteCheque} />}
+      {canSeeMoney && hasMoney && !showsAgreement && !chequeTask ? (
         <>
           <PaymentPlanBuilder order={order} />
           <PaymentsPanel order={order} />
@@ -679,9 +712,13 @@ export function OrderDetail({ id }: OrderDetailProps) {
         </section>
       ) : null}
 
-      {editOpen ? (
-        <OrderFormDialog open onClose={() => setEditOpen(false)} order={order} canRecordCosts={me.data?.roles.includes("management")} />
-      ) : null}
+      {editOpen && (salesDraft && draft.isPending ? <LoadingState label="در حال بارگذاری پیش‌نویس…" />
+        : salesDraft && draft.error ? <ErrorState message={draft.error.message} onRetry={() => void draft.refetch()} />
+          : <OrderFormDialog open onClose={() => setEditOpen(false)} order={salesDraft ? draft.data ?? order : order}
+              canRecordCosts={me.data?.roles.includes("management")}
+              canEditUnitPrice={me.data?.roles.includes("sales")}
+              quoteRole={me.data?.roles.includes("management") ? "management" : salesDraft ? "sales" : undefined} />)}
+      </>}
     </div>
   );
 }

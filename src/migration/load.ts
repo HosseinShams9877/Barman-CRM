@@ -153,6 +153,7 @@ export async function loadAll(
   await tx.account.createMany({
     data: data.accounts.map((a) => ({
       id: a.id,
+      ownerId: a.ownerId,
       name: a.name,
       kind: a.kind,
       active: a.active,
@@ -235,6 +236,7 @@ export async function loadAll(
       preset: o.preset,
       skipped: o.skipped as object,
       planBuilder: o.planBuilder as object | null,
+      ...(o.issuedInvoice ? { issuedInvoice: o.issuedInvoice } : {}),
       backNote: o.backNote as object | null,
       smOk: o.smOk as object | null,
       mgrOk: o.mgrOk as object | null,
@@ -271,6 +273,7 @@ export async function loadAll(
       data: data.payments.map((p) => ({
         id: p.id,
         orderId: p.orderId,
+        ...(p.planIndex !== undefined ? { planIndex: p.planIndex } : {}),
         kind: p.kind,
         amount: p.amount,
         date: p.date,
@@ -286,10 +289,12 @@ export async function loadAll(
       data: data.cheques.map((c) => ({
         id: c.id,
         orderId: c.orderId,
+        ...(c.planIndex !== undefined ? { planIndex: c.planIndex } : {}),
         sayad: c.sayad,
         amount: c.amount,
         due: c.due,
         status: c.status,
+        ...(c.clearedAt ? { clearedAt: BigInt(c.clearedAt) } : {}),
         bank: c.bank,
         owner: c.owner,
         note: c.note,
@@ -332,6 +337,10 @@ export async function loadAll(
       kind: b.kind,
       status: b.status,
       total: b.total,
+      purchaseDate: b.purchaseDate,
+      deliveryDue: b.deliveryDue,
+      ...(b.archivedAt ? { archivedAt: BigInt(b.archivedAt) } : {}),
+      ...(b.paymentPlan ? { paymentPlan: b.paymentPlan } : {}),
       note: b.note,
       createdBy: b.createdBy,
       createdAt: BigInt(b.createdAt),
@@ -347,7 +356,13 @@ export async function loadAll(
         productId: bi.productId,
         qty: bi.qty,
         price: bi.price,
+        salePrice: bi.salePrice,
       })),
+    });
+  }
+  if (data.buyPayments.length > 0) {
+    await tx.buyPayment.createMany({
+      data: data.buyPayments.map((payment) => ({ ...payment, createdAt: BigInt(payment.createdAt) })),
     });
   }
   if (data.buyCheques.length > 0) {
@@ -355,10 +370,14 @@ export async function loadAll(
       data: data.buyCheques.map((c) => ({
         id: c.id,
         buyId: c.buyId,
+        planIndex: c.planIndex,
         amount: c.amount,
         due: c.due,
         sayad: c.sayad,
+        bank: c.bank,
         status: c.status,
+        createdAt: c.createdAt === null || c.createdAt === undefined ? null : BigInt(c.createdAt),
+        paidAt: c.paidAt === null || c.paidAt === undefined ? null : BigInt(c.paidAt),
       })),
     });
   }
@@ -453,6 +472,7 @@ export async function countAll(tx: MigrationPrismaClient): Promise<Record<string
     ["handoffs", tx.orderHandoff.count()],
     ["buys", tx.buy.count()],
     ["buyItems", tx.buyItem.count()],
+    ["buyPayments", tx.buyPayment.count()],
     ["buyCheques", tx.buyCheque.count()],
     ["buyStatusLogs", tx.buyStatusLog.count()],
     ["jobs", tx.job.count()],
@@ -516,6 +536,7 @@ export type MigrationPrismaClient = {
   orderHandoff: { count: () => Promise<number>; createMany: (a: { data: unknown[] }) => Promise<unknown> };
   buy: { count: () => Promise<number>; createMany: (a: { data: unknown[] }) => Promise<unknown> };
   buyItem: { count: () => Promise<number>; createMany: (a: { data: unknown[] }) => Promise<unknown> };
+  buyPayment: { count: () => Promise<number>; createMany: (a: { data: unknown[] }) => Promise<unknown> };
   buyCheque: { count: () => Promise<number>; createMany: (a: { data: unknown[] }) => Promise<unknown> };
   buyStatusLog: { count: () => Promise<number>; createMany: (a: { data: unknown[] }) => Promise<unknown> };
   job: { count: () => Promise<number>; createMany: (a: { data: unknown[] }) => Promise<unknown> };

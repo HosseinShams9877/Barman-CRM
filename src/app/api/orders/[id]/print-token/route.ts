@@ -13,9 +13,14 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
-import { errorToResponse } from "@core/errors";
+import { prisma } from "@core/database/client";
+import { errorToResponse, notFound } from "@core/errors";
+import { requirePermission, shouldHideMoney } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { faErrorMap, idParamSchema, parseOrFail } from "@core/validation";
 import { issuePrintToken } from "@modules/orders/services/print.service";
+import { orderOwnerScope } from "@modules/orders/lib/order-permissions";
+import { z } from "zod";
 
 /** POST /api/orders/[id]/print-token — صدور توکن چاپ. */
 export async function POST(
@@ -27,12 +32,25 @@ export async function POST(
     const store = await cookies();
     const session = await requireSession(store.get(SESSION_COOKIE)?.value);
 
-    // ۲+۳) مجوز در سرویس صدور اجرا می‌شود (در صورت عدم مجوز
-    // orders.view خطای forbidden صادر می‌شود) — پارامتر مسیر اعتبارسنجی می‌شود.
+    requirePermission(session, "orders.view");
     const { id } = parseOrFail(idParamSchema, await ctx.params, faErrorMap);
+    const view = parseOrFail(z.literal("invoice").optional(), new URL(req.url).searchParams.get("view") ?? undefined, faErrorMap);
+    if (view) requireFeature(session, "path:invoices");
+    const ownerId = orderOwnerScope(session);
+    const order = await prisma.order.findUnique({
+      where: { id, ...(ownerId ? { ownerId } : {}) },
+      select: { id: true, stage: true, status: true, agreed: true },
+    });
+    if (!order) throw notFound("سفارش مورد نظر پیدا نشد.");
+    if (view && (order.status === "cancelled" || (order.stage < 2 && !order.agreed))) {
+      throw notFound("این پرونده در دسترس نیست.");
+    }
 
     // ۴) سرویس — صدور توکن مقید به سفارش و کاربر
-    const token = issuePrintToken(id, session);
+    const scopedSalesInvoice = Boolean(view && ownerId && session.roles.includes("sales"));
+    const token = issuePrintToken(id, session, {
+      invoice: Boolean(view), invoiceAmounts: scopedSalesInvoice, hideMoney: shouldHideMoney(session) && !scopedSalesInvoice,
+    });
 
     // ۵) پاسخ — توکن در بدنه JSON برگردانده می‌شود
     return NextResponse.json({ token }, { status: 201 });

@@ -31,6 +31,7 @@ vi.mock("@modules/inventory/services/stock.service", () => ({
 vi.mock("@core/database/client", () => {
   const orderUpdate = vi.fn();
   const orderCreate = vi.fn();
+  const orderFindUnique = vi.fn();
   const stageLogCreate = vi.fn();
   const paymentCreate = vi.fn();
   const paymentUpdate = vi.fn();
@@ -38,6 +39,8 @@ vi.mock("@core/database/client", () => {
   const chequeUpdate = vi.fn();
   const handoffCreate = vi.fn();
   const moveCreate = vi.fn();
+  const productFindMany = vi.fn();
+  const exitGroupBy = vi.fn(async () => []);
   // رزرو — Q-04 (فاز ۹)
   const reservationFindMany = vi.fn(async () => [{ orderId: "PF-1201", productId: "P1", qty: 10 }]);
   const reservationGroupBy = vi.fn(async () => []);
@@ -45,30 +48,32 @@ vi.mock("@core/database/client", () => {
   const reservationUpsert = vi.fn();
   const reservationCreate = vi.fn();
   const tx = {
-    order: { create: orderCreate, update: orderUpdate },
+    order: { create: orderCreate, update: orderUpdate, findUnique: orderFindUnique },
     orderStageLog: { create: stageLogCreate },
     orderPayment: { create: paymentCreate, update: paymentUpdate },
     orderCheque: { create: chequeCreate, update: chequeUpdate },
     orderHandoff: { create: handoffCreate },
+    product: { findMany: productFindMany },
+    stockExitLine: { groupBy: exitGroupBy },
     move: { create: moveCreate },
-    reservation: { deleteMany: reservationDeleteMany, upsert: reservationUpsert, create: reservationCreate, findUnique: vi.fn() },
+    reservation: { groupBy: reservationGroupBy, deleteMany: reservationDeleteMany, upsert: reservationUpsert, create: reservationCreate, findUnique: vi.fn() },
   };
   return {
     prisma: {
       order: {
-        findUnique: vi.fn(),
+        findUnique: orderFindUnique,
         findMany: vi.fn(),
         count: vi.fn(),
         update: orderUpdate,
         create: orderCreate,
       },
-      product: { findMany: vi.fn(), count: vi.fn() },
+      product: { findMany: productFindMany, count: vi.fn() },
       bomItem: { findMany: vi.fn() },
       material: { findMany: vi.fn() },
       move: { findFirst: vi.fn(), groupBy: vi.fn(async () => []) },
       orderHandoff: { findUnique: vi.fn() },
       // رزرو — Q-04 (فاز ۹)
-      stockExitLine: { groupBy: vi.fn(async () => []) },
+      stockExitLine: { groupBy: exitGroupBy },
       reservation: {
         findMany: reservationFindMany,
         groupBy: reservationGroupBy,

@@ -81,8 +81,7 @@ export const orderItemEditSchema = orderItemSchema.extend({
 });
 
 /** پارامترهای مولد برنامه پرداخت سفارشی (genPlan — order.js:118-132). */
-export const planBuilderSchema = z
-  .object({
+const planBuilderFields = z.object({
     /** درصد پیش‌پرداخت ۰..۱۰۰. */
     pre: discountPctSchema.default(0),
     /** پیش‌پرداخت به صورت درصد یا مبلغ ثابت. */
@@ -96,9 +95,10 @@ export const planBuilderSchema = z
     /** فاصله سررسید چک‌ها — کلیدهای PLAN_GAPS (order.js:115). */
     gap: z.enum(["15d", "1m", "2m", "3m"]).default("1m"),
     /** شروع سررسید چک‌ها — کلیدهای PLAN_FIRST (order.js:115). */
-    first: z.enum(["1m", "2m", "3m"]).default("1m"),
-  })
-  .superRefine((val, ctx) => {
+    first: z.enum(["15d", "1m", "2m", "3m"]).default("1m"),
+  });
+
+export const planBuilderSchema = planBuilderFields.superRefine((val, ctx) => {
     if (val.preMode === "amt" && val.preAmt <= 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -117,6 +117,44 @@ export const planBuilderSchema = z
 
 // --- ایجاد/ویرایش -------------------------------------------------------------
 
+const quotePlanRowSchema = z.object({
+  kind: z.enum(["cash", "cheque", "credit"]),
+  amount: nonNegativeIntSchema.max(2_147_483_647),
+  due: jalaliDateSchema.nullable(),
+  label: z.string().trim().max(1024),
+});
+export const quotePlanSchema = z.array(quotePlanRowSchema.extend({ amount: positiveIntSchema.max(2_147_483_647) })).max(200);
+export const draftQuotePlanSchema = z.array(quotePlanRowSchema).max(200);
+
+const draftOrderItemSchema = orderItemSchema.extend({
+  qty: z.number({ message: "تعداد الزامی است." }).nonnegative().max(1_000_000),
+  price: nonNegativeIntSchema,
+});
+
+function validateQuoteFields(input: {
+  quoteDraft?: boolean;
+  items?: z.infer<typeof draftOrderItemSchema>[];
+  planBuilder?: z.infer<typeof planBuilderFields> | null;
+  quotePlan?: z.infer<typeof draftQuotePlanSchema> | null;
+}, ctx: z.RefinementCtx) {
+  if (input.quoteDraft) return;
+  if (input.items?.length === 0) {
+    ctx.addIssue({ code: "custom", path: ["items"], message: "حداقل یک محصول اضافه کنید." });
+  }
+  input.items?.forEach((item, index) => {
+    const checked = orderItemSchema.safeParse(item);
+    if (!checked.success) {
+      checked.error.issues.forEach((issue) => ctx.addIssue({ ...issue, path: ["items", index, ...issue.path] }));
+    }
+  });
+  for (const [field, result] of [
+    ["planBuilder", planBuilderSchema.nullish().safeParse(input.planBuilder)],
+    ["quotePlan", quotePlanSchema.nullish().safeParse(input.quotePlan)],
+  ] as const) {
+    if (!result.success) result.error.issues.forEach((issue) => ctx.addIssue({ ...issue, path: [field, ...issue.path] }));
+  }
+}
+
 /**
  * ایجاد پیش‌فاکتور — حداقل یک قلم (order.js:147 ok1).
  *
@@ -134,7 +172,8 @@ export const createOrderSchema = z
     contactId: z.string().trim().min(1).max(64).optional(),
     leadId: z.string().trim().min(1).max(64).optional(),
     line: orderLineSchema.default("prod"),
-    items: z.array(orderItemSchema).min(1).max(200),
+    items: z.array(draftOrderItemSchema).max(200),
+    quoteDraft: z.boolean().optional(),
     directExpenses: z.int().nonnegative().nullish(),
     discPct: discountPctSchema.default(0),
     discAmt: moneySchema.default(0),
@@ -144,22 +183,18 @@ export const createOrderSchema = z
     validDays: positiveIntSchema.max(365).default(3),
     note: z.string().trim().max(4096).default(""),
     preset: z.string().trim().max(32).default(""),
-    planBuilder: planBuilderSchema.optional(),
+    planBuilder: planBuilderFields.optional(),
+    quotePlan: draftQuotePlanSchema.optional(),
     paymentBank: z.string().trim().max(64).optional(),
     paymentAccount: z.string().trim().max(128).optional(),
     ownerId: z.string().trim().min(1).max(64).optional(),
     /** پس از ایجاد، بلافاصله برای تأیید ارسال شود (فاز ۱۰). */
     submit: z.boolean().default(false),
-  })
-  .superRefine((val, ctx) => {
-    // درصد تخفیف صفر با مبلغ تخفیف متناقض است — یادآوری ملایم (نه رد).
-    if (val.discPct === 0 && val.discAmt > 0) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["discPct"],
-        message: "مبلغ تخفیف وارد شده ولی درصد صفر است.",
-      });
+  }).superRefine((input, ctx) => {
+    if (input.quoteDraft && input.submit) {
+      ctx.addIssue({ code: "custom", path: ["submit"], message: "بخش‌های ناقص پیش‌فاکتور را کامل کنید." });
     }
+    validateQuoteFields(input, ctx);
   });
 
 /**
@@ -167,10 +202,14 @@ export const createOrderSchema = z
  * `undefined` یعنی «تغییر نده».
  */
 export const updateOrderSchema = z.object({
+  reviewVersion: z.number().int().nonnegative().optional(),
+  quoteDraft: z.boolean().optional(),
+  submit: z.literal(true).optional(),
   accountId: z.string().trim().min(1).max(64).nullable().optional(),
   contactId: z.string().trim().min(1).max(64).nullable().optional(),
+  leadId: z.string().trim().min(1).max(64).optional(),
   line: orderLineSchema.optional(),
-  items: z.array(orderItemEditSchema).min(1).max(200).optional(),
+  items: z.array(draftOrderItemSchema.extend({ id: orderItemEditSchema.shape.id.optional() })).max(200).optional(),
   directExpenses: z.int().nonnegative().nullish(),
   discPct: discountPctSchema.optional(),
   discAmt: moneySchema.optional(),
@@ -180,9 +219,21 @@ export const updateOrderSchema = z.object({
   validDays: positiveIntSchema.max(365).optional(),
   note: z.string().trim().max(4096).optional(),
   preset: z.string().trim().max(32).optional(),
-  planBuilder: planBuilderSchema.optional(),
+  planBuilder: planBuilderFields.nullish(),
+  quotePlan: draftQuotePlanSchema.nullish(),
   paymentBank: z.string().trim().max(64).optional(),
   paymentAccount: z.string().trim().max(128).optional(),
+}).superRefine((input, ctx) => {
+  if (input.quoteDraft && input.submit) {
+    ctx.addIssue({ code: "custom", path: ["submit"], message: "بخش‌های ناقص پیش‌فاکتور را کامل کنید." });
+  }
+  validateQuoteFields(input, ctx);
+  if (input.reviewVersion !== undefined) return;
+  input.items?.forEach((item, index) => {
+    if (!item.id) ctx.addIssue({
+      code: "custom", path: ["items", index, "id"], message: "شناسه قلم الزامی است.",
+    });
+  });
 });
 
 // --- کوئری لیست -------------------------------------------------------------
@@ -222,6 +273,7 @@ const submitActionSchema = z.object({
 const approveActionSchema = z.object({
   action: z.literal("approve"),
   note: z.string().trim().max(1024).optional(),
+  reviewVersion: z.number().int().nonnegative().optional(),
 });
 
 /** بازگشت برای اصلاح — ۲/۳→۱ با یادداشت (data-rvgo back — order.js:698). */
@@ -231,6 +283,7 @@ const returnActionSchema = z
     /** دلیل یکی از BACK_REASONS (order.js:326) یا متن آزاد. */
     reason: z.string().trim().max(192).optional(),
     note: z.string().trim().min(1).max(2048),
+    reviewVersion: z.number().int().nonnegative().optional(),
   })
   .superRefine((val, ctx) => {
     if (!val.reason && val.note.length === 0) {
@@ -245,21 +298,44 @@ const returnActionSchema = z
 /** ارسال پیش‌فاکتور برای مشتری — ۴→۵ (data-sendnow — order.js:708). */
 const sendActionSchema = z.object({
   action: z.literal("send"),
-  via: z.array(z.enum(SEND_VIAS)).min(1).max(3),
+  via: z.array(z.enum(SEND_VIAS)).min(1, "حداقل یک راه ارسال را انتخاب کنید").max(3),
+  channels: z.array(z.string().trim().min(1).max(128)).min(1).max(30).optional(),
   note: z.string().trim().max(1024).optional(),
 });
 
-/**
- * قطعی‌سازی — ۵→۶ (تولیدی) یا ۵→۹ (پرش ۶/۷/۸) — finalize (order.js:452-472).
- *
- * قوانین: نحوه توافق اجباری است (AGREED_HOW — order.js:391) و برنامه
- * پرداخت باید با کل تسویه شود (|total − sum| < ۱ ریال — order.js:147 ok4).
- * خود برنامه از preset/planBuilder ذخیره‌شده دوباره تولید می‌شود.
- */
+const agreementVersion = z.number().int().nonnegative();
+
+export const agreementChequeSchema = z.object({
+  sayad: z.string().trim().regex(/^\d{0,16}$/, "شماره صیادی باید حداکثر ۱۶ رقم باشد").default(""),
+  serial: z.string().trim().max(64).default(""),
+  bank: z.string().trim().max(64).default(""),
+  branch: z.string().trim().max(96).default(""),
+  owner: z.string().trim().max(96).default(""),
+  nid: z.string().trim().regex(/^\d{0,11}$/, "کد یا شناسه ملی باید عدد باشد").default(""),
+  acc: z.string().trim().max(48).default(""),
+  payee: z.string().trim().max(96).default(""),
+});
+
+const receiptAmount = z.number().int().positive().max(2_147_483_647);
+const agreementReceiptSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("cash"), amount: receiptAmount, date: jalaliDateSchema,
+    id: z.string().min(1).max(64).optional(), ref: z.string().trim().max(192).default("") }),
+  z.object({ kind: z.literal("cheque"), amount: receiptAmount, date: jalaliDateSchema,
+    id: z.string().min(1).max(64).optional(), cheque: agreementChequeSchema }),
+  z.object({ kind: z.literal("credit"), amount: receiptAmount, date: jalaliDateSchema }),
+]);
+
+/** Confirm the agreement using confirmed receipts or the legacy unchanged-plan input. */
 const finalizeActionSchema = z.object({
   action: z.literal("finalize"),
-  agreedHow: z.enum(AGREED_HOW.map((a) => a.key) as [string, ...string[]]),
+  agreedHow: z.enum(AGREED_HOW.map((a) => a.key), { message: "بگویید مشتری چطور تأیید کرد" }),
   agreedNote: z.string().trim().max(2048).default(""),
+  agreementVersion: agreementVersion.optional(),
+  receiptVersion: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  changesAgreed: z.boolean().optional(),
+  financeReview: z.boolean().optional(),
+  verified: z.boolean().optional(),
+  receipts: z.array(agreementReceiptSchema).min(1, "تکلیف کل مبلغ معلوم نیست").max(50).optional(),
   /**
    * جزئیات چک‌های برنامه پرداخت (فاز ۱۰) — به ترتیب ردیف‌های چک.
    * خالی/غایب یعنی چک ناقص (Q-06) که بعداً در پرونده تکمیل می‌شود.
@@ -275,6 +351,10 @@ const finalizeActionSchema = z.object({
     )
     .max(12)
     .optional(),
+}).superRefine((value, ctx) => {
+  if (value.receipts && (value.agreementVersion === undefined || !value.receiptVersion)) {
+    ctx.addIssue({ code: "custom", path: ["receiptVersion"], message: "پرونده را دوباره باز کنید." });
+  }
 });
 
 /** پذیرش تولید — ۶→۷ با تاریخ شروع/پایان (order.js:719). */
@@ -283,6 +363,7 @@ export const pacceptActionSchema = z
     action: z.literal("paccept"),
     start: jalaliDateSchema,
     end: jalaliDateSchema,
+    startNow: z.boolean().optional(),
     note: z.string().trim().max(2048).optional(),
   })
   .superRefine((val, ctx) => {
@@ -298,6 +379,7 @@ export const pacceptActionSchema = z
 /** شروع تولید — ثبت startedAt بدون تغییر مرحله (order.js:725). */
 const startProductionActionSchema = z.object({
   action: z.literal("startProduction"),
+  end: jalaliDateSchema.optional(),
 });
 
 /** پایان تولید — ۷→۸ (order.js:727 made). */
@@ -408,6 +490,9 @@ export const stageActionSchema = z.discriminatedUnion("action", [
   returnActionSchema,
   sendActionSchema,
   finalizeActionSchema,
+  z.object({ action: z.literal("extendValidity"), agreementVersion }),
+  z.object({ action: z.literal("customerDeclined"), agreementVersion,
+    reason: z.string().trim().min(1, "دلیل را انتخاب کنید").max(192), note: z.string().trim().max(512).default("") }),
   pacceptActionSchema,
   startProductionActionSchema,
   madeActionSchema,
@@ -421,6 +506,18 @@ export const stageActionSchema = z.discriminatedUnion("action", [
 ]);
 
 export type StageAction = z.infer<typeof stageActionSchema>;
+export type AgreementReceipt = z.infer<typeof agreementReceiptSchema>;
+export type AgreementCheque = z.infer<typeof agreementChequeSchema>;
+
+const storedAgreementSchema = z.object({
+  creditReceipts: z.array(z.object({ amount: receiptAmount, due: jalaliDateSchema,
+    planIndex: z.number().int().nonnegative().optional() })).default([]),
+  chequeDetails: z.record(z.string(), agreementChequeSchema).default({}),
+});
+
+export function readAgreementReceipts(value: unknown) {
+  return storedAgreementSchema.safeParse(value).data;
+}
 
 /**
  * لغو سفارش — فقط در stage ≤ ۵ توسط management/salesManager/sales مالک
@@ -435,6 +532,7 @@ export const cancelOrderSchema = z.object({
 /** ثبت پرداخت دریافتی — KIND: cash|card (core.js:242). */
 export const createPaymentSchema = z.object({
   kind: z.enum(["cash", "card"]),
+  planIndex: z.number().int().nonnegative().optional(),
   amount: positiveIntSchema,
   date: jalaliDateSchema,
   bank: z.string().trim().max(64).optional(),
@@ -469,6 +567,12 @@ export const createChequeSchema = z.object({
 
 /** ویرایش چک — وضعیت و اطلاعات بانکی (fin). */
 export const updateChequeSchema = z.object({
+  completion: z.object({
+    revision: agreementVersion,
+    due: jalaliDateSchema,
+    details: agreementChequeSchema.refine(({ sayad }) => !sayad || sayad.length === SAYAD_LENGTH,
+      { path: ["sayad"], message: "شماره صیادی باید ۱۶ رقم باشد" }),
+  }).optional(),
   status: z.enum(CHEQUE_STATUSES).optional(),
   sayad: z.string().trim().refine((v) => v === "" || /^\d{16}$/.test(v), { message: "شماره صیادی باید دقیقاً ۱۶ رقم باشد." }).optional(),
   due: jalaliDateSchema.optional(),

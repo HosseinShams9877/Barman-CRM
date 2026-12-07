@@ -9,6 +9,7 @@ import { cookies } from "next/headers";
 import { requireSession, SESSION_COOKIE } from "@core/auth";
 import { errorToResponse } from "@core/errors";
 import { requirePermission, shouldHideMoney } from "@core/permissions";
+import { requireFeature } from "@core/permissions/requirePermission";
 import { parseOrFail, faErrorMap } from "@core/validation";
 import {
   buyListQuerySchema,
@@ -33,6 +34,7 @@ export async function GET(req: Request): Promise<Response> {
     const query = parseOrFail(
       buyListQuerySchema,
       {
+        archive: url.searchParams.get("archive") ?? undefined,
         status: url.searchParams.get("status") ?? undefined,
         kind: url.searchParams.get("kind") ?? undefined,
         supplierId: url.searchParams.get("supplierId") ?? undefined,
@@ -44,6 +46,7 @@ export async function GET(req: Request): Promise<Response> {
     );
 
     // ۴) سرویس — noMoney نقش‌های فاقد money.view (R-32)
+    if (query.archive) requireFeature(session, "path:purchases");
     const result = await listBuys(toListParams(query), shouldHideMoney(session));
 
     // ۵) پاسخ
@@ -66,6 +69,11 @@ export async function POST(req: Request): Promise<Response> {
     // ۳) اعتبارسنجی — بدنه JSON
     const raw = await readJsonBody(req);
     const input = parseOrFail(createBuySchema, raw, faErrorMap);
+    if (input.draft) {
+      requirePermission(session, "money.view");
+      requireFeature(session, "path:purchases");
+    }
+    if (input.submit) requirePermission(session, "purchasing.approve");
 
     // ۴) سرویس
     const buy = await createBuy(input, {

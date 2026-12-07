@@ -1,0 +1,23 @@
+.manager-stock-review { min-width: 0; }
+.manager-stock-review .page-head { margin-block-end: 10px; }
+.manager-stock-review :is(.ld-bar, .production-tools, .depot-tabs, .depot-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.manager-stock-review :is(.ld-bar, .production-tools, .depot-tabs, .raw-exit-tabs) { margin-block-end: 10px; }
+.manager-stock-review .ld-bar input[type=search] { flex: 1; min-width: min(260px, 100%); }
+.manager-stock-review .production-tools input[type=search] { width: min(280px, 100%); }
+.manager-stock-review .depot-board { border: 1px solid var(--palette-panel-line); border-radius: 12px; padding: 14px; }
+.manager-stock-review .raw-exit-tabs { display: flex; flex-wrap: wrap; gap: 6px; width: fit-content; max-width: 100%; padding: 4px; border: 1px solid var(--palette-panel-line); border-radius: 10px; background: var(--palette-panel-accent-soft); }
+.manager-stock-review :is(.depot-tabs, .raw-exit-tabs) button[aria-pressed=true] { color: var(--palette-card); background: var(--palette-panel-accent); border-color: var(--palette-panel-accent); }
+.manager-stock-review .tbl th { background: var(--palette-panel-accent-soft); color: var(--palette-panel-ink); }
+.manager-stock-review .tbl td { vertical-align: middle; }
+.manager-stock-review .discrepancy-grid { overflow-x: auto; }
+.manager-stock-review .discrepancy-grid .tbl { table-layout: fixed; }
+.manager-stock-review .depot-secondary { display: block; color: var(--palette-panel-muted); font-size: .82em; margin-block-start: 4px; overflow-wrap: anywhere; }
+.manager-stock-review .depot-review-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-block-end: 16px; }
+.manager-stock-review .depot-review-meta > div { background: var(--palette-panel-accent-soft); border-radius: 8px; padding: 8px 12px; }
+.manager-stock-review .depot-review-meta small { display: block; color: var(--palette-panel-muted); margin-block-end: 3px; }
+.manager-stock-review .depot-decision { margin-block-start: 14px; padding: 8px 0; border: 0; min-width: 0; }
+.manager-stock-review .depot-decision legend { font-weight: 700; }
+.manager-stock-review .depot-decision label { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--palette-panel-line); border-radius: 8px; padding: 9px 12px; margin-block: 6px; cursor: pointer; }
+.manager-stock-review .depot-decision label:has(input:checked) { background: var(--palette-panel-accent-soft); border-color: var(--palette-panel-accent); }
+.manager-stock-review .depot-decision input { width: 17px; height: 17px; margin-block-start: 3px; flex: none; accent-color: var(--palette-panel-accent); }
+.manager-stock-review .depot-decision small { display: block; color: var(--palette-panel-muted); margin-block-start: 3px; }

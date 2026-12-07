@@ -25,6 +25,17 @@ export const importLeadsSchema = z.object({
   ownerId: z.string().trim().min(1).max(64).optional(),
 });
 
+export const leadImportRequestSchema = z.union([
+  importLeadsSchema,
+  z.object({
+    numbers: z.string().trim().min(1).max(12_000),
+    source: z.string().trim().min(1).max(64),
+    line: leadLineSchema,
+    preview: z.boolean(),
+    ownerId: z.never().optional(),
+  }),
+]);
+
 /** نتیجه یک ردیف CSV. */
 export type ImportRowResult = {
   /** شماره خط در فایل CSV (بدون احتساب سرتیتر). */

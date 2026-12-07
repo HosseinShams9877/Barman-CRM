@@ -11,6 +11,11 @@
 @import "./layout.css";
 @import "./utilities.css";
 @import "./panel.css";
+@import "./invoices.css";
+@import "./purchases.css";
+@import "./task-orders.css";
+@import "./quote-form.css";
+@import "./accounting.css";
 
 @source "../../app";
 @source "../../components";

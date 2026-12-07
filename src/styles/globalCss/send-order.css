@@ -1,0 +1,31 @@
+/* Stage four work area from the archived app/order.js and app/br.css. */
+.customer-send { display: grid; min-width: 0; gap: 10px; }
+.customer-send .rv-box {
+  display: grid; align-content: start; min-width: 0; gap: 10px; padding: 12px 14px;
+  border: 1px solid var(--palette-send-line); border-radius: 14px; background: var(--palette-card);
+}
+.customer-send .rv-box h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 900; }
+.customer-send .rv-box h4 i {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--palette-send-ink); color: var(--palette-card); font-size: 12.5px; font-style: normal;
+}
+.customer-send .os-link {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; padding: 10px 12px;
+  border: 1px dashed var(--palette-send-line); border-radius: 12px; background: var(--palette-date-picker-shortcut);
+}
+.customer-send .os-link .ltr { flex: 1 1 260px; min-width: 0; font-size: 12.5px; overflow-wrap: anywhere; }
+.customer-send .ad-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.customer-send .ad-o {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border: 1.5px solid var(--palette-panel-line);
+  border-radius: 999px; background: var(--palette-card); font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.customer-send .ad-o input { position: absolute; opacity: 0; pointer-events: none; }
+.customer-send .ad-o:has(input:checked) { border-color: var(--palette-send-ink); background: var(--palette-send-ink); color: var(--palette-card); }
+.customer-send .ad-o:has(input:focus-visible) { outline: 2px solid var(--palette-send-ink); outline-offset: 2px; }
+.customer-send .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.customer-send .field { min-width: 0; }
+.customer-send .os-bar { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--palette-send-line); }
+.customer-send [data-sendnow] { max-width: 100%; white-space: normal; }
+@media (max-width: 560px) {
+  .customer-send .grid2 { grid-template-columns: minmax(0, 1fr); }
+}

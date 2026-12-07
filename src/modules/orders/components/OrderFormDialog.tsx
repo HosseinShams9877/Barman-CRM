@@ -5,14 +5,16 @@
  *  - فرم تب‌بندی‌شده: مشتری / اقلام / تخفیف و هزینه / پرداخت / بازبینی.
  *  - جستجوی مشتری + ایجاد مشتری جدید داخل فرم (AccountForm تودرتو).
  *  - تعداد اعشاری بر اساس واحد محصول (م²/متر: ۱٫۵).
- *  - قیمت از کاتالوگ محصول خوانده می‌شود و دستی قابل تغییر نیست.
+ *  - فی پیش‌فاکتور با قیمت فهرست مقداردهی می‌شود و در فرم فروش قابل تغییر است.
  *  - برنامه پرداخت (پیش‌تنظیم یا دلخواه) با پیش‌نمایش سروری.
  *  - «ذخیره پیش‌نویس» و «ثبت و ارسال برای تأیید» در یک مرحله.
  */
 "use client";
 
 import { useMemo, useState } from "react";
+import { useToast } from "@components/feedback";
 import { Button, Dialog, Input, MoneyInput } from "@components/ui";
+import { Icon } from "@components/ui/Icon";
 import {
   formatToman,
   formatTomanInput,
@@ -21,10 +23,12 @@ import {
   toEnDigits,
 } from "@core/formatting";
 import { useCatalogProductsQuery } from "@modules/inventory/hooks/useCatalog";
+import { useStockQuery } from "@modules/inventory/hooks/useMoves";
 import { faErrorMap } from "@core/validation";
 import { PLAN_FIRST, PLAN_GAPS, PAYMENT_PRESETS, PAYMENT_KIND_LABELS } from "../constants";
 import {
   createOrderSchema,
+  quotePlanSchema,
   updateOrderSchema,
   type CreateOrderInput,
   type UpdateOrderInput,
@@ -32,8 +36,16 @@ import {
 import { useCreateOrderMutation, useUpdateOrderMutation } from "../hooks/useOrderMutations";
 import { useOrderPreviewQuery, type OrderPreviewParams } from "../hooks/useOrders";
 import { useAccountsQuery } from "@modules/customers/hooks/useAccounts";
+import { useAccountQuery } from "@modules/customers/hooks/useAccount";
 import { AccountForm } from "@modules/customers/components/AccountForm";
-import type { OrderDetail, OrderDetailNoMoney } from "../types/order.types";
+import { QuoteCustomerDialog } from "./QuoteCustomerDialog";
+import type { QuoteCustomer } from "../schemas/quote-customer.schema";
+import { QuoteLauncher } from "./QuoteLauncher";
+import { QuotePlanEditor } from "./QuotePlanEditor";
+import { invoiceAmount } from "../lib/invoiceDisplay";
+import { invoiceProfit } from "../lib/invoiceProfit";
+import { presetToParams, type PlanParams } from "../services/planGenerator";
+import type { OrderDetail, OrderDetailNoMoney, PlanRow } from "../types/order.types";
 
 export type OrderFormDialogProps = {
   open: boolean;
@@ -45,6 +57,9 @@ export type OrderFormDialogProps = {
   /** حساب پیش‌فرض (مثلاً از صفحه مشتری). */
   accountId?: string | null;
   canRecordCosts?: boolean;
+  canEditUnitPrice?: boolean;
+  quoteRole?: "management" | "sales";
+  onSaved?: (order: OrderDetail | OrderDetailNoMoney) => void;
 };
 
 type ItemForm = {
@@ -60,6 +75,7 @@ type ItemForm = {
 
 type FormState = {
   accountId: string;
+  contactId: string;
   line: "prod" | "agency";
   discPct: string;
   discAmt: string;
@@ -79,7 +95,7 @@ type BuilderForm = {
   rest: "cash" | "cheque" | "credit";
   n: string;
   gap: "15d" | "1m" | "2m" | "3m";
-  first: "1m" | "2m" | "3m";
+  first: "15d" | "1m" | "2m" | "3m";
 };
 
 const EMPTY_ITEM: ItemForm = {
@@ -95,6 +111,7 @@ const EMPTY_ITEM: ItemForm = {
 
 const EMPTY_FORM: FormState = {
   accountId: "",
+  contactId: "",
   line: "prod",
   discPct: "0",
   discAmt: "0",
@@ -118,10 +135,14 @@ const DEFAULT_BUILDER: BuilderForm = {
 };
 
 const TABS = ["مشتری", "اقلام", "تخفیف و هزینه", "پرداخت", "بازبینی"] as const;
+const quoteSteps = ["مشتری", "اقلام", "تخفیف و هزینه‌ها", "شرایط پرداخت", "ارسال"];
+const quoteHeadings = ["مشتری کیست؟", "چه چیزی می‌خرد؟", "تخفیف و هزینه‌های جانبی", "مشتری چطور پرداخت می‌کند؟"];
+const quoteItemColumns = ["محصول", "رنگ", "مقدار", "فی (تومان)", "مبلغ", "موجودی", ""];
+const quoteProductLines = [{ key: "prod", label: "تولیدی" }, { key: "agency", label: "نمایندگی" }];
 
 /** مقدار عددی فیلد متن — رشته خالی/نامعتبر به NaN (خطای اعتبارسنجی). */
 function num(v: string): number {
-  return v.trim().length === 0 ? Number.NaN : Number(toEnDigits(v).replace(/[,٬]/g, ""));
+  return v.trim().length === 0 ? Number.NaN : Number(toEnDigits(v).replace(/[,٬]/g, "").replace("٫", "."));
 }
 
 /** ویرایش: اقلام سفارش موجود به فرم تبدیل می‌شوند. */
@@ -149,8 +170,13 @@ export function OrderFormDialog({
   leadId = null,
   accountId = null,
   canRecordCosts = false,
+  canEditUnitPrice = false,
+  quoteRole,
+  onSaved,
 }: OrderFormDialogProps) {
   const editing = order !== null;
+  const launchQuote = quoteRole !== undefined;
+  const toast = useToast();
   const [tab, setTab] = useState(0);
   const [items, setItems] = useState<ItemForm[]>(
     order ? itemsFromOrder(order) : [{ ...EMPTY_ITEM }],
@@ -158,6 +184,7 @@ export function OrderFormDialog({
   const [form, setForm] = useState<FormState>(() => ({
     ...EMPTY_FORM,
     accountId: order?.accountId ?? accountId ?? "",
+    contactId: order?.contactId ?? "",
     line: order?.line ?? "prod",
     discPct: order && "discPct" in order ? String(order.discPct) : "0",
     discAmt: order && "discAmt" in order ? formatTomanInput(order.discAmt) : "0",
@@ -165,7 +192,7 @@ export function OrderFormDialog({
     install: order && "install" in order ? formatTomanInput(order.install) : "0",
     validDays: String(order?.validDays ?? 3),
     note: order?.note ?? "",
-    preset: order?.preset ?? "",
+    preset: order?.preset ?? (launchQuote ? "3chq" : ""),
     paymentBank: order?.paymentBank ?? "",
     paymentAccount: order?.paymentAccount ?? "",
     noVat: order?.noVat ?? false,
@@ -185,17 +212,38 @@ export function OrderFormDialog({
   const [customPlan, setCustomPlan] = useState(
     () => order !== null && order.preset === "" && order.planBuilder !== null,
   );
+  const [discountMode, setDiscountMode] = useState<"pct" | "amt">(
+    () => order && "discAmt" in order && order.discAmt && !order.discPct ? "amt" : "pct",
+  );
+  const [quoteBuilder, setQuoteBuilder] = useState<PlanParams>(() => {
+    const preset = PAYMENT_PRESETS.find((item) => item.key === form.preset);
+    return preset ? presetToParams(preset) : order?.planBuilder
+      ?? { pre: 30, preMode: "pct", preAmt: 0, rest: "cheque", n: 3, gap: "1m", first: "1m" };
+  });
+  const [manualPlan, setManualPlan] = useState<PlanRow[] | null>(() => {
+    if (!order || !("calc" in order)) return null;
+    return order.quotePlan ?? (!order.preset && !order.planBuilder && order.invoicePlan?.length ? order.invoicePlan : null);
+  });
   const [search, setSearch] = useState("");
   const [newCustomerOpen, setNewCustomerOpen] = useState(false);
+  const [quoteCustomers, setQuoteCustomers] = useState<QuoteCustomer[]>([]);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const createOrder = useCreateOrderMutation();
   const updateOrder = useUpdateOrderMutation();
   const accounts = useAccountsQuery({ page: 1, pageSize: 200, q: "", includeInactive: false, active: true });
-  const catalog = useCatalogProductsQuery();
+  const customer = useAccountQuery(launchQuote && form.accountId ? form.accountId : null);
+  const contacts = customer.data?.contacts ?? [];
+  const contactId = form.contactId || contacts[0]?.id || "";
+  const quoteCustomer = quoteCustomers.find((entry) => entry.id === form.accountId);
+  const attachedLeadId = quoteCustomer?.leadId ?? leadId;
+  const catalog = useCatalogProductsQuery(true, launchQuote ? "quote" : undefined);
+  const stock = useStockQuery("depot", launchQuote);
   const pending = createOrder.isPending || updateOrder.isPending;
 
   const productOf = (id: string) => catalog.data?.items.find((p) => p.id === id);
+  const quoteLine = productOf(items.find((item) => item.productId)?.productId ?? "")?.line === "agency" ? "agency" : "prod";
+  const line = launchQuote ? quoteLine : form.line;
 
   const accountOptions = useMemo(() => {
     const list = accounts.data?.items ?? [];
@@ -219,21 +267,22 @@ export function OrderFormDialog({
   };
 
   const removeItem = (index: number): void => {
-    setItems((rows) => (rows.length > 1 ? rows.filter((_, i) => i !== index) : rows));
+    setItems((rows) => rows.length > 1 ? rows.filter((_, i) => i !== index) : launchQuote ? [{ ...EMPTY_ITEM }] : rows);
   };
 
-  const buildItems = () =>
-    items.map((it) => ({
+  const buildItems = (incompleteDraft = false) =>
+    items.filter((item) => !launchQuote || item.productId).map((it) => ({
       ...(it.id.length > 0 ? { id: it.id } : {}),
       productId: it.productId.trim(),
-      qty: num(it.qty),
-      price: num(it.price),
+      qty: incompleteDraft ? num(it.qty) || 0 : num(it.qty),
+      price: incompleteDraft ? num(it.price) || 0 : num(it.price),
       discount: it.discount.trim().length === 0 ? 0 : num(it.discount),
       color: it.color.trim(),
       ...(canRecordCosts ? { unitCost: it.unitCost ? parseTomanInputToRial(it.unitCost) : null } : {}),
     }));
 
   const planBuilder = useMemo(() => {
+    if (launchQuote) return form.preset ? undefined : quoteBuilder;
     if (!customPlan) return undefined;
     return {
       pre: num(builder.pre) || 0,
@@ -244,15 +293,15 @@ export function OrderFormDialog({
       gap: builder.gap,
       first: builder.first,
     };
-  }, [customPlan, builder]);
+  }, [customPlan, builder, form.preset, launchQuote, quoteBuilder]);
 
   const previewParams: OrderPreviewParams | null = useMemo(() => {
-    if (tab !== 3) return null;
+    if (!launchQuote && tab !== 3) return null;
     const built = buildItems();
     const valid = built.length > 0 && built.every((it) => it.productId.length > 0 && it.qty > 0 && it.price > 0);
     if (!valid) return null;
     return {
-      line: form.line,
+      line,
       items: built as OrderPreviewParams["items"],
       discPct: num(form.discPct) || 0,
       discAmt: parseTomanInputToRial(form.discAmt) || 0,
@@ -261,13 +310,15 @@ export function OrderFormDialog({
       noVat: form.noVat,
       validDays: Math.max(1, Math.round(num(form.validDays) || 3)),
       preset: customPlan ? "" : form.preset,
-      ...(planBuilder ? { planBuilder } : {}),
+      ...(planBuilder ? { planBuilder: {
+        ...planBuilder, preAmt: planBuilder.preMode === "amt" ? Math.max(1, planBuilder.preAmt) : planBuilder.preAmt,
+      } } : {}),
     };
     // buildItems از items/form مشتق است؛ وابستگی‌های مستقیم کافی‌اند.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, items, form, customPlan, planBuilder, canRecordCosts]);
+  }, [tab, items, form, customPlan, planBuilder, canRecordCosts, launchQuote, line]);
 
-  const preview = useOrderPreviewQuery(previewParams);
+  const preview = useOrderPreviewQuery(previewParams, launchQuote);
 
   /** خطای هر فیلد را به تب مربوطه نگاشت می‌کند (UX). */
   const tabOfError = (key: string): number => {
@@ -279,6 +330,15 @@ export function OrderFormDialog({
 
   const handleSave = (submit: boolean): void => {
     setFieldErrors({});
+    const finish = (saved: OrderDetail | OrderDetailNoMoney) => {
+      if (launchQuote) {
+        const message = submit ? "پیش‌فاکتور ارسال شد." : editing && order.stage > 1
+          ? "تغییرات ذخیره شد." : "پیش‌نویس ذخیره شد.";
+        toast.push(message, "success");
+      }
+      if (editing) onSaved?.(saved);
+      onClose();
+    };
     if (submit && form.accountId.length === 0) {
       setFieldErrors({ accountId: "برای ارسال پیش‌فاکتور، مشتری را انتخاب کنید." });
       setTab(0);
@@ -286,10 +346,15 @@ export function OrderFormDialog({
     }
 
     if (editing && order !== null) {
+      const quoteDraft = launchQuote && order.stage === 1 && !submit;
       const payload: UpdateOrderInput = {
         accountId: form.accountId.length > 0 ? form.accountId : null,
-        line: form.line,
-        items: buildItems() as UpdateOrderInput["items"],
+        ...(launchQuote ? { contactId: contactId || null, quotePlan: manualPlan, reviewVersion: order.updatedAt } : {}),
+        ...(quoteCustomer ? { leadId: quoteCustomer.leadId } : {}),
+        ...(quoteDraft ? { quoteDraft } : {}),
+        ...(submit ? { submit: true } : {}),
+        line,
+        items: buildItems(quoteDraft) as UpdateOrderInput["items"],
         ...(canRecordCosts ? { directExpenses: form.directExpenses ? parseTomanInputToRial(form.directExpenses) : null } : {}),
         discPct: num(form.discPct),
         discAmt: parseTomanInputToRial(form.discAmt),
@@ -299,7 +364,7 @@ export function OrderFormDialog({
         validDays: num(form.validDays),
         note: form.note.trim(),
         preset: customPlan ? "" : form.preset,
-        ...(planBuilder ? { planBuilder } : {}),
+        ...(launchQuote ? { planBuilder: planBuilder ?? null } : planBuilder ? { planBuilder } : {}),
         paymentBank: form.paymentBank.trim(),
         paymentAccount: form.paymentAccount.trim(),
       };
@@ -310,15 +375,18 @@ export function OrderFormDialog({
         setTab(tabOfError(Object.keys(errors)[0] ?? ""));
         return;
       }
-      updateOrder.mutate({ id: order.id, data: parsed.data }, { onSuccess: () => onClose() });
+      updateOrder.mutate({ id: order.id, data: parsed.data }, { onSuccess: finish });
       return;
     }
 
+    const quoteDraft = launchQuote && !submit;
     const payload: CreateOrderInput = {
       ...(form.accountId.length > 0 ? { accountId: form.accountId } : {}),
-      ...(leadId && leadId.length > 0 ? { leadId } : {}),
-      line: form.line,
-      items: buildItems() as CreateOrderInput["items"],
+      ...(launchQuote && contactId ? { contactId } : {}),
+      ...(attachedLeadId ? { leadId: attachedLeadId } : {}),
+      line,
+      items: buildItems(quoteDraft) as CreateOrderInput["items"],
+      ...(quoteDraft ? { quoteDraft } : {}),
       ...(canRecordCosts ? { directExpenses: form.directExpenses ? parseTomanInputToRial(form.directExpenses) : null } : {}),
       discPct: num(form.discPct),
       discAmt: parseTomanInputToRial(form.discAmt),
@@ -329,6 +397,7 @@ export function OrderFormDialog({
       note: form.note.trim(),
       preset: customPlan ? "" : form.preset,
       ...(planBuilder ? { planBuilder } : {}),
+      ...(launchQuote && manualPlan ? { quotePlan: manualPlan } : {}),
       paymentBank: form.paymentBank.trim(),
       paymentAccount: form.paymentAccount.trim(),
       submit,
@@ -340,48 +409,46 @@ export function OrderFormDialog({
       setTab(tabOfError(Object.keys(errors)[0] ?? ""));
       return;
     }
-    createOrder.mutate(parsed.data, { onSuccess: () => onClose() });
+    createOrder.mutate(parsed.data, { onSuccess: finish });
   };
 
   const serverError = createOrder.error?.message ?? updateOrder.error?.message ?? null;
+  const priceReady = previewParams !== null;
+  const calc = priceReady ? preview.data?.calc : undefined;
+  const rows = manualPlan ?? preview.data?.plan.rows ?? [];
+  const planReady = Boolean(calc && rows.length && !preview.isPlaceholderData && !preview.isError
+    && rows.reduce((total, row) => total + row.amount, 0) === calc.total
+    && (!manualPlan || quotePlanSchema.safeParse(manualPlan).success)
+    && (!planBuilder || planBuilder.preMode !== "amt" || planBuilder.preAmt > 0));
+  const discountCap = preview.data?.discountCap;
+  const discountPct = calc?.sub ? Math.round(calc.disc * 1000 / calc.sub) / 10 : 0;
+  const overDiscount = typeof discountCap === "number" && Math.max(num(form.discPct) || 0, discountPct) > discountCap;
+  const completion = [Boolean(form.accountId), priceReady, Boolean(calc) && !preview.isPlaceholderData && !overDiscount, planReady];
+  const missing = completion.filter((completed) => !completed).length;
+  const quoteProfit = calc && canRecordCosts ? invoiceProfit(calc.net, {
+    directExpenses: form.directExpenses ? parseTomanInputToRial(form.directExpenses) : null,
+    items: buildItems(),
+  }).net : null;
+  const stepProps = (index: number) => launchQuote ? {
+    id: "pf-s" + (index + 1), className: "card os-sec pf-s" + (completion[index] ? " ok" : ""),
+  } : { role: "tabpanel", hidden: tab !== index, className: index === 1 ? "stack gap-2" : "stack gap-3" };
+  const stepHeader = (index: number) => launchQuote && <header className="pf-sh">
+    <i>{completion[index] ? <Icon name="checkCircle" size="icon-sm" /> : toFaDigits(index + 1)}</i>
+    <div><h3>{quoteHeadings[index]}</h3></div>
+  </header>;
+  const footer = <div className="flex flex-wrap items-center gap-2">
+    <Button type="button" variant="ghost" size="sm" onClick={() => setTab((t) => Math.max(0, t - 1))} disabled={tab === 0 || pending}>مرحله قبل</Button>
+    <Button type="button" variant="ghost" size="sm" onClick={() => setTab((t) => Math.min(TABS.length - 1, t + 1))} disabled={tab === TABS.length - 1 || pending}>مرحله بعد</Button>
+    <span className="grow" />
+    <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>انصراف</Button>
+    <Button type="button" variant="ghost" isLoading={pending} onClick={() => handleSave(false)}>{editing ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}</Button>
+    {!editing && <Button type="button" isLoading={pending} onClick={() => handleSave(true)}>ثبت و ارسال برای تأیید</Button>}
+  </div>;
 
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      size={editing ? "lg" : "full"}
-      title={editing ? `ویرایش پیش‌فاکتور ${order?.id}` : "پیش‌فاکتور جدید"}
-      description={
-        editing
-          ? "ویرایش فقط در مراحل ۱ تا ۵ مجاز است (سرور بررسی می‌کند)."
-          : "بخش‌ها را به ترتیب پر کنید؛ در پایان پیش‌نویس را ذخیره یا برای تأیید ارسال کنید."
-      }
-      footer={
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={() => setTab((t) => Math.max(0, t - 1))} disabled={tab === 0 || pending}>
-            مرحله قبل
-          </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setTab((t) => Math.min(TABS.length - 1, t + 1))} disabled={tab === TABS.length - 1 || pending}>
-            مرحله بعد
-          </Button>
-          <span className="grow" />
-          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
-            انصراف
-          </Button>
-          <Button type="button" variant="ghost" isLoading={pending} onClick={() => handleSave(false)}>
-            {editing ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}
-          </Button>
-          {!editing ? (
-            <Button type="button" isLoading={pending} onClick={() => handleSave(true)}>
-              ثبت و ارسال برای تأیید
-            </Button>
-          ) : null}
-        </div>
-      }
-    >
+  const content = <>
       <form
         id="order-form"
-        className="stack gap-4"
+        className={launchQuote ? "quote-form" : "stack gap-4"}
         onSubmit={(e) => {
           e.preventDefault();
           handleSave(false);
@@ -394,7 +461,12 @@ export function OrderFormDialog({
           </p>
         ) : null}
 
-        <nav className="seg-tabs" role="tablist" aria-label="بخش‌های پیش‌فاکتور">
+        {launchQuote ? <><nav className="pf-nav" aria-label="مراحل ساخت پیش‌فاکتور">
+          {quoteSteps.map((step, i) => <a key={step} href={`#pf-s${i + 1}`} className={completion[i] ? "ok" : undefined}
+            onClick={(event) => { event.preventDefault(); document.getElementById(`pf-s${i + 1}`)?.scrollIntoView({ block: "start" }); }}>
+            <i>{completion[i] ? <Icon name="checkCircle" size="icon-sm" /> : toFaDigits(i + 1)}</i>{step}</a>)}
+        </nav><p className="pf-guide"><Icon name="help" size="icon-sm" />از بالا به پایین پر کنید. هر بخش که کامل شود تیک سبز می‌خورد و در آخر دکمه «ارسال» فعال می‌شود.</p></>
+          : <nav className="seg-tabs" role="tablist" aria-label="بخش‌های پیش‌فاکتور">
           {TABS.map((label, i) => (
             <button
               key={label}
@@ -407,12 +479,13 @@ export function OrderFormDialog({
               {label}
             </button>
           ))}
-        </nav>
+        </nav>}
 
         {/* ۱) مشتری */}
-        <section role="tabpanel" aria-label="مشتری" hidden={tab !== 0} className="stack gap-3">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="field">
+        <section aria-label="مشتری" {...stepProps(0)}>
+          {stepHeader(0)}
+          <div className={launchQuote ? "grid2" : "grid gap-4 sm:grid-cols-2"}>
+            {!launchQuote && <div className="field">
               <label className="field-label" htmlFor="order-search">
                 جستجوی مشتری
               </label>
@@ -425,22 +498,24 @@ export function OrderFormDialog({
                 placeholder="نام، شناسه یا شماره تلفن"
                 disabled={pending}
               />
-            </div>
+            </div>}
             <div className="field">
               <label className="field-label" htmlFor="order-account">
-                مشتری (حساب)
+                {launchQuote ? "مشتری *" : "مشتری (حساب)"}
               </label>
               <select
                 id="order-account"
                 className="select"
                 value={form.accountId}
-                onChange={(e) => setForm((f) => ({ ...f, accountId: e.target.value }))}
+                onChange={(e) => setForm((f) => ({ ...f, accountId: e.target.value, contactId: "" }))}
                 disabled={pending}
               >
-                <option value="">— بدون مشتری (بعداً) —</option>
-                {accountOptions.map((a) => (
+                <option value="">{launchQuote ? "انتخاب مشتری" : "— بدون مشتری (بعداً) —"}</option>
+                {quoteCustomer && !accountOptions.some((entry) => entry.id === quoteCustomer.id) &&
+                  <option value={quoteCustomer.id}>{quoteCustomer.name}</option>}
+                {accountOptions.filter((account) => !launchQuote || account.kind !== "unknown" || account.id === form.accountId).map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.name.length > 0 ? a.name : a.id}
+                    {a.name.length > 0 ? a.name : a.id}{launchQuote && a.city ? " — " + a.city : ""}
                   </option>
                 ))}
               </select>
@@ -450,10 +525,19 @@ export function OrderFormDialog({
                 </p>
               ) : null}
             </div>
+            {launchQuote && <label className="field"><span>پیش‌فاکتور به نام</span>
+              <select className="select" id="order-contact" value={contactId} disabled={pending || !form.accountId}
+                onChange={(event) => setForm((prior) => ({ ...prior, contactId: event.target.value }))}>
+                {!contacts.length && <option value="">—</option>}
+                {contacts.map((contact) => <option value={contact.id} key={contact.id}>{contact.name} — {contact.role}</option>)}
+              </select>
+            </label>}
           </div>
+          {launchQuote ? <button type="button" className="linkish pf-new-customer" data-newcust
+            onClick={() => setNewCustomerOpen(true)} disabled={pending}>افزودن مشتری تازه</button> : <>
           <div className="flex flex-wrap items-center gap-3">
             <Button type="button" variant="ghost" size="sm" onClick={() => setNewCustomerOpen(true)} disabled={pending}>
-              + مشتری جدید
+              {launchQuote ? "افزودن مشتری تازه" : "+ مشتری جدید"}
             </Button>
             <div className="field">
               <label className="field-label" htmlFor="order-line">
@@ -472,11 +556,57 @@ export function OrderFormDialog({
             </div>
           </div>
           <p className="field-hint">مشتری در زمان «ارسال برای تأیید» اجباری می‌شود.</p>
+          </>}
         </section>
 
         {/* ۲) اقلام */}
-        <section role="tabpanel" aria-label="اقلام" hidden={tab !== 1} className="stack gap-2">
-          {items.map((it, i) => {
+        <section aria-label="اقلام" {...stepProps(1)}>
+          {stepHeader(1)}
+          {launchQuote ? <div className="table-wrap pf-items-wrap"><table className="tbl os-ed">
+            <thead><tr>{quoteItemColumns.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+            <tbody>{items.map((item, i) => {
+              const product = productOf(item.productId);
+              const qty = num(item.qty);
+              const price = num(item.price);
+              const free = stock.data?.find((row) => row.itemId === item.productId)?.free ?? 0;
+              const productColors = Array.isArray(product?.colors) ? product.colors as string[] : [];
+              const invalid = product && (!(qty > 0) || !(price > 0));
+              return <tr key={item.key} className={invalid ? "pf-item-invalid" : undefined}>
+                <td><select id={`item-product-${i}`} className="select" aria-label="محصول" data-it={i} data-k="pid"
+                  value={item.productId} disabled={pending} onChange={(event) => {
+                    const next = productOf(event.target.value);
+                    const colors = Array.isArray(next?.colors) ? next.colors : [];
+                    setItem(i, { productId: event.target.value, price: String(next?.price ?? ""), color: colors[0] ?? "", unitCost: "" });
+                  }}>
+                  <option value="">انتخاب محصول</option>
+                  {quoteProductLines.map(({ key, label }) => <optgroup label={label} key={key}>
+                    {catalog.data?.items.filter((product) => product.line === key).map((product) =>
+                      <option value={product.id} key={product.id}>{product.name} — {product.code}</option>)}
+                  </optgroup>)}
+                </select>{invalid && <small className="red-t">مقدار و فی باید بیشتر از صفر باشند.</small>}</td>
+                <td><select className="select" id={`item-color-${i}`} aria-label="رنگ" data-it={i} data-k="color"
+                  value={item.color} disabled={pending} onChange={(event) => setItem(i, { color: event.target.value })}>
+                  {productColors.length ? productColors.map((color) => <option key={color}>{color}</option>) : <option value="">—</option>}
+                </select></td>
+                <td><span className="os-qty"><input id={`item-qty-${i}`} className="input" inputMode="decimal" aria-label="مقدار"
+                  data-it={i} data-k="qty" value={item.qty} disabled={pending} onChange={(event) => setItem(i, { qty: event.target.value })} />
+                  <small>{product?.unit}</small></span></td>
+                <td><MoneyInput id={`item-price-${i}`} value={formatTomanInput(item.price)} aria-label="فی"
+                  onChange={(value) => setItem(i, { price: value ? String(parseTomanInputToRial(value)) : "" })} disabled={pending} />
+                  {typeof product?.price === "number" && price < product.price && <small className="orange-t">
+                    کمتر از قیمت فهرست ({invoiceAmount(product.price)})
+                  </small>}</td>
+                <td><b>{invoiceAmount((qty || 0) * (price || 0))}</b></td>
+                <td>{product && qty > 0 && stock.data && (free >= qty
+                  ? <span className="chip green">موجود در انبار</span>
+                  : product.line === "prod" ? <span className="chip orange">
+                    {free > 0 && toFaDigits(Math.round(free)) + " موجود · "}{toFaDigits(Math.round(qty - free))} {product.unit} نیاز به تولید
+                  </span> : <span className="chip red">کسری {toFaDigits(Math.round(qty - free))} {product.unit} (نمایندگی)</span>)}</td>
+                <td><button type="button" className="icon-btn" data-del={i} aria-label="حذف ردیف"
+                  disabled={pending} onClick={() => removeItem(i)}><Icon name="x" size="icon-sm" /></button></td>
+              </tr>;
+            })}</tbody>
+          </table></div> : items.map((it, i) => {
             const product = productOf(it.productId);
             const qty = num(it.qty);
             const price = num(it.price);
@@ -542,11 +672,9 @@ export function OrderFormDialog({
                   <MoneyInput
                     id={`item-price-${i}`}
                     value={formatTomanInput(it.price)}
-                    onChange={() => {
-                      /* قیمت فقط از کاتالوگ می‌آید — قابل ویرایش نیست */
-                    }}
-                    aria-label="قیمت از کاتالوگ"
-                    readOnly
+                    onChange={(value) => setItem(i, { price: value ? String(parseTomanInputToRial(value)) : "" })}
+                    aria-label={canEditUnitPrice ? "فی" : "قیمت از کاتالوگ"}
+                    readOnly={!canEditUnitPrice}
                     disabled={pending}
                     required
                   />
@@ -610,17 +738,61 @@ export function OrderFormDialog({
               {itemsFieldError(fieldErrors)}
             </p>
           ) : null}
-          <Button type="button" variant="ghost" size="sm" onClick={addItem} disabled={pending}>
+          {launchQuote ? <button type="button" className="btn btn-sm" data-add onClick={addItem} disabled={pending}>
+            <Icon name="plus" size="icon-sm" />افزودن محصول
+          </button> : <><Button type="button" variant="ghost" size="sm" onClick={addItem} disabled={pending}>
             + افزودن قلم
           </Button>
           <p className="field-hint">
             قیمت هر قلم از کاتالوگ محصول خوانده می‌شود و دستی تغییر نمی‌کند. تعداد می‌تواند
             اعشاری باشد (مثلاً ۱٫۵ مترمربع).
           </p>
+          </>}
         </section>
 
         {/* ۳) تخفیف و هزینه */}
-        <section role="tabpanel" aria-label="تخفیف و هزینه" hidden={tab !== 2} className="stack gap-3">
+        <section aria-label="تخفیف و هزینه" {...stepProps(2)}>
+          {stepHeader(2)}
+          {launchQuote ? <>
+            <div className="pf-disc">
+              <div className="field"><span>تخفیف {typeof discountCap === "number" && <small className="muted">(سقف شما {toFaDigits(discountCap)}٪)</small>}</span><div className="pf-dm">
+                <div className="ad-seg">{(["pct", "amt"] as const).map((mode) => <label className="ad-o" key={mode}>
+                  <input type="radio" name="d-dm" value={mode} checked={discountMode === mode} onChange={() => {
+                    setDiscountMode(mode);
+                    setForm((prior) => ({ ...prior, discPct: mode === "pct" && calc?.sub ? String(Math.round(calc.disc * 100 / calc.sub)) : "0",
+                      discAmt: mode === "amt" ? formatToman(calc?.disc ?? 0) : "0" }));
+                  }} /><span>{mode === "pct" ? "درصد" : "مبلغ"}</span>
+                </label>)}</div>
+                {discountMode === "pct" ? <label className="os-qty"><input id="d-disc" className="input" inputMode="decimal" aria-label="درصد تخفیف"
+                  value={form.discPct} disabled={pending} onChange={(event) => setForm((prior) => ({ ...prior, discPct: event.target.value }))} /><small>٪</small></label>
+                  : <MoneyInput id="d-disca" aria-label="مبلغ تخفیف" value={form.discAmt} disabled={pending}
+                    onChange={(discAmt) => setForm((prior) => ({ ...prior, discAmt }))} />}
+              </div>
+              {calc && calc.disc > 0 && <small className={overDiscount ? "red-t" : "muted"}>
+                معادل {discountMode === "amt" ? toFaDigits(discountPct) + "٪" : invoiceAmount(calc.disc) + " تومان"}
+                {overDiscount && " — بیشتر از سقف مجاز شما"}
+              </small>}
+              {(fieldErrors.discPct || fieldErrors.discAmt) && <p className="field-error" role="alert">{fieldErrors.discPct || fieldErrors.discAmt}</p>}</div>
+              <MoneyInput id="d-ship" label="هزینه حمل" value={form.ship} error={fieldErrors.ship} disabled={pending}
+                onChange={(ship) => setForm((prior) => ({ ...prior, ship }))} />
+              <MoneyInput id="d-inst" label="هزینه نصب" value={form.install} error={fieldErrors.install} disabled={pending}
+                onChange={(install) => setForm((prior) => ({ ...prior, install }))} />
+              <label className="field"><span>اعتبار پیش‌فاکتور</span><select className="select" id="d-valid" value={form.validDays} disabled={pending}
+                onChange={(event) => setForm((prior) => ({ ...prior, validDays: event.target.value }))}>
+                {[1, 3, 7, 15].map((days) => <option key={days} value={days}>{toFaDigits(days)} روز</option>)}
+              </select></label>
+            </div>
+            <label className="ld-ck"><input type="checkbox" id="d-novat" checked={form.noVat} disabled={pending}
+              onChange={(event) => setForm((prior) => ({ ...prior, noVat: event.target.checked }))} /> بدون مالیات بر ارزش افزوده</label>
+            <dl className="os-tot">
+              <div><dt>جمع اقلام</dt><dd>{invoiceAmount(calc?.sub ?? 0)}</dd></div>
+              {calc && calc.disc > 0 && <div><dt>تخفیف ({toFaDigits(discountPct)}٪)</dt><dd>−{invoiceAmount(calc.disc)}</dd></div>}
+              {Number(parseTomanInputToRial(form.ship)) > 0 && <div><dt>هزینه حمل</dt><dd>{invoiceAmount(parseTomanInputToRial(form.ship))}</dd></div>}
+              {Number(parseTomanInputToRial(form.install)) > 0 && <div><dt>هزینه نصب</dt><dd>{invoiceAmount(parseTomanInputToRial(form.install))}</dd></div>}
+              <div><dt>مالیات</dt><dd>{calc?.vat ? invoiceAmount(calc.vat) : "ندارد"}</dd></div>
+              <div><dt>جمع کل</dt><dd>{invoiceAmount(calc?.total ?? 0)} تومان</dd></div>
+            </dl>
+          </> : <>
           {canRecordCosts ? <MoneyInput label="هزینهٔ مستقیم فاکتور (تومان، اختیاری)" name="directExpenses"
             value={form.directExpenses} onChange={(value) => setForm((draft) => ({ ...draft, directExpenses: value }))} /> : null}
           <div className="grid gap-4 sm:grid-cols-3">
@@ -706,10 +878,31 @@ export function OrderFormDialog({
               disabled={pending}
             />
           </div>
+          </>}
         </section>
 
         {/* ۴) پرداخت */}
-        <section role="tabpanel" aria-label="پرداخت" hidden={tab !== 3} className="stack gap-3">
+        <section aria-label="پرداخت" {...stepProps(3)}>
+          {stepHeader(3)}
+          {launchQuote ? <>
+            {calc && calc.total > 0 ? <QuotePlanEditor total={calc.total} builder={quoteBuilder} preset={form.preset}
+              automaticRows={preview.data?.plan.rows ?? []} manualRows={manualPlan} pending={pending}
+              onPreset={(preset) => {
+                setForm((prior) => ({ ...prior, preset: preset.key }));
+                setQuoteBuilder(presetToParams(preset));
+                setManualPlan(null);
+              }}
+              onBuilder={(patch) => {
+                setForm((prior) => ({ ...prior, preset: "" }));
+                setQuoteBuilder((prior) => ({ ...prior, ...patch }));
+                setManualPlan(null);
+              }}
+              onRows={setManualPlan} />
+              : <p className="hint">اول اقلام را وارد کنید تا مبلغ کل معلوم شود.</p>}
+            {preview.isError && <p className="field-error" role="alert">{preview.error.message}</p>}
+            {Object.entries(fieldErrors).filter(([key]) => key.startsWith("quotePlan") || key.startsWith("planBuilder"))
+              .slice(0, 1).map(([key, message]) => <p key={key} className="field-error" role="alert">{message}</p>)}
+          </> : <>
           <div className="pf-presets">
             {PAYMENT_PRESETS.map((p) => (
               <button
@@ -863,10 +1056,38 @@ export function OrderFormDialog({
             )}
             {preview.isError ? <p className="field-error">{preview.error?.message}</p> : null}
           </div>
+          </>}
+          {launchQuote && <label className="field"><span>توضیحات برای مشتری (اختیاری)</span>
+            <textarea className="input" id="order-note" rows={2} value={form.note} disabled={pending}
+              placeholder="مثلاً زمان تحویل ۷ روز کاری پس از تأیید؛ نصب جداگانه محاسبه می‌شود"
+              onChange={(event) => setForm((prior) => ({ ...prior, note: event.target.value }))} />
+          </label>}
         </section>
 
         {/* ۵) بازبینی */}
-        <section role="tabpanel" aria-label="بازبینی" hidden={tab !== 4} className="stack gap-3">
+        {launchQuote && canRecordCosts && <details className="pf-profit card">
+          <summary>سود خالص فاکتور · برآوردی · ریز محاسبه <strong id="pf-profit-value">
+            {quoteProfit === null ? "بهای تمام‌شده ناقص است" : invoiceAmount(quoteProfit) + " تومان"}
+          </strong></summary>
+          <div className="grid2"><MoneyInput label="هزینهٔ مستقیم فاکتور (تومان، اختیاری)" name="directExpenses"
+            value={form.directExpenses} onChange={(value) => setForm((draft) => ({ ...draft, directExpenses: value }))} /></div>
+          <div className="grid2">{items.map((item, index) => {
+            const product = productOf(item.productId);
+            return product && <MoneyInput key={item.key} label={"بهای واحد · " + product.name + " · ردیف " + toFaDigits(index + 1)}
+              name={"cost-" + index} value={item.unitCost} onChange={(value) => setItem(index, { unitCost: value })} />;
+          })}</div>
+          <p className="hint">فروش پس از تخفیف، با درآمد حمل و نصب و بدون مالیات، منهای بهای تمام‌شده و هزینه‌های مستقیم.</p>
+        </details>}
+        {launchQuote ? <div className="pf-foot" id="pf-s5">
+          <div className="pf-ft"><small>جمع کل</small><b>{formatToman(preview.data?.calc.total ?? 0)} <small>تومان</small></b>
+            <span>{missing ? `${toFaDigits(missing)} بخش مانده · ابتدا «${quoteSteps[completion.indexOf(false)]}» را تکمیل کنید`
+              : quoteRole === "management" ? "آماده ذخیره" : "آماده ارسال"}</span></div>
+          <Button type="button" data-dsave="" variant="ghost" isLoading={pending} disabled={Boolean(order && order.stage >= 2 && missing > 0)}
+            onClick={() => handleSave(false)}
+            leadingIcon={<Icon name="download" size="icon-sm" />}>{editing && order.stage > 1 ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}</Button>
+          {quoteRole === "sales" && (!order || order.stage === 1) && <Button type="button" data-dsend="" disabled={missing > 0} isLoading={pending} onClick={() => handleSave(true)}
+            leadingIcon={<Icon name="send" size="icon-sm" />}>ارسال برای مدیر فروش</Button>}
+        </div> : <section role="tabpanel" aria-label="بازبینی" hidden={tab !== 4} className="stack gap-3">
           <dl className="bom-totals">
             <div>
               <dt>مشتری</dt>
@@ -895,22 +1116,33 @@ export function OrderFormDialog({
             برای دیدن مبلغ نهایی و برنامه، تب «پرداخت» را باز کنید. «ثبت و ارسال برای تأیید»
             پیش‌فاکتور را در همان مرحله به صف تأیید می‌فرستد.
           </p>
-        </section>
+        </section>}
       </form>
 
-      {newCustomerOpen ? (
+      {newCustomerOpen ? launchQuote ? <QuoteCustomerDialog line={line} orderId={order?.id} onClose={() => setNewCustomerOpen(false)}
+        onCreated={(created) => {
+          setQuoteCustomers((current) => [...current, created]);
+          setForm((f) => ({ ...f, accountId: created.id, contactId: created.contactId }));
+          setSearch("");
+          setNewCustomerOpen(false);
+        }} /> : (
         <AccountForm
           open={newCustomerOpen}
           onClose={() => setNewCustomerOpen(false)}
           account={null}
           onCreated={(created) => {
-            setForm((f) => ({ ...f, accountId: created.id }));
+            setForm((f) => ({ ...f, accountId: created.id, contactId: "" }));
             setNewCustomerOpen(false);
           }}
         />
       ) : null}
-    </Dialog>
-  );
+  </>;
+  if (launchQuote) return <QuoteLauncher open={open} onClose={onClose}>{content}</QuoteLauncher>;
+  return <Dialog open={open} onClose={onClose} size={editing ? "lg" : "full"}
+    title={editing ? `ویرایش پیش‌فاکتور ${order?.id}` : "پیش‌فاکتور جدید"}
+    description={editing ? "ویرایش فقط در مراحل ۱ تا ۵ مجاز است (سرور بررسی می‌کند)."
+      : "بخش‌ها را به ترتیب پر کنید؛ در پایان پیش‌نویس را ذخیره یا برای تأیید ارسال کنید."}
+    footer={footer}>{content}</Dialog>;
 }
 
 /** اولین پیام خطای آرایه اقلام یا یکی از اقلام آن (مثلاً items.0.price). */

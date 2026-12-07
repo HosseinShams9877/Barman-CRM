@@ -15,7 +15,21 @@ import { errorToResponse } from "@core/errors";
 import { requirePermission, shouldHideMoney } from "@core/permissions";
 import { faErrorMap, idParamSchema, parseOrFail } from "@core/validation";
 import { updateChequeSchema } from "@modules/orders/schemas/order.schema";
-import { updateCheque } from "@modules/orders/services/payment.service";
+import { readChequeCompletion, updateCheque } from "@modules/orders/services/payment.service";
+
+const chequeParams = idParamSchema.extend({ cid: idParamSchema.shape.id });
+
+export async function GET(_req: Request, ctx: { params: Promise<{ id: string; cid: string }> }): Promise<Response> {
+  try {
+    const store = await cookies();
+    const session = await requireSession(store.get(SESSION_COOKIE)?.value);
+    requirePermission(session, "finance.edit");
+    const { id, cid } = parseOrFail(chequeParams, await ctx.params, faErrorMap);
+    return NextResponse.json(await readChequeCompletion(id, cid, session));
+  } catch (failure) {
+    return errorToResponse(failure);
+  }
+}
 
 /** PATCH /api/orders/[id]/cheques/[cid] — وضعیت بانکی و اطلاعات چک. */
 export async function PATCH(
@@ -32,7 +46,7 @@ export async function PATCH(
 
     // ۳) اعتبارسنجی — پارامتر مسیر + بدنه
     const { id, cid } = parseOrFail(
-      idParamSchema.extend({ cid: idParamSchema.shape.id }),
+      chequeParams,
       await ctx.params,
       faErrorMap,
     );

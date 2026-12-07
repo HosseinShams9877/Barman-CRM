@@ -37,10 +37,18 @@ export type BuyItemRow = {
   qty: number;
   /** قیمت واحد به ریال — عدد صحیح (CD-13). */
   price: number;
+  salePrice?: number | null;
 };
 
 /** قلم خرید — نسخه noMoney (بدون قیمت). */
-export type BuyItemRowNoMoney = Omit<BuyItemRow, "price">;
+export type BuyItemRowNoMoney = Omit<BuyItemRow, "price" | "salePrice">;
+
+export type PurchasePaymentTerm = {
+  kind: "cash" | "cheque" | "delivery" | "credit";
+  amount: number;
+  due: string | null;
+  note: string;
+};
 
 export type BuySideCost = {
   title: string;
@@ -127,6 +135,10 @@ export type BuyListItem = {
   createdAt: string;
   calc: BuyCalc;
   rev: number;
+  purchaseDate?: string;
+  archivedAt?: number;
+  editorDraft?: true;
+  intakeDiscrepancy?: true;
 };
 
 /** ردیف لیست خرید — نسخه noMoney (بدون calc). */
@@ -149,6 +161,15 @@ export type BuyDetail = {
   createdAt: string;
   updatedAt: number;
   rev: number;
+  purchaseDate?: string;
+  deliveryDue?: string;
+  archivedAt?: number;
+  editorDraft?: true;
+  intakeDiscrepancy?: true;
+  receivedByLine?: Record<string, number>;
+  lastReceiptAt?: number;
+  paymentPlan?: PurchasePaymentTerm[];
+  draft?: import("../schemas/buy.schema").PurchaseDraft;
   items: BuyItemRow[];
   sideCosts: BuySideCost[];
   payments: BuyPaymentRow[];
@@ -160,7 +181,7 @@ export type BuyDetail = {
 /** جزئیات خرید — نسخه noMoney. */
 export type BuyDetailNoMoney = Omit<
   BuyDetail,
-  "calc" | "items" | "sideCosts" | "payments" | "cheques"
+  "calc" | "items" | "sideCosts" | "payments" | "cheques" | "paymentPlan" | "draft"
 > & {
   items: BuyItemRowNoMoney[];
   sideCosts: BuySideCostNoMoney[];
@@ -171,6 +192,7 @@ export type BuyDetailNoMoney = Omit<
 // --- پارامترها و نتیجه لیست ----------------------------------------------
 
 export type BuyListParams = {
+  archive?: "active" | "archived";
   status: BuyStatus | null;
   /** فیلتر نوع خرید (app/buy.js:40 — MY_KIND) — null = همه. */
   kind?: BuyKind | null;

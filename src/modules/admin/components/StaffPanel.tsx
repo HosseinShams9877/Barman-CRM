@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { Button, Dialog, MoneyInput, type Column } from "@components/ui";
+import { useLayoutEffect, useRef, useState } from "react";
+import { MoneyInput, type Column } from "@components/ui";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { formatToman, formatTomanInput, parseTomanInputToRial } from "@core/formatting";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
@@ -129,7 +129,7 @@ export function StaffPanel() {
             data-staff-edit=""
             onClick={() => setEditor({ kind: tab })}
           >
-            + {positions ? "تعریف سمت" : "افزودن کارمند"}
+            {"\uFF0B "}{positions ? "تعریف سمت" : "افزودن کارمند"}
           </button>
         </div>
         <div className="staff-toolbar">
@@ -142,9 +142,9 @@ export function StaffPanel() {
             onChange={(event) => setSearch(event.target.value)}
           />
           <button
-            className="btn subtle"
+            className="btn subtle reset-toolbar"
             type="button"
-            disabled={!search}
+            data-reset-toolbar=""
             onClick={() => setSearch("")}
           >
             پاک کردن فیلترها
@@ -213,6 +213,9 @@ function StaffEditor({
     fixed: typeof item?.fixed === "number" ? formatTomanInput(item.fixed) : "",
   });
   const save = useSaveStaff();
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const close = () => dialog.current?.close();
   const position = data.positions.find((entry) => entry.id === positionId);
   const title =
     kind === "position"
@@ -223,17 +226,16 @@ function StaffEditor({
         ? "ویرایش پرونده کارمند"
         : "افزودن کارمند";
   return (
-    <Dialog
-      open
-      title={title}
-      onClose={() => {
-        if (!save.isPending) onClose();
-      }}
-    >
+    <dialog className="demo-products staff-edit-dialog" id="details" ref={dialog} aria-labelledby="dialog-title"
+      onClose={onClose} onCancel={(event) => { if (save.isPending) event.preventDefault(); }}>
+      <header className="dialog-head"><h2 id="dialog-title">{title}</h2>
+        <button className="btn subtle" type="button" data-close aria-label="بستن" onClick={close} disabled={save.isPending}>×</button>
+      </header>
       <form
-        className="stack gap-4"
+        className="dialog-body"
         onSubmit={(event) => {
           event.preventDefault();
+          if (save.isPending) return;
           const rate = (key: PayMode) =>
             rates[key] === "" ? null : parseTomanInputToRial(rates[key]);
           const base = {
@@ -315,22 +317,14 @@ function StaffEditor({
           ))}
         </div>
         {kind === "employee" ? (
-          <p className="field-hint">برای استفاده از نرخ سمت، نرخ شخصی را خالی بگذارید.</p>
+          <p className="hint">برای استفاده از نرخ سمت، نرخ شخصی را خالی بگذارید.</p>
         ) : null}
-        {save.isError ? (
-          <p className="field-error" role="alert">
-            {save.error instanceof Error ? save.error.message : "ذخیره انجام نشد."}
-          </p>
-        ) : null}
-        <div className="toolbar">
-          <Button type="submit" isLoading={save.isPending}>
-            ذخیره
-          </Button>
-          <Button variant="ghost" onClick={onClose}>
-            انصراف
-          </Button>
-        </div>
+        <p className="error" role="alert">{save.error?.message ?? ""}</p>
+        <footer className="actions">
+          <button className="btn primary" type="submit" disabled={save.isPending}>ذخیره</button>
+          <button className="btn" type="button" data-close onClick={close} disabled={save.isPending}>انصراف</button>
+        </footer>
       </form>
-    </Dialog>
+    </dialog>
   );
 }

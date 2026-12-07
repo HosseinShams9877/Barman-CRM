@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { redirect, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { JalaliDateInput } from "@components/shared";
@@ -19,6 +19,8 @@ import { useStageActionMutation } from "../hooks/useOrderMutations";
 import type { StageAction } from "../schemas/order.schema";
 import type { DepotQueueRow } from "../services/order.service";
 import { OrdersList } from "./OrdersList";
+import { TaskOrders } from "./TaskOrders";
+import { ROLE_TASKS } from "@modules/home/constants/tasks";
 
 const tabs = [["prep", "آماده‌سازی"], ["ready", "آماده تحویل"], ["archive", "آرشیو تحویل"]] as const;
 type Tab = typeof tabs[number][0];
@@ -28,7 +30,19 @@ const pageSize = 10;
 const dateLabel = (at: number) => at ? toFaDigits(instantToJalaliIso(at)) : "—";
 
 export function OrdersWorkspace() {
-  return useSearchParams().get("bucket") === "fulfillment" ? <DepotQueue /> : <OrdersList />;
+  const search = useSearchParams();
+  const me = useMeQuery();
+  const role = me.data?.roles[0];
+  if (search.get("bucket") === "fulfillment") return <DepotQueue />;
+  if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
+  if (role === "management" || role === "sales") {
+    if (!search.size) redirect("/invoices");
+    const task = ROLE_TASKS[role].find(({ key }) => key === search.get("task"));
+    if (task) return <TaskOrders key={task.key} task={task} role={role}
+      canView={me.data?.permissions.includes("orders.view") ?? false}
+      canCreate={me.data?.permissions.includes("orders.create") ?? false} />;
+  }
+  return <OrdersList />;
 }
 
 function DepotQueue() {

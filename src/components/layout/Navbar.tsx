@@ -168,6 +168,7 @@ export function Navbar({ onOpenSidebar, sidebarOpen = false }: NavbarProps) {
             <button
               type="button"
               className="user-chip"
+              aria-label={`حساب کاربری ${user.name}`}
               aria-expanded={userPopOpen}
               aria-controls="role-pop"
               onClick={() => { setBellOpen(false); setUserPopOpen((open) => !open); }}

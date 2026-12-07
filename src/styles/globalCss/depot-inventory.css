@@ -1,0 +1,28 @@
+.depot-inventory { min-width: 0; }
+.depot-inventory h1 { margin: 0 0 20px; font-size: clamp(1.5rem, 3vw, 2.2rem); }
+:is(.depot-inventory, .depot-stock-detail) .depot-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--palette-panel-line); }
+.depot-inventory .depot-tabs a { padding: 10px 16px; border-radius: 8px 8px 0 0; color: var(--palette-panel-sidebar); font-weight: 700; text-decoration: none; }
+.depot-inventory .depot-tabs a[aria-current], .depot-stock-detail .depot-tabs button[aria-pressed=true] { background: var(--palette-panel-sidebar); color: var(--palette-card); }
+.depot-inventory .depot-board { padding: 14px; min-width: 0; border: 1px solid var(--palette-panel-line); border-radius: 12px; background: var(--palette-card); }
+.depot-inventory .ld-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-end: 12px; }
+.depot-inventory .ld-bar input[type=search] { min-width: min(260px, 100%); flex: 1; }
+.depot-inventory .ld-bar:last-child { margin-block: 12px 0; }
+:is(.depot-inventory, .depot-stock-detail) .table-wrap { max-width: 100%; overflow-x: auto; }
+:is(.depot-inventory, .depot-stock-detail) .tbl { width: 100%; min-width: 590px; border-collapse: collapse; }
+:is(.depot-inventory, .depot-stock-detail) .tbl :is(th, td) { padding: 8px 12px; text-align: start; vertical-align: middle; border-bottom: 1px solid var(--palette-panel-line); }
+:is(.depot-inventory, .depot-stock-detail) .tbl th { color: var(--palette-panel-accent); background: var(--palette-panel-accent-soft); white-space: nowrap; }
+.depot-inventory .tbl small { display: block; color: var(--palette-panel-muted); }
+.depot-inventory .stock-available { display: inline-block; padding: 3px 10px; border-radius: 8px; background: var(--color-success-subtle); color: var(--color-success-strong); white-space: nowrap; }
+.depot-inventory .stock-detail { color: var(--palette-panel-sidebar); border-color: var(--palette-panel-accent); }
+.depot-stock-detail .stock-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-block: 8px; }
+.depot-stock-detail .stock-summary div { padding: 10px; border-radius: 8px; background: var(--palette-panel-accent-soft); }
+.depot-stock-detail .stock-summary dt { font-weight: 700; }
+.depot-stock-detail .stock-summary dd { margin: 4px 0 0; }
+.depot-stock-detail [data-stock-content] { max-height: 45dvh; overflow: auto; padding-block-start: 8px; }
+@media (max-width: 680px) {
+  .depot-inventory .inventory-grid { display: block; min-width: 0; }
+  .depot-inventory .inventory-grid thead { display: none; }
+  .depot-inventory .inventory-grid :is(tbody, tr) { display: block; }
+  .depot-inventory .inventory-grid td { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px; }
+  .depot-inventory .inventory-grid td::before { content: attr(data-label); font-weight: 700; }
+}

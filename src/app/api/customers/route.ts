@@ -68,7 +68,7 @@ export async function POST(req: Request): Promise<Response> {
     const input = parseOrFail(createAccountSchema, raw, faErrorMap);
 
     // ۴) سرویس — قانون تکرار تلفن در اینجا اجرا می‌شود (۴۰۹)
-    const account = await createAccount(input);
+    const account = await createAccount(input, session.userId);
 
     // ۵) پاسخ
     return NextResponse.json(account, { status: 201 });

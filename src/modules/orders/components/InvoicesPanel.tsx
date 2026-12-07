@@ -1,86 +1,178 @@
 "use client";
-import { useState } from "react";
-import { Button, Card, DataTable, Dialog, type Column } from "@components/ui";
-import { PageHeader } from "@components/shared/PageHeader";
-import { ErrorState, LoadingState } from "@components/feedback";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Fragment, useEffect, useState } from "react";
+import { LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
-import { formatToman, toEnDigits, toFaDigits } from "@core/formatting";
-import { instantToJalaliIso } from "@core/calendar";
-import { ORDER_STAGES } from "../constants";
+import { toFaDigits } from "@core/formatting";
 import { useOrdersQuery } from "../hooks/useOrders";
-import { OrderDetail } from "./OrderDetail";
+import { invoiceAmount, invoiceDate, invoiceStageLabel } from "../lib/invoiceDisplay";
+import type { OrderListParams, OrderListResult } from "../types/order.types";
+import { InvoiceDetail, InvoiceTable } from "./InvoiceDetail";
 import { NewOrderAction } from "./NewOrderAction";
-import type { OrderListItem, OrderListItemNoMoney, OrderListParams } from "../types/order.types";
-type Row = OrderListItem | OrderListItemNoMoney;
+
 type InvoiceState = NonNullable<OrderListParams["invoiceState"]>;
-const filters = [["quote", "پیش‌فاکتورها"], ["confirmed", "قطعی‌شده‌ها"], ["delivered", "تحویل‌شده‌ها"]] as const;
+const states = [["quote", "پیش‌فاکتورها"], ["confirmed", "قطعی‌شده‌ها"], ["delivered", "تحویل‌شده‌ها"]] as const;
+const searchLabel = "شماره پیش‌فاکتور یا نام مشتری";
+const pageSize = 10;
+const searchLimit = 128;
+
+type Filters = { tab: InvoiceState; q: string; stage: number | null; page: number };
+
+function invoicesHref({ tab, q, stage, page }: Filters, id?: string) {
+  const params = new URLSearchParams();
+  if (tab !== "quote") params.set("tab", tab);
+  if (q) params.set("q", q);
+  if (stage) params.set("stage", String(stage));
+  if (page > 1) params.set("page", String(page));
+  if (id) params.set("id", id);
+  return "/invoices" + (params.size ? "?" + params : "");
+}
 
 export function InvoicesPanel() {
   const me = useMeQuery();
   const permissions = me.data?.permissions ?? [];
   const role = me.data?.roles[0];
-  const manager = me.data?.roles.includes("management") ?? false;
-  const [tab, setTab] = useState<InvoiceState>("quote");
-  const [search, setSearch] = useState("");
-  const [stage, setStage] = useState("");
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<string | null>(null);
-  const query = useOrdersQuery({
-    q: toEnDigits(search.trim()).replace(/[–—−]/g, "-"), stage: stage ? Number(stage) : null,
-    status: null, ownerId: null, page, pageSize: 10, invoiceState: tab, excludeDelivered: manager && tab === "confirmed",
-  }, permissions.includes("orders.view"));
-  const pages = Math.max(1, Math.ceil((query.data?.total ?? 0) / 10));
-  const title = manager ? "فاکتورها" : "پیش‌فاکتورها";
-  const columns: Column<Row>[] = [
-    { key: "number", header: "شماره", render: (row) => <bdi>{row.saleNumber ?? row.invoiceNumber ?? row.id}</bdi> },
-    { key: "customer", header: "مشتری", render: (row) => row.accountName || "—" },
-    ...(role !== "sales" ? [{ key: "owner", header: "ثبت‌کننده", render: (row: Row) => row.createdByName ?? row.ownerName ?? "—" }] : []),
-    { key: "date", header: tab === "delivered" ? "تاریخ تحویل" : tab === "confirmed" ? "تاریخ تأیید مشتری" : "تاریخ صدور",
-      render: (row) => {
-        const at = tab === "delivered" ? row.deliveredAt : tab === "confirmed" ? row.confirmedAt : row.createdAt;
-        return at ? toFaDigits(instantToJalaliIso(at)) : "—";
-      } },
-    ...(permissions.includes("money.view") ? [
-      { key: "total", header: "مبلغ کل (تومان)", render: (row: Row) => "calc" in row ? formatToman(row.calc.total) : "—" },
-    ] : []),
-    ...(manager ? [{ key: "profit", header: "سود خالص فاکتور (تومان)", render: (row: Row) => {
-      const profit = "netProfit" in row ? row.netProfit : null;
-      return typeof profit !== "number" ? <span className="text-muted" title="بهای تمام‌شده ناقص است">ناقص</span>
-        : <><strong className="invoice-profit" data-negative={profit < 0}>{formatToman(profit)}</strong>{tab === "quote" ? <small className="text-muted"> برآوردی</small> : null}</>;
-    } }] : []),
-    { key: "stage", header: "مرحلهٔ فعلی", render: (row) => row.stage === 5 ? "در انتظار تأیید مشتری" : ORDER_STAGES.find((step) => step.step === row.stage)?.label || "—" },
-    ...(permissions.includes("money.view") ? [
-      { key: "payment", header: "وضعیت پرداخت", render: (row: Row) => "paid" in row && tab !== "quote"
-        ? row.balance <= 0 ? "وصول کامل" : row.paid > 0 ? "پرداخت بخشی" : "در انتظار وصول" : "—" },
-    ] : []),
-    { key: "actions", header: "عملیات", render: (row) => <Button variant="ghost" size="sm" onClick={() => setSelected(row.id)}>مشاهده</Button> },
-  ];
+  const manager = role === "management";
+  const team = role === "management" || role === "salesManager" || role === "admin";
+  const canView = permissions.includes("orders.view");
+  const params = useSearchParams();
+  const id = params.get("id");
+  const tabParam = params.get("tab");
+  const stageParam = Number(params.get("stage"));
+  const pageParam = Number(params.get("page"));
+  const tab = tabParam === "delivered" && manager ? "delivered" : tabParam === "confirmed" ? "confirmed" : "quote";
+  const stage = Number.isInteger(stageParam) && stageParam >= 1 && stageParam <= 11 ? stageParam : null;
+  const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+  const initial: Filters = { tab, q: (params.get("q") ?? "").slice(0, searchLimit), stage, page };
+
   if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
-  if (!permissions.includes("orders.view")) return <ErrorState message="دسترسی به فاکتورها را ندارید." />;
+  if (!canView) return <p className="error" role="alert">دسترسی به فاکتورها را ندارید.</p>;
+
+  return <div className="invoice-page" data-invoice-role={role}>
+    {id ? <InvoiceDetail id={id} backHref={invoicesHref(initial)} manager={manager} team={team} />
+      : <InvoiceList
+        initial={initial}
+        manager={manager}
+        team={team}
+        quoteRole={role === "management" || role === "sales" ? role : undefined}
+        canCreate={permissions.includes("orders.create") && (me.data?.panelFeatures?.includes("quoteCreate") ?? true)}
+        showMoney={role === "sales" || permissions.includes("money.view")}
+      />}
+  </div>;
+}
+
+function InvoiceList({ initial, manager, team, quoteRole, canCreate, showMoney }: {
+  initial: Filters;
+  manager: boolean;
+  team: boolean;
+  quoteRole?: "management" | "sales";
+  canCreate: boolean;
+  showMoney: boolean;
+}) {
+  // State from the address is authoritative, including when navigating back from a detail.
+  // Keep the options while a same-tab query is loading so selection remains stable.
+  const { tab, q, stage, page } = initial;
+  const [previous, setPrevious] = useState<{ tab: InvoiceState; options: NonNullable<OrderListResult["invoiceStages"]> }>();
+  const query = useOrdersQuery({ q, stage, status: null, ownerId: null, page, pageSize, invoiceState: tab });
+  const data = query.data;
+  if (data?.invoiceStages && (previous?.tab !== tab || previous?.options !== data.invoiceStages)) {
+    setPrevious({ tab, options: data.invoiceStages });
+  }
+  const options = data?.invoiceStages ?? (previous?.tab === tab ? previous.options : []);
+  const activeStage = data && !options.some((candidate) => candidate.stage === stage) ? null : stage;
+  const current = { tab, q, stage: activeStage, page: data?.page ?? page };
+  const currentHref = invoicesHref(current);
+  const addressHref = invoicesHref(initial);
+
+  useEffect(() => {
+    if (currentHref !== addressHref) window.history.replaceState(null, "", currentHref);
+  }, [addressHref, currentHref]);
+
+  const update = (changes: Partial<Filters>) => {
+    window.history.replaceState(null, "", invoicesHref({ ...current, ...changes }));
+  };
+  const clear = () => update({ q: "", stage: null, page: 1 });
+  const filtered = Boolean(q || activeStage);
+  const delivery = tab === "delivered";
+  const confirmed = tab !== "quote";
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / pageSize));
+  const headers = ["شماره", "مشتری", ...(team ? ["ثبت‌کننده"] : []),
+    delivery ? "تاریخ تحویل" : confirmed ? "تاریخ تأیید مشتری" : "تاریخ صدور",
+    ...(showMoney ? ["مبلغ کل (تومان)", ...(manager ? ["سود خالص فاکتور (تومان)"] : [])] : []),
+    "مرحلهٔ فعلی", ...(showMoney ? ["وضعیت پرداخت"] : []), "عملیات"];
+
   return <>
-    <PageHeader title={title} icon="file">{permissions.includes("orders.create") ? <NewOrderAction canRecordCosts={manager}>ثبت فاکتور</NewOrderAction> : null}</PageHeader>
-    <Card>
-      <div className="toolbar" role="group" aria-label="وضعیت فاکتور">
-        {filters.filter(([key]) => key !== "delivered" || manager).map(([key, label]) =>
-          <Button key={key} variant={tab === key ? "primary" : "ghost"} aria-pressed={tab === key}
-            onClick={() => { setTab(key); setStage(""); setPage(1); }}>{label}</Button>)}
+    <div className="page-head">
+      <h1>{manager ? "فاکتورها" : "پیش‌فاکتورها"}</h1>
+      {canCreate && <NewOrderAction className="primary" canRecordCosts={manager} quoteRole={quoteRole}>
+        {quoteRole === "sales" ? "\uFF0B ثبت فاکتور" : "ثبت فاکتور"}
+      </NewOrderAction>}
+    </div>
+    <section className="card invoice-list">
+      <div className="invoice-tabs" role="group" aria-label="نوع پرونده">
+        {states.filter(([key]) => key !== "delivered" || manager).map(([key, label]) =>
+          <button type="button" key={key} className="btn subtle" data-tab={key === "quote" ? "open" : key}
+            aria-pressed={tab === key} onClick={() => update({ tab: key, stage: null, page: 1 })}>{label}</button>)}
       </div>
-      <div className="toolbar panel-filter-bar">
-        <input type="search" className="input" aria-label="شماره پیش‌فاکتور یا نام مشتری" placeholder="شماره پیش‌فاکتور یا نام مشتری"
-          value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
-        <select className="select" aria-label="مرحله" value={stage} onChange={(event) => { setStage(event.target.value); setPage(1); }}>
-          <option value="">همه مراحل</option>{ORDER_STAGES.filter((entry) => entry.step >= 2).map((entry) => <option value={entry.step} key={entry.key}>{entry.step === 5 ? "در انتظار تأیید مشتری" : entry.label}</option>)}
-        </select>
-        <Button variant="ghost" onClick={() => { setSearch(""); setStage(""); setPage(1); }}>پاک کردن فیلترها</Button>
+      <div className="invoice-filters">
+        <input type="search" id="invoice-search" aria-label={searchLabel} placeholder={searchLabel}
+          maxLength={searchLimit} value={q} onChange={(event) => update({ q: event.target.value, page: 1 })} />
+        <label>مرحله
+          <select id="invoice-stage" value={activeStage ?? ""} onChange={(event) => update({ stage: Number(event.target.value) || null, page: 1 })}>
+            <option value="">همه مراحل</option>
+            {options.map(({ stage, confirmed }) => <option key={stage} value={stage}>{invoiceStageLabel(stage, confirmed)}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn subtle reset-toolbar" data-reset-toolbar="" onClick={clear}>پاک کردن فیلترها</button>
       </div>
-      {query.isLoading ? <LoadingState label="بارگذاری فاکتورها…" /> : query.isError ? <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />
-        : <DataTable caption={title} rows={query.data?.items ?? []} rowKey={(row) => row.id} columns={columns} />}
-      <div className="toolbar">
-        <Button variant="ghost" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>صفحهٔ قبل</Button>
-        <span>{toFaDigits(page)} از {toFaDigits(pages)}</span>
-        <Button variant="ghost" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>صفحهٔ بعد</Button>
+      <div id="invoice-results" aria-live="polite" aria-busy={query.isPending || undefined}>
+        {query.isPending ? <LoadingState label="بارگذاری فاکتورها…" />
+          : query.isError ? <div className="invoice-empty error" role="alert">دریافت پیش‌فاکتورها انجام نشد.{" "}
+            <button type="button" className="btn subtle" onClick={() => void query.refetch()}>تلاش دوباره</button>
+          </div>
+          : data?.items.length ? <>
+            <InvoiceTable headers={headers} manager={manager} team={team} rows={data.items.map((row) => {
+              const href = invoicesHref(current, row.id);
+              const financial = "calc" in row ? row : null;
+              const profit = financial?.netProfit;
+              const date = delivery ? row.deliveredAt : confirmed ? row.confirmedAt : row.issuedAt;
+              const stageLabel = invoiceStageLabel(row.stage, Boolean(row.confirmedAt));
+              const waiting = row.stage === 5 && !row.confirmedAt;
+              const payment = !financial?.hasRecordedPayments ? "ثبت نشده"
+                : financial.balance <= 0 && financial.calc.total > 0 ? "وصول کامل"
+                  : financial.paid > 0 ? "پرداخت بخشی" : "در انتظار وصول";
+              return { key: row.id, cells: [
+                <Link className="invoice-id" href={href} key="number"><bdi>{row.saleNumber ?? row.invoiceNumber ?? row.id}</bdi></Link>,
+                row.accountName || "—",
+                ...(team ? [row.createdByName ?? row.ownerName ?? "—"] : []),
+                <bdi className="table-number" key="date">{invoiceDate(date)}</bdi>,
+                ...(showMoney ? [
+                  <bdi className="table-number" key="total">{financial ? invoiceAmount(financial.calc.total) : "—"}</bdi>,
+                  ...(manager ? [typeof profit === "number"
+                    ? <Fragment key="profit"><strong className="invoice-profit" data-negative={profit < 0}>{invoiceAmount(profit)}</strong>
+                      {!confirmed && <small className="muted"> برآوردی</small>}</Fragment>
+                    : <span className="muted" title="بهای تمام‌شده ناقص است">ناقص</span>] : []),
+                ] : []),
+                <span className={waiting ? "pill invoice-stage amber" : "pill invoice-stage"} title={stageLabel} key="stage">
+                  {row.stage === 6 ? "زمان‌بندی تولید" : waiting ? "انتظار تأیید مشتری" : stageLabel}
+                </span>,
+                ...(showMoney ? [confirmed ? <span className="pill">{payment}</span> : "—"] : []),
+                <Link className="invoice-view" href={href} key="actions">مشاهده</Link>,
+              ] };
+            })} />
+            {pages > 1 && <div className="invoice-paging">
+              <button type="button" className="btn subtle" data-action="prev" disabled={current.page === 1} onClick={() => update({ page: current.page - 1 })}>صفحهٔ قبل</button>
+              <span>{toFaDigits(current.page)} از {toFaDigits(pages)}</span>
+              <button type="button" className="btn subtle" data-action="next" disabled={current.page === pages} onClick={() => update({ page: current.page + 1 })}>صفحهٔ بعد</button>
+            </div>}
+          </> : <div className="invoice-empty">
+            {filtered ? "با جست‌وجو و فیلتر فعلی پرونده‌ای پیدا نشد." : delivery ? "هنوز فاکتور تحویل‌شده‌ای ندارید."
+              : confirmed ? "هنوز پروندهٔ قطعی‌شده‌ای ندارید." : "پیش‌فاکتور صادرشده‌ای در این تب ندارید."}
+            {filtered && <>{" "}<button type="button" className="btn subtle" onClick={clear}>پاک کردن فیلترها</button></>}
+          </div>}
       </div>
-    </Card>
-    {selected ? <Dialog open size="lg" title="جزئیات فاکتور" onClose={() => setSelected(null)}><OrderDetail id={selected} /></Dialog> : null}
+    </section>
   </>;
 }

@@ -177,7 +177,7 @@ function ContactRolesForm({
           data-add=""
           onClick={() => edit([...fields, { id: crypto.randomUUID(), value: "" }])}
         >
-          + افزودن سمت
+          {"\uFF0B افزودن سمت"}
         </button>
       </section>
       <p role="status" className={save.isError ? "field-error" : undefined}>

@@ -7,9 +7,5 @@ import { ReportsPage } from "@modules/reports";
  * اجرا می‌شود (PHASE_07 §۸ / R-32).
  */
 export default function ReportsRoute() {
-  return (
-    <div className="container-app py-8">
-      <ReportsPage />
-    </div>
-  );
+  return <ReportsPage />;
 }

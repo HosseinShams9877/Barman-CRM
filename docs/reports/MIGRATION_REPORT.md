@@ -1,8 +1,8 @@
 # MIGRATION_REPORT — مهاجرت داده Demo → پایگاه داده جدید
 
-- **تاریخ اجرا:** 2026-11-27T15:07:42.234Z
-- **منبع:** `D:\New folder\CRM-Barman\پلتفرم نهایی تیم بارمان\data`
-- **مدت اجرا:** 1248 میلی‌ثانیه
+- **تاریخ اجرا:** 2026-12-06T12:03:55.131Z
+- **منبع:** `D:\New folder\CRM-Barman\.cache\demo-ref\legacy-data`
+- **مدت اجرا:** 947 میلی‌ثانیه
 - **مراحل:** ۱ استخراج → ۲ تجزیه meta → ۳ نرمال‌سازی تاریخ → ۴ نقشه‌گذاری → ۵ اعتبارسنجی → ۶ بارگذاری تراکنشی → ۷ صحه‌گذاری
 
 ## ۱. خلاصه شمارش تطبیقی
@@ -12,7 +12,7 @@
 | accounts | 23 | 23 | ✅ تطابق |
 | leads | 29 | 29 | ✅ تطابق |
 | orders | 19 | 19 | ✅ تطابق |
-| buys | 6 | 5 | ⚠️ اختلاف |
+| buys | 6 | 6 | ✅ تطابق |
 | jobs | 1 | 1 | ✅ تطابق |
 | moves | 70 | 70 | ✅ تطابق |
 | meta | 1 | 1 | تنظیمات |
@@ -24,9 +24,9 @@
 | accounts | 23 |
 | bom | 210 |
 | buyCheques | 4 |
-| buyItems | 9 |
-| buys | 5 |
-| buyStatusLogs | 12 |
+| buyItems | 11 |
+| buys | 6 |
+| buyStatusLogs | 14 |
 | cheques | 9 |
 | contacts | 21 |
 | followups | 113 |
@@ -53,15 +53,11 @@
 
 ## ۳. اسناد/ردیف‌های رد‌شده (بدون اصلاح ساکت)
 
-| مرحله | مجموعه | شناسه | دلیل |
-|---|---|---|---|
-| map | buys | BY-303 | خرید آژانسی — BuyItem فقط مواد خام را پشتیبانی می‌کند (schema فاز ۶) |
+هیچ سندی رد نشد.
 
 ## ۴. اختلاف‌های شمارش
 
-| مجموعه | مورد انتظار | واقعی |
-|---|---:|---:|
-| buys | 6 | 5 |
+هیچ اختلافی وجود ندارد — همه شمارش‌ها تطابق دارند.
 
 ### ۴.۱ ارجاع‌های نرم ناموجود (به null تبدیل و گزارش شدند)
 
@@ -78,8 +74,7 @@
 | accounts | city | 13 |
 | accounts | owner | 23 |
 | accounts | src | 23 |
-| buys | pay.method/note | 5 |
-| buys | payments[].cash (bp1 — مدل هدف ندارد) | 2 |
+| buys | payments[].cash (bp1 — مدل هدف ندارد) | 3 |
 | leads | area | 14 |
 | leads | order (ارجاع از سمت سفارش حفظ می‌شود) | 12 |
 | leads | prob | 20 |
@@ -90,7 +85,6 @@
 | orders | agreed.by | 7 |
 | orders | agreed.diff | 1 |
 | orders | delivered.by | 3 |
-| orders | plan (برنامه پرداخت — رسیدها منتقل می‌شوند) | 13 |
 | orders | prod.shortReq=BY-306 | 2 |
 | orders | resv (Q-04 معوق) | 3 |
 
@@ -109,7 +103,7 @@
 | `prod.start/end` (ms) → `YYYY/MM/DD` | CD-06 |
 | `prod.qc.good/waste` (per-product) → جمع‌جبری اعداد | qc هدف عددی است |
 | وضعیت خرید: draft/req→req، fin→ok، wait→fin، done/disc→recv | fin-core.js:14 ST |
-| خرید آژانسی رد می‌شود (BuyItem فقط مواد خام) | schema فاز ۶ |
+| قلم خرید مواد اولیه در materialId و قلم خرید نمایندگی در productId ذخیره می‌شود | Buy.kind و BuyItem در schema فعلی |
 | پسورد کاربران: reset هماهنگ با رمز اولیه | MIGRATION_STRATEGY §۴ |
 | کاربر `sys` (سیستمی) در LeadFollowup → null + گزارش | core.js:127 |
 | `meta.feed` منتقل نمی‌شود — مدل هدف وجود ندارد | — |
@@ -130,8 +124,8 @@
 
 ## ۸. نمونه‌گیری ۱۰٪
 
-- پوشش: 29٪ از اسناد اصلی
-- تطابق: 43 از 43 نمونه
+- پوشش: 30٪ از اسناد اصلی
+- تطابق: 44 از 44 نمونه
 
 ## ۹. کاربران و رمز عبور اولیه
 

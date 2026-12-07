@@ -12,4 +12,5 @@ export type SupplierRow = {
   id: string;
   name: string;
   kind: SupplierKind;
+  itemIds?: string[];
 };

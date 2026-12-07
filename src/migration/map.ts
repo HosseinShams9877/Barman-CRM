@@ -138,6 +138,7 @@ export type MappedData = {
   }[];
   accounts: {
     id: string;
+    ownerId: string | null;
     name: string;
     kind: string;
     active: boolean;
@@ -192,6 +193,7 @@ export type MappedData = {
     preset: string;
     skipped: unknown;
     planBuilder: unknown;
+    issuedInvoice?: { plan: { kind: string; amount: number; due: string | null; label: string }[] } | null;
     backNote: unknown;
     smOk: unknown;
     mgrOk: unknown;
@@ -213,6 +215,7 @@ export type MappedData = {
   payments: {
     id: string;
     orderId: string;
+    planIndex?: number;
     kind: string;
     amount: number;
     date: string;
@@ -224,10 +227,12 @@ export type MappedData = {
   cheques: {
     id: string;
     orderId: string;
+    planIndex?: number;
     sayad: string;
     amount: number;
     due: string;
     status: string;
+    clearedAt?: number | null;
     bank: string;
     owner: string;
     note: string;
@@ -251,13 +256,41 @@ export type MappedData = {
     kind: "raw" | "agency";
     status: string;
     total: number;
+    purchaseDate?: string | null;
+    deliveryDue?: string | null;
+    archivedAt?: number | null;
+    paymentPlan?: { kind: string; amount: number; due: string | null; note: string }[];
     note: string;
     createdBy: string;
     createdAt: number;
     updatedAt: number;
   }[];
-  buyItems: { id: string; buyId: string; materialId: string | null; productId: string | null; qty: number; price: number }[];
-  buyCheques: { id: string; buyId: string; amount: number; due: string; sayad: string | null; status: string }[];
+  buyItems: { id: string; buyId: string; materialId: string | null; productId: string | null; qty: number; price: number; salePrice?: number | null }[];
+  buyPayments: {
+    id: string;
+    buyId: string;
+    kind: "cash" | "transfer";
+    planIndex?: number;
+    amount: number;
+    date: string;
+    bank: string;
+    reference: string;
+    void: boolean;
+    byUserId: string | null;
+    createdAt: number;
+  }[];
+  buyCheques: {
+    id: string;
+    buyId: string;
+    planIndex?: number;
+    amount: number;
+    due: string;
+    sayad: string | null;
+    bank?: string;
+    status: string;
+    createdAt?: number | null;
+    paidAt?: number | null;
+  }[];
   buyStatusLogs: {
     id: string;
     buyId: string;
@@ -308,7 +341,7 @@ export type EntityData = Pick<
   MappedData,
   | "accounts" | "phones" | "contacts" | "leads" | "interests" | "followups"
   | "orders" | "items" | "payments" | "cheques" | "stageLogs" | "handoffs"
-  | "buys" | "buyItems" | "buyCheques" | "buyStatusLogs" | "jobs" | "moves"
+  | "buys" | "buyItems" | "buyPayments" | "buyCheques" | "buyStatusLogs" | "jobs" | "moves"
   | "droppedFields"
 >;
 
@@ -508,6 +541,7 @@ export function mapEntities(
     const created = normalizeInstant(a.created) ?? 0;
     accounts.push({
       id: a.id,
+      ownerId: typeof a.owner === "string" && a.owner ? a.owner : null,
       name: String(a.name ?? ""),
       kind,
       active: true,
@@ -534,7 +568,6 @@ export function mapEntities(
     const dropped: string[] = [];
     if (a.city) dropped.push("city");
     if (a.src) dropped.push("src");
-    if (a.owner) dropped.push("owner");
     if (dropped.length > 0) droppedFields.push({ collection: "accounts", id: a.id, fields: dropped });
   }
 
@@ -618,6 +651,21 @@ export function mapEntities(
     const status: string = o.cancelled ? "cancelled" : o.closed ? "done" : "open";
     const times = isRecord(o.times) ? o.times : {};
     const prod = mapProd(o, droppedFields);
+    const plan: { kind: string; amount: number; due: string | null; label: string }[] = [];
+    const planPositions = new Map<string, number>();
+    const sourcePlan = o.issuedInvoice?.plan ?? o.plan;
+    for (const entry of Array.isArray(sourcePlan) ? sourcePlan : []) {
+      if (!isRecord(entry) || !["cash", "cheque", "credit"].includes(String(entry.kind))) continue;
+      const amount = Number(entry.amount);
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      if (typeof entry.id === "string" && entry.id) planPositions.set(entry.id, plan.length);
+      plan.push({
+        kind: String(entry.kind),
+        amount,
+        due: normalizeDateOnly(entry.due),
+        label: String(entry.note ?? ""),
+      });
+    }
     orders.push({
       id: o.id,
       accountId: typeof o.acct === "string" && o.acct.length > 0 ? o.acct : null,
@@ -636,6 +684,7 @@ export function mapEntities(
       preset: String(o.preset ?? ""),
       skipped: Array.isArray(o.skipped) ? o.skipped : [],
       planBuilder: isRecord(o.pb) ? o.pb : null,
+      issuedInvoice: plan.length ? { plan } : null,
       backNote: isRecord(o.backNote) ? o.backNote : null,
       smOk: isRecord(o.smOk) ? o.smOk : null,
       mgrOk: isRecord(o.mgrOk) ? o.mgrOk : null,
@@ -646,7 +695,9 @@ export function mapEntities(
         Array.isArray(o.sentVia) && o.sentVia.length > 0
           ? { via: o.sentVia.join("،"), at: normalizeInstant(o.sentAt) ?? created }
           : null,
-      prod: prod.mapped,
+      prod: normalizeInstant(o.deliveryDue) === null ? prod.mapped : {
+        ...(isRecord(prod.mapped) ? prod.mapped : {}), deliveryDue: normalizeInstant(o.deliveryDue),
+      },
       prep: mapPrep(o),
       delivered: isRecord(o.delivered)
         ? { t: normalizeInstant(o.delivered["t"]) ?? 0, to: String(o.delivered["to"] ?? "") }
@@ -677,10 +728,13 @@ export function mapEntities(
       });
     }
 
-    for (const r of o.receipts ?? []) {
+    const supplements = Array.isArray(o.extraPays) ? o.extraPays.flatMap((entry, i) => isRecord(entry)
+      ? [{ ...entry, kind: "cash", id: "extra-" + (entry.id ?? i) }] : []) : [];
+    for (const r of [...(o.receipts ?? []), ...supplements]) {
       if (!isRecord(r)) continue;
       const t = normalizeInstant(r.t) ?? created;
       const kind = String(r.kind ?? "");
+      const planIndex = typeof r.planId === "string" ? planPositions.get(r.planId) : undefined;
       if (kind === "cash") {
         const date = normalizeDateOnly(r.t);
         if (date === null) {
@@ -697,16 +751,18 @@ export function mapEntities(
           // پیشوند سفارش یکتایی سراسری می‌سازد.
           id: typeof r.id === "string" ? `${o.id}-${r.id}` : childId(o.id, "pay", payments.length),
           orderId: o.id,
+          ...(planIndex !== undefined ? { planIndex } : {}),
           kind: "cash",
           amount: Number(r.amount ?? 0) || 0,
           date,
-          void: false,
+          void: r.void === true,
           note: String(r.ref ?? ""),
           byUserId: typeof r.by === "string" ? r.by : null,
           createdAt: t,
         });
       } else if (kind === "cheque") {
-        const chq = isRecord(r.chq) ? r.chq : {};
+        if (r.void) continue;
+        const chq: Record<string, unknown> = isRecord(r.chq) ? r.chq : {};
         const due = chequeDue(chq["due"], r.due ?? r.t);
         if (due === null) {
           rejected.push({
@@ -721,10 +777,12 @@ export function mapEntities(
         cheques.push({
           id: typeof r.id === "string" ? `${o.id}-${r.id}` : childId(o.id, "chq", cheques.length),
           orderId: o.id,
+          ...(planIndex !== undefined ? { planIndex } : {}),
           sayad: String(chq["sayad"] ?? ""),
           amount: Number(r.amount ?? 0) || 0,
           due,
           status: ["hand", "bank", "clear", "bounce"].includes(status) ? status : "hand",
+          clearedAt: status === "clear" ? normalizeInstant(chq["clearAt"]) : null,
           bank: String(chq["bank"] ?? ""),
           owner: String(chq["owner"] ?? ""),
           note: String(r.ref ?? ""),
@@ -769,7 +827,7 @@ export function mapEntities(
     }
 
     const dropped: string[] = [];
-    if (Array.isArray(o.plan) && o.plan.length > 0) dropped.push("plan (برنامه پرداخت — رسیدها منتقل می‌شوند)");
+    if (Array.isArray(o.plan) && o.plan.length !== plan.length) dropped.push("plan (ردیف نامعتبر برنامه پرداخت)");
     if (o.resv && Object.keys(o.resv as object).length > 0) dropped.push("resv (Q-04 معوق)");
     if (Array.isArray(o.agencyShort) && o.agencyShort.length > 0) dropped.push("agencyShort");
     if (isRecord(o.prod) && typeof o.prod.shortReq === "string") dropped.push(`prod.shortReq=${o.prod.shortReq}`);
@@ -784,6 +842,7 @@ export function mapEntities(
   // --- buys ---
   const buys: MappedData["buys"] = [];
   const buyItems: MappedData["buyItems"] = [];
+  const buyPayments: MappedData["buyPayments"] = [];
   const buyCheques: MappedData["buyCheques"] = [];
   const buyStatusLogs: MappedData["buyStatusLogs"] = [];
   for (const raw of docs.buys) {
@@ -816,12 +875,28 @@ export function mapEntities(
     const lines = (b.lines ?? []).filter((ln) => isRecord(ln));
     const total = lines.reduce((sum, ln) => sum + (Number(ln.qty ?? 0) || 0) * (Number(ln.price ?? 0) || 0), 0);
     const lastLogT = (b.log ?? []).reduce((max, e) => Math.max(max, normalizeInstant(e.t) ?? 0), 0);
+    const sourceTerms = b.pay?.plan?.length ? b.pay.plan : b.pay?.method && b.pay.method !== "mix"
+      ? [{ kind: b.pay.method, amount: total, due: b.pay.due, note: b.pay.note }] : [];
+    const paymentPlan: NonNullable<MappedData["buys"][number]["paymentPlan"]> = [];
+    const planPositions = new Map<string, number>();
+    for (const term of sourceTerms) {
+      if (!isRecord(term) || !["cash", "cheque", "delivery", "credit"].includes(String(term.kind))) continue;
+      const amount = Number(term.amount);
+      if (!Number.isSafeInteger(amount) || amount <= 0) continue;
+      if (typeof term.id === "string") planPositions.set(term.id, paymentPlan.length);
+      paymentPlan.push({ kind: String(term.kind), amount,
+        due: normalizeDateOnly(term.due ?? (term.kind === "cash" ? b.paidAt : null)), note: String(term.note ?? "") });
+    }
     buys.push({
       id: b.id,
       supplierId: typeof b.sup === "string" && b.sup.length > 0 ? b.sup : null,
       kind,
       status,
       total,
+      purchaseDate: normalizeDateOnly(b.purchaseDate),
+      deliveryDue: normalizeDateOnly(b.deliveryDue),
+      archivedAt: normalizeInstant(b.archivedAt ?? b.archive?.t),
+      ...(paymentPlan.length ? { paymentPlan } : {}),
       note: String(b.note ?? ""),
       createdBy: typeof b.by === "string" && b.by.length > 0 ? b.by : "u1",
       createdAt: created,
@@ -836,21 +911,29 @@ export function mapEntities(
         productId: kind === "agency" ? item : null,
         qty: Number(ln.qty ?? 0) || 0,
         price: Number(ln.price ?? 0) || 0,
+        ...(kind === "agency" && typeof ln.salePrice === "number" ? { salePrice: ln.salePrice } : {}),
       });
     }
-    for (const p of b.payments ?? []) {
-      if (!isRecord(p) || String(p.kind ?? "") !== "cheque") {
-        // پرداخت نقدی خرید در مدل هدف وجود دارد؟ خیر — BuyCheque فقط چک
-        // است؛ پرداخت نقدی در statusLog/مجموع حفظ می‌شود.
-        if (isRecord(p)) {
-          droppedFields.push({
-            collection: "buys",
-            id: b.id,
-            fields: [`payments[].cash (${String(p.id ?? "?")} — مدل هدف ندارد)`],
-          });
-        }
+    for (const [index, p] of (b.payments ?? []).entries()) {
+      if (!isRecord(p)) continue;
+      const kind = String(p.kind ?? "");
+      const amount = Number(p.amount ?? 0);
+      const planIndex = typeof p.planId === "string" ? planPositions.get(p.planId) : undefined;
+      const createdAt = normalizeInstant(p.t);
+      if (kind === "cash" || kind === "transfer") {
+        buyPayments.push({
+          id: typeof p.id === "string" && p.id ? `${b.id}-${p.id}` : childId(b.id, "bp", index),
+          buyId: b.id, kind, planIndex, amount, date: normalizeDateOnly(p.t) ?? "", bank: String(p.bank ?? ""),
+          reference: String(p.ref ?? ""), void: p.void === true,
+          byUserId: typeof p.by === "string" ? p.by : null, createdAt: createdAt ?? 0,
+        });
         continue;
       }
+      if (kind !== "cheque") {
+        droppedFields.push({ collection: "buys", id: b.id, fields: [`payments[].kind (${kind})`] });
+        continue;
+      }
+      if (p.void) continue;
       const chq = isRecord(p.chq) ? p.chq : {};
       const due = chequeDue(chq["due"], p.t);
       if (due === null) {
@@ -862,13 +945,18 @@ export function mapEntities(
         });
         continue;
       }
+      const paid = chq["status"] === "paid" || chq["status"] === "clear";
       buyCheques.push({
-        id: typeof p.id === "string" ? `${b.id}-${p.id}` : childId(b.id, "bc", buyCheques.length),
+        id: typeof p.id === "string" && p.id ? `${b.id}-${p.id}` : childId(b.id, "bc", index),
         buyId: b.id,
-        amount: Number(p.amount ?? 0) || 0,
+        planIndex,
+        amount,
         due,
         sayad: typeof chq["sayad"] === "string" && chq["sayad"].length > 0 ? chq["sayad"] : null,
-        status: chq["status"] === "paid" ? "paid" : "issued",
+        bank: String(chq["bank"] ?? p.bank ?? ""),
+        status: paid ? "paid" : "issued",
+        createdAt,
+        paidAt: paid ? normalizeInstant(chq["paidAt"] ?? chq["clearAt"]) : null,
       });
     }
     for (const [i, e] of deriveBuyStatusLogs(b, status).entries()) {
@@ -877,8 +965,8 @@ export function mapEntities(
     if (isRecord(b.recv) && typeof b.recv["note"] === "string" && b.recv["note"].length > 0) {
       droppedFields.push({ collection: "buys", id: b.id, fields: ["recv.note"] });
     }
-    if (isRecord(b.pay) && typeof b.pay["method"] === "string") {
-      droppedFields.push({ collection: "buys", id: b.id, fields: ["pay.method/note"] });
+    if (sourceTerms.length !== paymentPlan.length) {
+      droppedFields.push({ collection: "buys", id: b.id, fields: ["pay.plan (ردیف نامعتبر برنامه پرداخت)"] });
     }
   }
 
@@ -959,6 +1047,7 @@ export function mapEntities(
       handoffs,
       buys,
       buyItems,
+      buyPayments,
       buyCheques,
       buyStatusLogs,
       jobs,

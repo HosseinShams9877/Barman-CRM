@@ -5,7 +5,7 @@ import { errorToResponse, forbidden } from "@core/errors";
 import { hasPermission, requirePermission } from "@core/permissions";
 import { parseOrFail, faErrorMap } from "@core/validation";
 import { panelReportSchema } from "@modules/reports/schemas/panel-report.schema";
-import { financeFollowupReport, leadTeamReport, profitReport } from "@modules/reports/services/panel-report.service";
+import { financeFollowupOwners, financeFollowupReport, leadTeamReport, profitReport } from "@modules/reports/services/panel-report.service";
 
 export async function GET(request: Request) {
   try {
@@ -20,7 +20,8 @@ export async function GET(request: Request) {
     requirePermission(session, "money.view");
     if (query.view === "followup") {
       if (!manager && !session.roles.includes("finance") && !session.roles.includes("salesManager")) throw forbidden();
-      return NextResponse.json({ items: await financeFollowupReport() });
+      const [items, owners] = await Promise.all([financeFollowupReport(), financeFollowupOwners()]);
+      return NextResponse.json({ items, owners });
     }
     if (!manager) throw forbidden();
     requirePermission(session, "finance.view");

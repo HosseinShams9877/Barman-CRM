@@ -18,14 +18,18 @@
  */
 import { z } from "zod";
 import { prisma } from "@core/database/client";
-import { badRequest, notFound } from "@core/errors";
+import { badRequest, conflict, forbidden, notFound } from "@core/errors";
 import { getSettings } from "@modules/settings";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { getOrder, calcOrder } from "./order.service";
+import { matchInvoiceAllocations } from "../lib/invoiceAllocations";
+import { isIncompleteCheque } from "../lib/cheque";
+import { readInvoicePlan, readIssuedInvoice } from "../schemas/issued-invoice.schema";
 import {
   PAYMENT_TOLERANCE,
   createChequeSchema,
   createPaymentSchema,
+  readAgreementReceipts,
   updateChequeSchema,
   updatePaymentSchema,
 } from "../schemas/order.schema";
@@ -42,9 +46,10 @@ type MoneyRow = Prisma.OrderGetPayload<{
   include: { items: true; payments: true; cheques: true };
 }>;
 
-async function loadMoneyRow(id: string): Promise<MoneyRow> {
-  const row = await prisma.order.findUnique({
-    where: { id },
+async function loadMoneyRow(id: string, actor: Actor, db: Prisma.TransactionClient = prisma): Promise<MoneyRow> {
+  const ownerId = actor.roles.every((role) => role === "sales") ? actor.userId : undefined;
+  const row = await db.order.findUnique({
+    where: { id, ...(ownerId ? { ownerId } : {}) },
     include: { items: true, payments: true, cheques: true },
   });
   if (!row) throw notFound("سفارش مورد نظر پیدا نشد.");
@@ -61,7 +66,7 @@ export function paidOf(row: { payments: { void: boolean; amount: number }[]; che
 
 /** مبلغ کل سفارش — محاسبه‌شده، نه ذخیره‌شده (CD-29). */
 function totalOf(row: MoneyRow, vat: number): number {
-  return calcOrder(row.items, {
+  return readIssuedInvoice(row.issuedInvoice)?.calc.total ?? calcOrder(row.items, {
     discPct: row.discPct,
     discAmt: row.discAmt,
     ship: row.ship,
@@ -85,6 +90,22 @@ function assertWithinTotal(row: MoneyRow, addition: number, vat: number): void {
   }
 }
 
+function assertWithinTerm(row: MoneyRow, planIndex: number, addition: number) {
+  const terms = readInvoicePlan(row.issuedInvoice);
+  const term = terms?.[planIndex];
+  if (!terms || !term) throw badRequest("ردیف برنامه پرداخت پیدا نشد.");
+  const settled = [
+    ...row.payments.filter((payment) => !payment.void && payment.amount > 0)
+      .map((payment) => ({ ...payment, id: `payment-${payment.id}`, due: null })),
+    ...row.cheques.filter((cheque) => cheque.status === "clear" && cheque.amount > 0)
+      .map((cheque) => ({ ...cheque, id: `cheque-${cheque.id}`, kind: "cheque" })),
+  ];
+  const allocated = matchInvoiceAllocations(terms, settled).payments[planIndex] ?? [];
+  if (allocated.reduce((sum, receipt) => sum + receipt.amount, addition) > term.amount) {
+    throw badRequest("مبلغ پرداختی از مانده این ردیف بیشتر است.");
+  }
+}
+
 /** ثبت پرداخت دریافتی — نقد یا کارتی (KIND — core.js:242). */
 export async function createPayment(
   orderId: string,
@@ -92,24 +113,34 @@ export async function createPayment(
   actor: Actor,
   hideMoney: boolean,
 ) {
-  const row = await loadMoneyRow(orderId);
   const settings = await getSettings();
-  assertWithinTotal(row, input.amount, settings.vat);
-
-  await prisma.orderPayment.create({
-    data: {
-      orderId,
-      kind: input.kind,
-      amount: input.amount,
-      date: input.date,
-      bank: input.bank ?? "",
-      account: input.account ?? "",
-      note: input.note,
-      byUserId: actor.userId,
-      createdAt: Date.now(),
-    },
-  });
-  await logPayment(orderId, actor, `پرداخت ${input.kind === "cash" ? "نقدی" : "کارتی"} ثبت شد.`);
+  try {
+    await prisma.$transaction(async (tx) => {
+      const row = await loadMoneyRow(orderId, actor, tx);
+      assertWithinTotal(row, input.amount, settings.vat);
+      if (input.planIndex !== undefined) assertWithinTerm(row, input.planIndex, input.amount);
+      await tx.orderPayment.create({
+        data: {
+          orderId,
+          planIndex: input.planIndex,
+          kind: input.kind,
+          amount: input.amount,
+          date: input.date,
+          bank: input.bank ?? "",
+          account: input.account ?? "",
+          note: input.note,
+          byUserId: actor.userId,
+          createdAt: Date.now(),
+        },
+      });
+      await logPayment(orderId, actor, `پرداخت ${input.kind === "cash" ? "نقدی" : "کارتی"} ثبت شد.`, tx);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      throw conflict("پرداخت‌های این سفارش تغییر کرده است. دوباره تلاش کنید.");
+    }
+    throw error;
+  }
   return getOrder(orderId, hideMoney);
 }
 
@@ -121,7 +152,7 @@ export async function updatePayment(
   actor: Actor,
   hideMoney: boolean,
 ) {
-  const row = await loadMoneyRow(orderId);
+  const row = await loadMoneyRow(orderId, actor);
   const payment = row.payments.find((p) => p.id === paymentId);
   if (!payment) throw notFound("پرداخت مورد نظر پیدا نشد.");
 
@@ -149,7 +180,7 @@ export async function createCheque(
   actor: Actor,
   hideMoney: boolean,
 ) {
-  const row = await loadMoneyRow(orderId);
+  await loadMoneyRow(orderId, actor);
   // چک «hand» جزو دریافتی‌ها حساب نمی‌شود — فقط چک «clear» (core.js:245-250).
 
   await prisma.orderCheque.create({
@@ -178,11 +209,16 @@ export async function updateCheque(
   actor: Actor,
   hideMoney: boolean,
 ) {
-  const row = await loadMoneyRow(orderId);
+  if (input.completion) {
+    await saveIncompleteCheque(orderId, chequeId, input.completion, actor);
+    return getOrder(orderId, hideMoney);
+  }
+  const row = await loadMoneyRow(orderId, actor);
   const cheque = row.cheques.find((c) => c.id === chequeId);
   if (!cheque) throw notFound("چک مورد نظر پیدا نشد.");
 
   const becomesClear = input.status === "clear" && cheque.status !== "clear";
+  const now = Date.now();
   if (becomesClear) {
     const settings = await getSettings();
     assertWithinTotal(row, cheque.amount, settings.vat);
@@ -192,12 +228,14 @@ export async function updateCheque(
     where: { id: chequeId },
     data: {
       ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(becomesClear ? { clearedAt: BigInt(now) }
+        : input.status !== undefined && input.status !== "clear" ? { clearedAt: null } : {}),
       ...(input.sayad !== undefined ? { sayad: input.sayad } : {}),
       ...(input.due !== undefined ? { due: input.due } : {}),
       ...(input.bank !== undefined ? { bank: input.bank } : {}),
       ...(input.owner !== undefined ? { owner: input.owner } : {}),
       ...(input.note !== undefined ? { note: input.note } : {}),
-      updatedAt: Date.now(),
+      updatedAt: now,
     },
   });
   if (becomesClear) {
@@ -206,9 +244,62 @@ export async function updateCheque(
   return getOrder(orderId, hideMoney);
 }
 
+async function loadIncompleteCheque(orderId: string, chequeId: string, actor: Actor, db: Prisma.TransactionClient) {
+  if (!actor.roles.some((role) => role === "management" || role === "finance")) {
+    throw forbidden("تکمیل اطلاعات چک مجاز نیست.");
+  }
+  const order = await loadMoneyRow(orderId, actor, db);
+  const cheque = order.cheques.find((row) => row.id === chequeId);
+  if (order.stage < 6 || !cheque) throw notFound("چک مورد نظر پیدا نشد.");
+  return { order, cheque, stored: readAgreementReceipts(order.agreed) };
+}
+
+export async function readChequeCompletion(orderId: string, chequeId: string, actor: Actor) {
+  const { cheque, stored } = await loadIncompleteCheque(orderId, chequeId, actor, prisma);
+  if (!isIncompleteCheque(cheque)) throw conflict("اطلاعات چک قبلاً تکمیل شده است.");
+  const fields = stored?.chequeDetails[chequeId];
+  const { company } = await getSettings();
+  return { revision: Number(cheque.updatedAt), due: cheque.due, details: {
+    serial: fields?.serial ?? "", branch: fields?.branch ?? "", nid: fields?.nid ?? "", acc: fields?.acc ?? "",
+    payee: fields?.payee || company.name, sayad: cheque.sayad, bank: cheque.bank, owner: cheque.owner,
+  } };
+}
+
+async function saveIncompleteCheque(orderId: string, chequeId: string, input: NonNullable<UpdateChequeInput["completion"]>, actor: Actor) {
+  const stale = () => conflict("این چک تغییر کرده است. آن را دوباره باز کنید.");
+  try {
+    await prisma.$transaction(async (tx) => {
+      const { order, cheque, stored } = await loadIncompleteCheque(orderId, chequeId, actor, tx);
+      if (input.revision !== Number(cheque.updatedAt) || !isIncompleteCheque(cheque)) throw stale();
+      const { sayad, bank, owner } = input.details;
+      if (sayad && sayad !== cheque.sayad) {
+        const duplicate = await Promise.all([
+          tx.orderCheque.findFirst({ where: { sayad, id: { not: chequeId } } }),
+          tx.buyCheque.findFirst({ where: { sayad } }),
+          tx.accountingCheque.findFirst({ where: { sayad } }),
+        ]);
+        if (duplicate.some(Boolean)) throw conflict("این شناسه روی برگ دیگری ثبت شده است.");
+      }
+      const updatedAt = Math.max(Date.now(), input.revision + 1);
+      const identity = { sayad, bank, owner, due: input.due };
+      await tx.orderCheque.update({ where: { id: chequeId, orderId, updatedAt: cheque.updatedAt }, data: { ...identity, updatedAt } });
+      const currentAgreement = order.agreed && typeof order.agreed === "object" && !Array.isArray(order.agreed) ? order.agreed : {};
+      await tx.order.update({ where: { id: orderId, updatedAt: order.updatedAt }, data: {
+        updatedAt: Math.max(updatedAt, Number(order.updatedAt) + 1),
+        agreed: { ...currentAgreement, chequeDetails: { ...stored?.chequeDetails, [chequeId]: input.details } },
+      } });
+      const status = isIncompleteCheque(identity) ? "به‌روز شد" : "تکمیل شد";
+      await logPayment(orderId, actor, `اطلاعات چک ${cheque.amount / 10} تومان ${status}`, tx);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2034")) throw stale();
+    throw error;
+  }
+}
+
 /** ورودی تاریخچه پرداخت — یادداشت بدون تغییر مرحله (kind "stage"). */
-async function logPayment(orderId: string, actor: Actor, note: string): Promise<void> {
-  await prisma.orderStageLog.create({
+async function logPayment(orderId: string, actor: Actor, note: string, db: Prisma.TransactionClient = prisma): Promise<void> {
+  await db.orderStageLog.create({
     data: {
       orderId,
       fromStage: null,

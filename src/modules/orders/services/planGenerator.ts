@@ -27,7 +27,7 @@ export type PlanParams = {
   rest: "cash" | "cheque" | "credit";
   n: number;
   gap: "15d" | "1m" | "2m" | "3m";
-  first: "1m" | "2m" | "3m";
+  first: "15d" | "1m" | "2m" | "3m";
 };
 
 /** تبدیل یک preset ثابت به پارامترهای مولد (PRESETS — order.js:109-114). */
@@ -58,15 +58,8 @@ function gapDays(gap: PlanParams["gap"]): number {
 }
 
 /** شروع سررسید چک اول به ماه — FIRST keys (order.js:115). */
-function firstMonths(first: PlanParams["first"]): number {
-  switch (first) {
-    case "1m":
-      return 1;
-    case "2m":
-      return 2;
-    case "3m":
-      return 3;
-  }
+function firstDue(base: ReturnType<typeof instantToJalali>, first: PlanParams["first"]) {
+  return first === "15d" ? addDays(base, 15) : addMonths(base, Number(first[0]));
 }
 
 /**
@@ -118,7 +111,7 @@ export function generatePlan(params: PlanParams, total: number, now: number = Da
       });
     } else {
       const n = Math.max(1, params.n);
-      const start = addMonths(base, firstMonths(params.first));
+      const start = firstDue(base, params.first);
       const step = gapDays(params.gap);
       // تقسیم مساوی (هر چک ceil می‌شود تا روی مرز ۱۰۰٬۰۰۰ گرد شود).
       // ردیف آخر اختلاف گردکردن را جبران می‌کند — دقیقاً مثل Demo
@@ -156,6 +149,40 @@ export function generatePlanFromPreset(key: string, total: number, now: number =
   }
   const result = generatePlan(presetToParams(preset), total, now);
   return { ...result, preset: key };
+}
+
+/** Payment terms from the active quote editor in app/order.js, in rials. */
+export function generateQuotePlan(params: PlanParams, total: number, now: number = Date.now()): PlanResult {
+  const rows: PlanRow[] = [];
+  if (!(total > 0)) return { preset: "", rows, sum: 0 };
+  const base = instantToJalali(now);
+  const roundQuote = (amount: number) => Math.round(amount / 1_000_000) * 1_000_000;
+  const advance = params.preMode === "amt" ? Math.min(params.preAmt, total)
+    : params.pre >= 100 ? total : Math.min(total, roundQuote(total * clampPct(params.pre) / 100));
+  const remaining = total - advance;
+  if (advance > 0) {
+    rows.push({ kind: "cash", amount: advance, due: null, label: remaining > 0 ? "پیش‌پرداخت" : "واریز کامل هنگام تأیید" });
+  }
+  if (remaining > 0) {
+    const offset = (from: typeof base, timing: PlanParams["gap"], times: number = 1) =>
+      timing === "15d" ? addDays(from, times * 15) : addMonths(from, times * Number(timing[0]));
+    if (params.rest === "credit") {
+      rows.push({ kind: "credit", amount: remaining, due: formatJalaliIso(addDays(base, 7)), label: "تسویه هنگام تحویل" });
+    } else if (params.rest === "cash") {
+      rows.push({ kind: "cash", amount: remaining, due: formatJalaliIso(offset(base, params.first)), label: "واریز دوم" });
+    } else {
+      const first = offset(base, params.first);
+      const count = Math.max(1, Math.min(params.n, remaining));
+      const rounded = roundQuote(remaining / count);
+      const each = rounded > 0 && remaining - rounded * (count - 1) > 0 ? rounded : Math.floor(remaining / count);
+      for (let index = 0; index < count; index++) {
+        const amount = index === count - 1 ? remaining - each * index : each;
+        const label = `چک ${toFa(index + 1)}${count > 1 ? " از " + toFa(count) : ""}`;
+        rows.push({ kind: "cheque", amount, due: formatJalaliIso(offset(first, params.gap, index)), label });
+      }
+    }
+  }
+  return { preset: "", rows, sum: rows.reduce((sum, row) => sum + row.amount, 0) };
 }
 
 function clampPct(pct: number): number {

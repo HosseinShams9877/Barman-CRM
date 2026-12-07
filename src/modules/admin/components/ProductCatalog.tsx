@@ -6,6 +6,7 @@ import { toEnDigits, toFaDigits } from "@core/formatting";
 import type { ProductAdminRow, ProductCatalogResult } from "../services/catalog.service";
 import { useProductCatalogQuery } from "../hooks/useAdmin";
 import { ProductEditor } from "./ProductEditor";
+import { MaterialCatalog } from "./MaterialCatalog";
 
 const lines = [["prod", "محصولات تولیدی"], ["agency", "محصولات نمایندگی"]] as const;
 export type CatalogLine = (typeof lines)[number][0];
@@ -15,6 +16,7 @@ const searchLabel = "جست‌وجوی نام یا کد محصول";
 const money = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const quantity = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 3 });
 const emptyFilter = { query: "", category: "", stock: "" };
+export type CatalogFilter = typeof emptyFilter;
 
 export function normalizeCatalogSearch(value: string) {
   return toEnDigits(value).toLowerCase().trim().replace(/[يى]/g, "ی").replace(/ك/g, "ک").replace(/[\s‌]+/g, "").replace(/[–—−]/g, "-");
@@ -35,7 +37,10 @@ function stockText(stock: number | null, unit: string) {
 }
 
 function productInfo(product: ProductAdminRow, stockById: Record<string, number>) {
-  const stockFor = (id?: string) => id && Object.hasOwn(stockById, id) ? stockById[id] ?? null : null;
+  const stockFor = (id?: string) => {
+    const available = id ? stockById[id] : undefined;
+    return typeof available === "number" && Number.isFinite(available) && available >= 0 ? available : null;
+  };
   const options = product.variants?.length
     ? product.variants.map((option) => ({
         id: option.id, name: option.name || option.color || option.model, code: option.code,
@@ -106,13 +111,16 @@ function ProductDetails({ info, fields, onClose }: {
   </dialog>;
 }
 
-export function ProductCatalog({ canEdit, title }: { canEdit: boolean; title?: string }) {
+export function ProductCatalog({ canEdit, title, showMaterials = false, canEditMaterials = false }: {
+  canEdit: boolean; title?: string; showMaterials?: boolean; canEditMaterials?: boolean;
+}) {
   const query = useProductCatalogQuery();
   const search = useRef<HTMLInputElement>(null);
-  const scroll = useRef({ prod: 0, agency: 0 });
+  const scroll = useRef({ prod: 0, agency: 0, raw: 0 });
   const restoreScroll = useRef(false);
-  const [line, setLine] = useState<CatalogLine>("prod");
-  const [filters, setFilters] = useState({ prod: emptyFilter, agency: emptyFilter });
+  const [line, setLine] = useState<CatalogLine | "raw">("prod");
+  const [filters, setFilters] = useState({ prod: emptyFilter, agency: emptyFilter, raw: emptyFilter });
+  const [productLine, setProductLine] = useState<CatalogLine>("prod");
   const [details, setDetails] = useState<ProductAdminRow | null>(null);
   const [editor, setEditor] = useState<{ product: ProductAdminRow | null } | null>(null);
   useLayoutEffect(() => {
@@ -130,22 +138,26 @@ export function ProductCatalog({ canEdit, title }: { canEdit: boolean; title?: s
     && (!filter.category || filter.category === product.category))
     .map((product) => productInfo(product, data?.stock ?? {}))
     .filter(({ stock }) => !filter.stock || (filter.stock === "available" ? stock !== null && stock > 0 : stock === 0));
-  const updateFilter = (change: Partial<typeof filter>) => setFilters((current) => ({
-    ...current, [line]: { ...current[line], ...change },
-  }));
+  const updateFilter = (change: Partial<typeof filter>) => {
+    setFilters((current) => ({ ...current, [line]: { ...current[line], ...change } }));
+  };
+  const tabs = showMaterials ? [...lines, ["raw", "مواد اولیه"] as const] : lines;
+  const addLabel = productLine === "agency" ? "\uFF0B افزودن کالای نمایندگی" : "\uFF0B افزودن کالای تولیدی";
 
   return <div className="demo-products" data-section="products">
-    {title && <div className="page-head"><div className="title-group"><h1>{title}</h1></div></div>}
+    {title && <div className="page-head"><div className="title-group"><h1>{title}</h1><p className="date" id="today" /></div></div>}
     <section className="product-catalog">
-      <div className="product-tabs" role="group" aria-label="خط محصول">{lines.map(([key, label]) => (
+      <div className="product-tabs" role="group" aria-label="خط محصول">{tabs.map(([key, label]) => (
         <button type="button" className="btn subtle" data-line={key} aria-pressed={line === key} key={key}
           onClick={() => {
             if (key === line) return;
             scroll.current[line] = window.scrollY;
             restoreScroll.current = true;
+            if (key !== "raw") setProductLine(key);
             setLine(key);
           }}>{label}</button>
       ))}</div>
+      {line === "raw" ? <MaterialCatalog canEdit={canEditMaterials} embedded controls={{ filter, updateFilter }} addLabel={addLabel} /> : <>
       <div className="product-filters">
         <input ref={search} type="search" id="product-query" aria-label={searchLabel} placeholder={searchLabel}
           value={filter.query} onChange={(event) => updateFilter({ query: event.target.value })} />
@@ -158,7 +170,7 @@ export function ProductCatalog({ canEdit, title }: { canEdit: boolean; title?: s
           <option value="">همه</option><option value="available">موجود</option><option value="empty">ناموجود</option>
         </select></label>
         {canEdit && <button type="button" className="btn primary" data-admin-new="" onClick={() => setEditor({ product: null })}>
-          {line === "agency" ? "\uFF0B افزودن کالای نمایندگی" : "\uFF0B افزودن کالای تولیدی"}
+          {addLabel}
         </button>}
         <button type="button" className="btn subtle reset-toolbar" data-reset-toolbar="" onClick={() => updateFilter(emptyFilter)}>پاک کردن فیلترها</button>
       </div>
@@ -179,8 +191,9 @@ export function ProductCatalog({ canEdit, title }: { canEdit: boolean; title?: s
               : items.length ? <div className="product-empty">محصولی با این جست‌وجو پیدا نشد. <button className="btn subtle" data-reset="" type="button" onClick={() => { updateFilter(emptyFilter); search.current?.focus(); }}>پاک کردن فیلترها</button></div>
                 : <p className="product-empty">محصولی در این گروه ثبت نشده</p>}
       </div>
+      </>}
     </section>
     {details && <ProductDetails info={productInfo(details, data?.stock ?? {})} fields={data?.fields ?? []} onClose={() => setDetails(null)} />}
-    {canEdit && editor && data && createPortal(<ProductEditor line={line} product={editor.product} catalog={data} onClose={() => setEditor(null)} />, document.body)}
+    {canEdit && editor && data && line !== "raw" && createPortal(<ProductEditor line={line} product={editor.product} catalog={data} onClose={() => setEditor(null)} />, document.body)}
   </div>;
 }

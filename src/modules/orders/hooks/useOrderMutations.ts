@@ -9,6 +9,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@core/api";
 import { ApiError } from "@core/errors";
+import { queryKeys } from "@core/query";
 import type {
   OrderDetail,
   OrderDetailNoMoney,
@@ -55,7 +56,10 @@ export function useStageActionMutation() {
   return useMutation<OrderResponse, ApiError, { id: string; data: StageAction }>({
     mutationFn: ({ id, data }) =>
       apiFetch<OrderResponse>(`/api/orders/${id}/stage`, { method: "POST", json: data }),
-    onSuccess: (order) => invalidateOrders(queryClient, order.id),
+    onSuccess: (order, { data }) => {
+      invalidateOrders(queryClient, order.id);
+      if (data.action === "send" || data.action === "customerDeclined") void queryClient.invalidateQueries({ queryKey: queryKeys.leads.all });
+    },
   });
 }
 
@@ -135,8 +139,8 @@ export function useUpdateChequeMutation() {
 
 /** POST /api/orders/[id]/print-token — صدور توکن چاپ کوتاه‌مدت (R-01). */
 export function usePrintTokenMutation() {
-  return useMutation<{ token: string }, ApiError, { id: string }>({
-    mutationFn: ({ id }) =>
-      apiFetch<{ token: string }>(`/api/orders/${id}/print-token`, { method: "POST" }),
+  return useMutation<{ token: string }, ApiError, { id: string; view?: "invoice" }>({
+    mutationFn: ({ id, view }) =>
+      apiFetch<{ token: string }>(`/api/orders/${encodeURIComponent(id)}/print-token${view ? "?view=invoice" : ""}`, { method: "POST" }),
   });
 }

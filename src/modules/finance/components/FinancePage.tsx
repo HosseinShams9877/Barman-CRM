@@ -21,6 +21,7 @@ import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { TxnDialog } from "./TxnDialog";
 import { TxnsView } from "./TxnsView";
 import { CashflowReport } from "./CashflowReport";
+import { AccountingView, type AccountingHash } from "./AccountingView";
 
 export function FinancePage() {
   const me = useMeQuery();
@@ -37,6 +38,10 @@ export function FinancePage() {
   const fixedTitles: Record<string, string> = {
     rec: "حساب‌های دریافتنی", pay: "حساب‌های پرداختنی", "rec-c": "چک‌های دریافتنی", "pay-c": "چک‌های پرداختنی",
   };
+  const accountingView = !hash ? "rec" : Object.hasOwn(fixedTitles, hash) ? hash as AccountingHash : null;
+  if (me.data?.roles[0] === "management" && accountingView) {
+    return <AccountingView key={accountingView} view={accountingView} editable={canCreate} />;
+  }
 
   return (
     <>

@@ -12,6 +12,7 @@ import type { LeadLineKey } from "../constants/LINE";
 export type LeadFormDialogProps = {
   open: boolean;
   onClose: () => void;
+  initialLine?: LeadLineKey;
 };
 
 type FormState = {
@@ -42,8 +43,8 @@ const EMPTY_FORM: FormState = {
  * سرنخ جدید همیشه به کارشناس جاری تخصیص می‌یابد؛ `ownerId` فقط با
  * مجوز `leads.assign` و از طریق API قابل تغییر است (CD-23).
  */
-export function LeadFormDialog({ open, onClose }: LeadFormDialogProps) {
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+export function LeadFormDialog({ open, onClose, initialLine = "prod" }: LeadFormDialogProps) {
+  const [form, setForm] = useState<FormState>({ ...EMPTY_FORM, line: initialLine });
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const createLead = useCreateLeadMutation();

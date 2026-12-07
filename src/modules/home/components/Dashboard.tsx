@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { Icon } from "@components/ui/Icon";
@@ -15,7 +16,9 @@ import { PaymentReviewQueue } from "@modules/finance/components/PaymentReviewQue
 import { NewOrderAction } from "@modules/orders/components/NewOrderAction";
 import { DeskReceivables } from "./DeskReceivables";
 import { SalesFinanceFollowups } from "@modules/finance/components/FinanceFollowupDialog";
-import { FollowupView } from "@modules/reports/components/PanelReports";
+import { DashboardFollowup, FollowupView } from "@modules/reports/components/PanelReports";
+import { ManagementReviewQueue } from "./ManagementReviewQueue";
+import "@/styles/globalCss/sales-home.css";
 
 const PHASES = [
   { name: "پیش‌فاکتور", stages: [1, 2, 3, 4], color: "var(--color-stage-sales)" },
@@ -50,7 +53,10 @@ function Due({ order, now }: { order: TaskOrder; now: number }) {
 /** Demo home.js hero, next task, queues, role widgets and complete 11-stage map. */
 export function Dashboard() {
   const me = useMeQuery();
-  const query = useSummaryQuery(Boolean(me.data));
+  const role = me.data?.roles[0] ?? "sales";
+  const query = useSummaryQuery(Boolean(me.data) && role !== "sales");
+  if (me.data && role === "sales") return <SalesHome canViewOrders={me.data.permissions.includes("orders.view")}
+    canCreate={me.data.permissions.includes("orders.create") && (me.data.panelFeatures?.includes("quoteCreate") ?? true)} />;
   if (query.isLoading || !me.data) return <LoadingState label="در حال بارگذاری داشبورد…" />;
   if (query.isError)
     return (
@@ -61,31 +67,39 @@ export function Dashboard() {
     );
   const w = query.data?.workspace;
   if (!w) return <LoadingState label="در حال بارگذاری میز کار…" />;
-  const role = me.data.roles[0] ?? "sales";
+  const permissions = new Set(me.data.permissions);
+  // Demo sales-manager.js replaces the introductory heading and inserts the review queue.
+  if (role === "management") {
+    return <div className="demo-products management-home">
+      <div className="page-head">
+        <h1>میز کار مدیر</h1>
+        <div className="actions">
+          {permissions.has("orders.create") ? <NewOrderAction canRecordCosts quoteRole="management">ثبت فاکتور</NewOrderAction> : null}
+          {permissions.has("purchasing.edit") ? <Link className="btn" href="/buys?new=1"><span aria-hidden="true">+</span> خرید مواد اولیه</Link> : null}
+        </div>
+      </div>
+      {permissions.has("orders.view") ? <ManagementReviewQueue /> : null}
+      {permissions.has("reports.view") && permissions.has("money.view") ? <DashboardFollowup /> : null}
+    </div>;
+  }
   const actionable = w.queues.filter((q) => !q.task.info);
   const waiting = actionable
     .flatMap((q) => q.items.map((order) => ({ order, task: q.task })))
     .sort((a, b) => a.order.due - b.order.due);
   const next = waiting[0];
   const late = waiting.filter((x) => x.order.due < w.now).length;
-  const hasSide = ["sales", "salesManager", "management", "finance", "depot"].includes(role);
-  const permissions = new Set(me.data.permissions);
-  const deskTitle = role === "sales" ? "داشبورد فروش" : role === "depot" ? "انبار مرکزی (دپو)" : `میز کار ${ROLE_LABELS[role]}`;
+  const hasSide = ["salesManager", "finance", "depot"].includes(role);
+  const deskTitle = role === "depot" ? "انبار مرکزی (دپو)" : `میز کار ${ROLE_LABELS[role]}`;
   return (
     <div className="home-workspace">
       <PageHeader icon="grid" title={deskTitle} description={toFaDigits(w.today)}>
         {permissions.has("orders.create") ? (
-          <NewOrderAction canRecordCosts={role === "management"}>ثبت فاکتور</NewOrderAction>
-        ) : null}
-        {role === "management" && permissions.has("purchasing.edit") ? (
-          <Link className="btn" href="/buys?new=1"><Icon name="plus" size="icon-sm" /> خرید مواد اولیه</Link>
+          <NewOrderAction>ثبت فاکتور</NewOrderAction>
         ) : null}
         {role === "depot" ? <Link className="btn" href="/buys#in">ورود به انبار</Link> : null}
       </PageHeader>
-      {role === "sales" ? <OrderTracking /> : null}
       {role === "finance" && permissions.has("finance.approve") ? <PaymentReviewQueue /> : null}
-      {role === "sales" && permissions.has("orders.view") ? <SalesFinanceFollowups />
-        : w.receivableDues && permissions.has("reports.view") && permissions.has("money.view") ? <FollowupView />
+      {w.receivableDues && permissions.has("reports.view") && permissions.has("money.view") ? <FollowupView />
           : w.receivableDues ? <DeskReceivables role={role} rows={w.receivableDues} canSeeMoney={permissions.has("money.view")} /> : null}
       <section className="pv-hi card">
         <div>
@@ -203,7 +217,7 @@ export function Dashboard() {
         </div>
         {hasSide ? (
           <aside className="hm-col hm-side">
-            {role === "sales" || role === "salesManager" ? (
+            {role === "salesManager" ? (
               <section className="card hm-w">
                 <div className="pv-h">
                   <h3>
@@ -273,52 +287,18 @@ export function Dashboard() {
                 href={
                   role === "depot"
                     ? "/buys#in"
-                    : "/buys?status=" + (role === "management" ? "req" : "ok")
+                    : "/buys?status=ok"
                 }
               >
                 <Icon name="cart" size="icon-sm" />
                 <span>
                   <b>{toFaDigits(w.buyWaiting)} خرید</b> منتظر{" "}
-                  {role === "management"
-                    ? "تأیید شماست"
-                    : role === "depot"
+                  {role === "depot"
                       ? "ورود به انبار"
                       : "پرداخت شماست"}
                 </span>
                 ←
               </Link>
-            ) : null}
-            {role === "management" ? (
-              <section className="card hm-w">
-                <div className="pv-h">
-                  <h3>
-                    <Icon name="clock" size="icon-sm" />
-                    سفارش‌های عقب از مهلت
-                  </h3>
-                  <Link className="link" href="/orders">
-                    همه سفارش‌ها
-                  </Link>
-                </div>
-                <ul>
-                  {w.orders
-                    .filter((o) => o.due < w.now)
-                    .slice(0, 5)
-                    .map((o) => (
-                      <li key={o.id}>
-                        <Link href={"/orders/" + o.id}>
-                          <b className="ltr">{o.id}</b>
-                          <small>{ORDER_STAGES.find((s) => s.step === o.stage)?.label}</small>
-                        </Link>
-                      </li>
-                    ))}
-                </ul>
-                {w.orders.every((o) => o.due >= w.now) ? (
-                  <p className="hm-none">
-                    <Icon name="checkCircle" size="icon-sm" />
-                    همه طبق برنامه
-                  </p>
-                ) : null}
-              </section>
             ) : null}
             {role === "depot" ? (
               <section className="card hm-w">
@@ -391,4 +371,15 @@ export function Dashboard() {
       </section>
     </div>
   );
+}
+
+function SalesHome({ canCreate, canViewOrders }: { canCreate: boolean; canViewOrders: boolean }) {
+  const [today] = useState(() => new Intl.DateTimeFormat("fa-IR", { timeZone: "Asia/Tehran", dateStyle: "full" }).format(Date.now()));
+  return <div className="sales-home">
+    <div className="page-head">
+      <div className="title-group"><h1>داشبورد فروش</h1><p className="date" id="today">{today}</p></div>
+      {canCreate && <NewOrderAction className="primary" quoteRole="sales">{"\uFF0B ثبت فاکتور"}</NewOrderAction>}
+    </div>
+    {canViewOrders && <><OrderTracking /><SalesFinanceFollowups /></>}
+  </div>;
 }

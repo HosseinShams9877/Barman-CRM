@@ -1,4 +1,4 @@
-import { LeadBoard } from "@modules/leads";
+import { LeadWorkspace } from "@modules/leads/components/SalesLeadBoard";
 
 /**
  * /leads — بورد سرنخ‌ها (PHASE_03 §۵ / §۱۰).
@@ -7,9 +7,5 @@ import { LeadBoard } from "@modules/leads";
  * بدون fetch مستقیم در useEffect. صفحه تنها لایه نمایش است.
  */
 export default function LeadsPage() {
-  return (
-    <div className="container-app py-8 flex flex-col gap-6">
-      <LeadBoard />
-    </div>
-  );
+  return <LeadWorkspace />;
 }

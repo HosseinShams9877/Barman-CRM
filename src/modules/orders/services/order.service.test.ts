@@ -54,15 +54,19 @@ vi.mock("@core/database/client", () => {
   const reservationUpsert = vi.fn();
   const reservationCreate = vi.fn();
   const moveGroupBy = vi.fn(async () => []);
+  const exitGroupBy = vi.fn(async () => []);
   const materialFindMany = vi.fn(async () => []);
   const bomItemFindMany = vi.fn(async () => []);
   const tx = {
-    order: { create: orderCreate, update: orderUpdate },
+    order: { create: orderCreate, update: orderUpdate, findUnique },
     orderStageLog: { create: stageLogCreate },
     orderPayment: { create: paymentCreate, update: paymentUpdate },
     orderCheque: { create: chequeCreate, update: chequeUpdate },
     orderHandoff: { create: handoffCreate },
-    reservation: { deleteMany: reservationDeleteMany, upsert: reservationUpsert, create: reservationCreate },
+    product: { findMany: productFindMany },
+    move: { groupBy: moveGroupBy },
+    stockExitLine: { groupBy: exitGroupBy },
+    reservation: { groupBy: reservationGroupBy, deleteMany: reservationDeleteMany, upsert: reservationUpsert, create: reservationCreate },
   };
   return {
     prisma: {
@@ -70,7 +74,7 @@ vi.mock("@core/database/client", () => {
       product: { findMany: productFindMany, count: vi.fn() },
       user: { findMany: userFindMany },
       // رزرو / موجودی — Q-04 (فاز ۹)
-      stockExitLine: { groupBy: vi.fn(async () => []) },
+      stockExitLine: { groupBy: exitGroupBy },
       reservation: {
         findMany: reservationFindMany,
         groupBy: reservationGroupBy,
@@ -105,6 +109,7 @@ const p = vi.mocked(prisma) as unknown as {
   product: { findMany: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn> };
   user: { findMany: ReturnType<typeof vi.fn> };
   setting: { findUnique: ReturnType<typeof vi.fn> };
+  move: { groupBy: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
   __tx: {
     order: { create: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
@@ -480,6 +485,9 @@ describe("applyStageAction — ارسال برای تأیید (order.js:271-273)
     await applyStageAction("PF-1201", { action: "submit" }, ACTOR("u-sales", ["sales"]), false);
     const data = tx.order.update.mock.calls[0]?.[0]?.data as Record<string, unknown>;
     expect(data.stage).toBe(2);
+    expect(tx.order.update.mock.calls[1]?.[0]?.data).toMatchObject({
+      issuedInvoice: { items: [{ productId: "P1" }], calc: { total: expect.any(Number) }, plan: expect.any(Array) },
+    });
   });
 
   it("salesManager → مرحله ۳", async () => {
@@ -669,6 +677,25 @@ describe("applyStageAction — قطعی‌سازی (finalize — order.js:452-47
     // چک‌ها و پیش‌پرداخت هنوز materialize می‌شوند
     expect(tx.orderCheque.create).toHaveBeenCalledTimes(1);
     expect(tx.orderPayment.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("سفارش تولیدی در صورت کفایت موجودی دپو مستقیم به مرحله ۹ می‌رود", async () => {
+    p.order.findUnique.mockResolvedValue(row({ stage: 5 }));
+    p.move.groupBy.mockResolvedValueOnce([{ wh: "depot", item: "P1", _sum: { qty: 10 } }]);
+    await applyStageAction("PF-1201", { action: "finalize", agreedHow: "pay", agreedNote: "" }, FIN, false);
+    expect(tx.order.update.mock.calls[0]?.[0]?.data).toMatchObject({ stage: 9, skipped: [6, 7, 8] });
+  });
+
+  it("رزرو مشترک یک محصول فقط یک‌بار از موجودی کم می‌شود و کسری به تولید می‌رود", async () => {
+    const order = row({ stage: 5 });
+    p.order.findUnique.mockResolvedValue({
+      ...order, items: [{ ...order.items[0], qty: 6 }, { ...order.items[0], id: "it-2", qty: 6 }],
+    });
+    p.move.groupBy.mockResolvedValueOnce([{ wh: "depot", item: "P1", _sum: { qty: 8 } }]);
+    await applyStageAction("PF-1201", { action: "finalize", agreedHow: "pay", agreedNote: "" }, FIN, false);
+    expect(tx.order.update.mock.calls[0]?.[0]?.data).toMatchObject({
+      stage: 6, prod: { lines: [{ productId: "P1", qty: 4 }] },
+    });
   });
 
   it("بدون preset/planBuilder → ۴۰۰ برنامه نامشخص", async () => {

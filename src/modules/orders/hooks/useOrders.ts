@@ -10,7 +10,7 @@
  */
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@core/api";
 import { ApiError } from "@core/errors";
 import { queryKeys } from "@core/query";
@@ -21,6 +21,7 @@ import type {
   OrderListItemNoMoney,
   OrderListParams,
   OrderListResult,
+  PlanResult,
 } from "../types/order.types";
 
 /** پارامترهای لیست به‌شکل URL search params. */
@@ -55,11 +56,12 @@ export function useOrdersQuery(params: OrderListParams, enabled = true) {
 }
 
 /** GET /api/orders/[id] — جزئیات سفارش با اقلام، پرداخت‌ها و تاریخچه مرحله. */
-export function useOrderDetailQuery(id: string | null) {
+export function useOrderDetailQuery(id: string | null, view?: "invoice" | "quote-draft") {
+  const detailKey = queryKeys.orders.detail(id ?? "");
   return useQuery<OrderDetail | OrderDetailNoMoney, ApiError>({
-    queryKey: queryKeys.orders.detail(id ?? ""),
+    queryKey: view ? [...detailKey, view] : detailKey,
     enabled: id !== null,
-    queryFn: () => apiFetch<OrderDetail | OrderDetailNoMoney>(`/api/orders/${encodeURIComponent(id ?? "")}`),
+    queryFn: () => apiFetch<OrderDetail | OrderDetailNoMoney>(`/api/orders/${encodeURIComponent(id ?? "")}${view ? "?view=" + view : ""}`),
   });
 }
 
@@ -81,25 +83,27 @@ export type OrderPreviewParams = {
     rest: "cash" | "cheque" | "credit";
     n: number;
     gap: "15d" | "1m" | "2m" | "3m";
-    first: "1m" | "2m" | "3m";
+    first: "15d" | "1m" | "2m" | "3m";
   };
 };
 
 /** خروجی پیش‌نمایش — مبالغ محاسبه‌شده و برنامه پرداخت (سرور). */
 export type OrderPreviewResult = {
   calc: { sub: number; disc: number; extra: number; net: number; vat: number; total: number };
-  plan: { preset: string; rows: { kind: string; amount: number; due: string | null; note?: string }[]; sum: number };
+  plan: PlanResult;
+  discountCap?: number | null;
 };
 
 /**
  * POST /api/orders/preview — محاسبه مبالغ و برنامه پرداخت بدون ذخیره.
  * `params === null` یعنی پیش‌نمایش غیرفعال است (تب پرداخت بسته).
  */
-export function useOrderPreviewQuery(params: OrderPreviewParams | null) {
+export function useOrderPreviewQuery(params: OrderPreviewParams | null, quote = false) {
   return useQuery<OrderPreviewResult, ApiError>({
-    queryKey: queryKeys.orders.preview(params),
+    queryKey: quote ? [...queryKeys.orders.preview(params), "quote"] : queryKeys.orders.preview(params),
     enabled: params !== null,
+    placeholderData: quote ? keepPreviousData : undefined,
     queryFn: () =>
-      apiFetch<OrderPreviewResult>("/api/orders/preview", { method: "POST", json: params }),
+      apiFetch<OrderPreviewResult>(quote ? "/api/orders/preview?view=quote" : "/api/orders/preview", { method: "POST", json: params }),
   });
 }

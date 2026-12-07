@@ -36,10 +36,10 @@
 import { z } from "zod";
 import { DEPOT_FULFILLMENT_STAGES, ORDER_BUCKETS } from "../constants/buckets";
 import { isIncompleteCheque } from "../lib/cheque";
-import { canActOnStage, canCancelOrder } from "../lib/order-permissions";
+import { canActOnStage, canCancelOrder, orderOwnerScope } from "../lib/order-permissions";
 import { ROLE_TASKS, matchesTask } from "@modules/home/constants/tasks";
 import { instantToJalaliIso, jalaliToInstant, parseJalali, startOfToday } from "@core/calendar";
-import { depotInspection } from "../schemas/order.schema";
+import { depotInspection, draftQuotePlanSchema, quotePlanSchema, readAgreementReceipts } from "../schemas/order.schema";
 import { prisma } from "@core/database/client";
 import { nextPrefixedId, newMoveId } from "@core/database";
 import { issueDocumentNumber } from "@modules/settings/services/document-numbering.service";
@@ -47,7 +47,12 @@ import { badRequest, conflict, forbidden, notFound } from "@core/errors";
 import type { Role } from "@core/permissions";
 import { getSettings, type DiscountCapMap } from "@modules/settings";
 import { Prisma } from "@prisma/client";
-import { invoiceProfit, recordedInvoiceProfit } from "../lib/invoiceProfit";
+import { invoiceProfit, recordedInvoiceProfit, type InvoiceProfit } from "../lib/invoiceProfit";
+import { normalizeInvoiceSearch } from "../lib/invoiceDisplay";
+import { agreementDifferences } from "../lib/customerAgreement";
+import { agreementReceiptVersion, saveAgreementReceipts } from "./agreement.service";
+import { readInvoicePlan, readIssuedInvoice, type IssuedInvoice } from "../schemas/issued-invoice.schema";
+import { readSendChannels } from "./send-channels.service";
 import { computeOnHand } from "@modules/inventory/services/stock.service";
 import { computeReservedMap, freeQtyOfStock, reservedOf, addReservation, setOrderReservations, releaseReservations, reservationsOfOrder } from "@modules/inventory/services/reservation.service";
 import { signedQty } from "@modules/inventory/lib/kinds";
@@ -83,6 +88,7 @@ import type {
 } from "../schemas/order.schema";
 import {
   generatePlan,
+  generateQuotePlan,
   presetToParams,
   type PlanParams,
 } from "./planGenerator";
@@ -95,6 +101,7 @@ type UpdateInput = z.infer<typeof updateOrderSchema>;
 export type Actor = {
   userId: string;
   roles: Role[];
+  name?: string;
 };
 
 /**
@@ -142,6 +149,13 @@ function itemGross(it: ItemRow): number {
   const gross = it.qty * it.price;
   const d = clamp0to100(it.discount);
   return d > 0 ? Math.round(gross * (1 - d / 100)) : gross;
+}
+
+function orderDiscountPercent(items: ItemRow[], discPct: number, discAmt: number): number {
+  if (discAmt === 0) return discPct;
+  const subtotal = items.reduce((sum, item) => sum + itemGross(item), 0);
+  if (subtotal <= 0) throw badRequest("ابتدا اقلام را کامل کنید.");
+  return Math.max(discPct, Math.round((Math.round(subtotal * discPct / 100) + discAmt) / subtotal * 1000) / 10);
 }
 
 function clamp0to100(v: number): number {
@@ -248,9 +262,60 @@ type OrderRow = Prisma.OrderGetPayload<{
   };
 }>;
 
+export function invoiceDates(row: Pick<ListRow, "agreed" | "delivered" | "times" | "sent" | "createdAt">, version?: IssuedInvoice) {
+  const times = asTimes(row.times);
+  return {
+    issuedAt: version?.issuedAt || times["2"] || times.smgr || asSent(row.sent)?.at || Number(row.createdAt),
+    confirmedAt: asAgreed(row.agreed)?.t || undefined,
+    deliveredAt: asDelivered(row.delivered)?.t || undefined,
+  };
+}
+
+async function saveIssuedInvoice(tx: Prisma.TransactionClient, id: string, vatRate: number, actor: Actor, issuedAt?: number) {
+  const order = await tx.order.findUnique({
+    where: { id },
+    include: {
+      account: { select: { name: true, city: true,
+        phones: { orderBy: { id: "asc" }, take: 1, select: { number: true } },
+        contacts: { orderBy: { id: "asc" }, take: 1, select: { name: true, role: true, phone: true } },
+      } },
+      contact: { select: { name: true, role: true, phone: true } },
+      owner: { select: { name: true } },
+      createdBy: { select: { name: true } },
+      items: { include: { product: { select: { name: true, code: true, unit: true, line: true } } } },
+    },
+  });
+  if (!order) throw notFound("سفارش مورد نظر پیدا نشد.");
+  const previous = readIssuedInvoice(order.issuedInvoice);
+  const time = issuedAt ?? invoiceDates(order, previous).issuedAt;
+  const calc = calcOrder(order.items, { ...order, vat: vatRate });
+  const preset = PAYMENT_PRESETS.find((entry) => entry.key === order.preset);
+  const params = preset ? presetToParams(preset) : asPlanBuilder(order.planBuilder);
+  const manual = quotePlanSchema.safeParse(order.quotePlan);
+  const plan = manual.success ? manual.data
+    : params ? generateQuotePlan(params, calc.total, time).rows : readInvoicePlan(order.issuedInvoice) ?? [];
+  const contact = order.contact ?? order.account?.contacts?.[0];
+  const snapshot: IssuedInvoice = {
+    issuedAt: time,
+    issuedBy: (issuedAt ? actor.name : previous?.issuedBy) ?? order.createdBy?.name ?? order.owner?.name ?? null,
+    accountName: order.account?.name ?? null,
+    contactName: contact?.name ?? null,
+    billing: { city: order.account?.city ?? "", phone: contact?.phone || order.account?.phones?.[0]?.number || "", role: contact?.role ?? "" },
+    ownerName: order.owner?.name ?? null,
+    calc, vatRate, plan,
+    discPct: order.discPct, discAmt: order.discAmt, install: order.install, ship: order.ship,
+    validDays: order.validDays, note: order.note, noVat: order.noVat,
+    items: order.items.map(toItemRow),
+  };
+  await tx.order.update({
+    where: { id },
+    data: { issuedInvoice: snapshot, issuedProfit: invoiceProfit(calc.net, order) },
+  });
+}
+
 /** تبدیل رکورد Prisma به آیتم لیست (نسخه کامل). */
-function toListItem(row: ListRow, settings: { vat: number }, showProfit = false): OrderListItem {
-  const calc = calcOrder(row.items, {
+function toListItem(row: ListRow, settings: { vat: number }, showProfit = false, version?: IssuedInvoice): OrderListItem {
+  const calc = version?.calc ?? calcOrder(row.items, {
     discPct: row.discPct,
     discAmt: row.discAmt,
     ship: row.ship,
@@ -260,31 +325,31 @@ function toListItem(row: ListRow, settings: { vat: number }, showProfit = false)
   });
   const paid = paidOf(row);
   const key = stageKeyOf(row.stage);
-  const delivered = asDelivered(row.delivered);
-  const confirmed = asAgreed(row.agreed);
   return {
     id: row.id,
     ...(row.invoiceNumber ? { invoiceNumber: row.invoiceNumber } : {}),
     ...(row.saleNumber ? { saleNumber: row.saleNumber } : {}),
-    ...(row.createdBy?.name ? { createdByName: row.createdBy.name } : {}),
-    ...(delivered?.t ? { deliveredAt: delivered.t } : {}),
-    ...(confirmed?.t ? { confirmedAt: confirmed.t } : {}),
+    createdByName: version ? version.issuedBy : row.createdBy?.name,
+    ...invoiceDates(row, version),
+    hasRecordedPayments: row.payments.some((payment) => !payment.void && payment.amount > 0)
+      || row.cheques.some((cheque) => cheque.amount > 0) || Boolean(readAgreementReceipts(row.agreed)?.creditReceipts.length),
     ...(showProfit ? { netProfit: recordedInvoiceProfit(row, calc.net).net } : {}),
     stage: row.stage,
     stageKey: key ?? "draft",
     status: row.status as OrderListItem["status"],
     line: row.line as "prod" | "agency",
     accountId: row.accountId,
-    accountName: row.account?.name ?? null,
-    contactName: row.contact?.name ?? null,
+    ...(row.backNote ? { returned: true } : {}),
+    accountName: version ? version.accountName : row.account?.name ?? null,
+    contactName: version ? version.contactName : row.contact?.name ?? null,
     leadId: row.leadId,
     ownerId: row.ownerId,
-    ownerName: row.owner?.name ?? null,
-    discPct: row.discPct,
+    ownerName: version ? version.ownerName : row.owner?.name ?? null,
+    discPct: version?.discPct ?? row.discPct,
     calc,
     paid,
     balance: calc.total - paid,
-    itemCount: row.items.length,
+    itemCount: version?.items.length ?? row.items.length,
     dueDate: Number(row.due) > 0 ? isoFromUtc(Number(row.due)) : null,
     stageAt: Number(row.stageAt),
     createdAt: Number(row.createdAt),
@@ -311,7 +376,9 @@ function isoFromUtc(ms: number): string | null {
  */
 export async function previewOrder(
   input: CreateInput,
-): Promise<{ calc: OrderCalc; plan: PlanResult }> {
+  roles?: Role[],
+  quote = false,
+): Promise<{ calc: OrderCalc; plan: PlanResult; discountCap?: number | null }> {
   const settings = await getSettings();
   const calc = calcOrder(input.items, {
     discPct: input.discPct,
@@ -323,12 +390,13 @@ export async function previewOrder(
   });
   const preset = PAYMENT_PRESETS.find((p) => p.key === input.preset);
   let plan: PlanResult = { preset: "", rows: [], sum: 0 };
-  if (preset) {
-    plan = generatePlan(presetToParams(preset), calc.total);
-  } else if (input.planBuilder) {
-    plan = generatePlan(input.planBuilder, calc.total);
+  if (input.quotePlan) {
+    plan = { preset: "", rows: input.quotePlan, sum: input.quotePlan.reduce((sum, row) => sum + row.amount, 0) };
+  } else {
+    const builder = preset ? presetToParams(preset) : input.planBuilder;
+    if (builder) plan = (quote ? generateQuotePlan : generatePlan)(builder, calc.total);
   }
-  return { calc, plan };
+  return { calc, plan, ...(roles ? { discountCap: effectiveDiscountCap(settings.discountCap, roles) } : {}) };
 }
 
 // --- لیست -------------------------------------------------------------------
@@ -338,7 +406,13 @@ export async function listOrders(
   scope: OrderListScope,
   hideMoney: boolean,
 ): Promise<OrderListResult> {
-  const where: Prisma.OrderWhereInput = params.id ? { AND: [{ OR: [{ id: params.id }, { invoiceNumber: params.id }, { saleNumber: params.id }] }] } : {};
+  if (params.invoiceState) return listInvoices(params, params.invoiceState, scope, hideMoney);
+
+  const lookup = params.id;
+  const where: Prisma.OrderWhereInput = lookup ? { AND: [{ OR: [
+    { id: lookup }, { invoiceNumber: lookup }, { saleNumber: lookup },
+    ...(/^\d+$/.test(lookup) ? [{ id: "PF-" + lookup }] : []),
+  ] }] } : {};
   if (params.stage !== null) where.stage = params.stage;
   if (params.status !== null) where.status = params.status;
   const bucket = ORDER_BUCKETS.find((b) => b.key === params.bucket);
@@ -347,12 +421,6 @@ export async function listOrders(
     const stages = params.stage === null ? bucketStages : bucketStages.filter((stage) => stage === params.stage);
     where.stage = { in: [...stages] };
     where.status = "open";
-  }
-  if (params.invoiceState) {
-    const invoiceStages = params.invoiceState === "quote" ? [2, 3, 4, 5] : [6, 7, 8, 9, 10, 11];
-    where.stage = { in: params.stage === null ? invoiceStages : invoiceStages.filter((stage) => stage === params.stage) };
-    where.status = params.invoiceState === "delivered" ? "done"
-      : params.invoiceState === "quote" || params.excludeDelivered ? "open" : { not: "cancelled" };
   }
   if (params.bucket === "mine" || params.incomplete || params.task) where.status = "open";
   if (params.overdue) where.due = { lt: BigInt(Date.now()) };
@@ -391,15 +459,16 @@ export async function listOrders(
     }).map((o) => o.id) };
   }
 
+  const managementReview = scope.role === "management" && taskDef?.key === "approve";
   const [total, rows] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
-      orderBy: [{ createdAt: "desc" }],
+      orderBy: managementReview ? [{ stageAt: "desc" }, { id: "desc" }] : taskDef ? [{ due: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }],
       skip: (params.page - 1) * params.pageSize,
       take: params.pageSize,
       include: {
-        account: { select: { name: true } },
+        account: { select: { name: true, city: true } },
         contact: { select: { name: true } },
         owner: { select: { name: true } },
         createdBy: { select: { name: true } },
@@ -411,15 +480,125 @@ export async function listOrders(
   ]);
 
   const settings = await getSettings();
-  const items = rows.map((r) => stripListItem(toListItem(r, settings, !hideMoney && scope.role === "management" && !!params.invoiceState), hideMoney));
+  // The Management queue shows who sent each invoice to stage 3.
+  const reviewerIds = managementReview ? [...new Set(rows.flatMap((row) => asOk(row.smOk)?.by || []))] : [];
+  const reviewers = reviewerIds.length ? await prisma.user.findMany({ where: { id: { in: reviewerIds } }, select: { id: true, name: true } }) : [];
+  const names = new Map(reviewers.map((user) => [user.id, user.name]));
+  const responsible = scope.role === "sales" && taskDef?.key === "wait" && rows.length
+    ? await prisma.user.findFirst({
+      where: { off: false, pending: false, roles: { some: { OR: [{ roleKey: "finance" }, { role: { base: "finance" } }] } } },
+      select: { name: true, displayName: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }) : null;
+  const items = rows.map((row) => {
+    const item = toListItem(row, settings);
+    if (params.stage === 6 || params.stage === 7) {
+      const schedule = asProd(row.prod);
+      const deadline = isRecord(row.prod) ? row.prod.deliveryDue : undefined;
+      const ordered = row.items.map(toItemRow);
+      const scheduled = schedule?.lines ?? ordered.filter((_, index) => row.items[index]?.product?.line === "prod");
+      item.productionQueue = {
+        end: schedule?.end ?? "", startedAt: schedule?.startedAt ?? null, acceptedAt: schedule?.acceptedAt ?? null,
+        deliveryDue: typeof deadline === "number" && Number.isFinite(deadline) ? deadline : null,
+        items: scheduled.map(({ productId, qty, color }) => {
+          const item = ordered.find((line) => line.productId === productId);
+          return { productId, productName: item?.productName ?? productId, qty, color, unit: item?.unit ?? "" };
+        }),
+      };
+    }
+    if (managementReview) item.reviewSenderName = names.get(asOk(row.smOk)?.by ?? "") ?? row.createdBy?.name ?? row.owner?.name ?? "—";
+    if (taskDef) item.taskDetails = {
+      deadline: Number(row.due),
+      ...(scope.role === "sales" && scope.restrictToOwner ? { total: item.calc.total } : {}),
+      ...(row.account?.city ? { customerCity: row.account.city } : {}),
+      ...(responsible ? { responsibleName: responsible.displayName ?? responsible.name } : {}),
+      items: row.items.slice(0, 2).map(({ productId, product, qty }) => ({ name: product?.name ?? productId, qty })),
+      incompleteCheques: row.cheques.filter(isIncompleteCheque).length,
+      returnNote: asBackNote(row.backNote)?.text ?? null,
+    };
+    return stripListItem(item, hideMoney);
+  });
   return { items, total, page: params.page, pageSize: params.pageSize };
+}
+
+/** invoices.js groups documents by agreement and delivery, independently of workflow stage. */
+async function listInvoices(
+  params: OrderListParams,
+  state: NonNullable<OrderListParams["invoiceState"]>,
+  scope: OrderListScope,
+  hideMoney: boolean,
+): Promise<OrderListResult> {
+  const { pageSize } = params;
+  if (state === "delivered" && scope.role !== "management") {
+    return { items: [], invoiceStages: [], total: 0, page: 1, pageSize };
+  }
+
+  const ownerId = scope.restrictToOwner ? scope.userId : params.ownerId;
+  const where: Prisma.OrderWhereInput = {
+    status: { not: "cancelled" },
+    ...(ownerId ? { ownerId } : {}),
+    ...(params.id ? { OR: [{ id: params.id }, { invoiceNumber: params.id }, { saleNumber: params.id }] } : {}),
+  };
+  const candidates = await prisma.order.findMany({
+    where,
+    select: {
+      id: true, invoiceNumber: true, saleNumber: true, stage: true, times: true, sent: true,
+      agreed: true, delivered: true, createdAt: true, issuedInvoice: true, account: { select: { name: true } },
+    },
+  });
+  const documents = candidates.flatMap((row) => {
+    const version = readIssuedInvoice(row.issuedInvoice);
+    const dates = invoiceDates(row, version);
+    if (row.stage < 2 && !dates.confirmedAt) return [];
+    const tab = scope.role === "management" && dates.deliveredAt
+      ? "delivered" : dates.confirmedAt ? "confirmed" : "quote";
+    return tab === state ? [{ ...row, ...dates, accountName: version ? version.accountName : row.account?.name }] : [];
+  });
+  const stages = new Map(documents.map((row) => [row.stage, Boolean(row.confirmedAt)]));
+  const invoiceStages = [...stages].sort(([a], [b]) => a - b)
+    .map(([stage, confirmed]) => ({ stage, confirmed }));
+  const stage = params.stage !== null && stages.has(params.stage) ? params.stage : null;
+  const search = normalizeInvoiceSearch(params.q);
+  const sortKey = state === "delivered" ? "deliveredAt" : state === "confirmed" ? "confirmedAt" : "issuedAt";
+  const matches = documents.filter((row) =>
+    (stage === null || row.stage === stage) && (!search || [row.id, row.invoiceNumber, row.saleNumber, row.accountName]
+      .some((value) => value && normalizeInvoiceSearch(value).includes(search))),
+  ).sort((a, b) => (b[sortKey] ?? 0) - (a[sortKey] ?? 0) || b.id.localeCompare(a.id));
+  const total = matches.length;
+  const page = Math.min(params.page, Math.max(1, Math.ceil(total / pageSize)));
+  const pageIds = matches.slice((page - 1) * pageSize, page * pageSize).map(({ id }) => id);
+  if (!pageIds.length) return { items: [], invoiceStages, total, page, pageSize };
+
+  const [settings, rows] = await Promise.all([
+    getSettings(),
+    prisma.order.findMany({
+      where: { ...where, id: { in: pageIds } },
+      include: {
+        account: { select: { name: true } },
+        contact: { select: { name: true } },
+        owner: { select: { name: true } },
+        createdBy: { select: { name: true } },
+        items: { include: { product: { select: { name: true, code: true, unit: true, line: true } } } },
+        payments: { include: { by: { select: { name: true } } } },
+        cheques: true,
+      },
+    }),
+  ]);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const items = pageIds.flatMap((id) => {
+    const row = byId.get(id);
+    return row ? [stripListItem(toListItem(
+      row, settings, !hideMoney && scope.role === "management", readIssuedInvoice(row.issuedInvoice),
+    ), hideMoney)] : [];
+  });
+  return { items, invoiceStages, total, page, pageSize };
 }
 
 /** حذف فیلدهای پولی برای نقش‌های noMoney (R-32). */
 function stripListItem(item: OrderListItem, hideMoney: boolean): OrderListItem | OrderListItemNoMoney {
   if (!hideMoney) return item;
   // تخریب واقعی نه فقط Type-cast — وگرنه فیلدها در JSON باقی می‌مانند (R-32).
-  const { calc, paid, balance, discPct, netProfit, directExpenses, ...rest } = item;
+  const { calc, paid, balance, discPct, netProfit, directExpenses, hasRecordedPayments, ...rest } = item;
+  void hasRecordedPayments;
   void netProfit;
   void directExpenses;
   void calc;
@@ -431,12 +610,22 @@ function stripListItem(item: OrderListItem, hideMoney: boolean): OrderListItem |
 
 // --- جزئیات -----------------------------------------------------------------
 
-export async function getOrder(id: string, hideMoney: boolean, allowCosts = false): Promise<OrderDetail | OrderDetailNoMoney> {
+export async function getOrder(
+  id: string,
+  hideMoney: boolean,
+  allowCosts = false,
+  ownerId?: string,
+  invoice = false,
+  draftOnly = false,
+): Promise<OrderDetail | OrderDetailNoMoney> {
   const row = await prisma.order.findUnique({
-    where: { id },
+    where: { id, ...(ownerId ? { ownerId } : {}) },
     include: {
-      account: { select: { name: true } },
-      contact: { select: { name: true } },
+      account: { select: { name: true, city: true,
+        phones: { orderBy: { id: "asc" }, take: 1, select: { number: true } },
+        contacts: { orderBy: { id: "asc" }, take: 1, select: { name: true, role: true, phone: true } },
+      } },
+      contact: { select: { name: true, role: true, phone: true } },
       owner: { select: { name: true } },
       createdBy: { select: { name: true } },
       items: { include: { product: { select: { name: true, code: true, unit: true, line: true } } } },
@@ -447,23 +636,47 @@ export async function getOrder(id: string, hideMoney: boolean, allowCosts = fals
     },
   });
   if (!row) throw notFound("سفارش مورد نظر پیدا نشد.");
+  if (draftOnly && (row.stage !== 1 || row.status !== "open")) {
+    throw notFound("این پیش‌نویس در دسترس نیست.");
+  }
+  if (invoice && (row.status === "cancelled" || (row.stage < 2 && !invoiceDates(row).confirmedAt))) {
+    throw notFound("این پرونده در دسترس نیست.");
+  }
 
   const settings = await getSettings();
   const handoffNames = await resolveHandoffNames(row.handoffs);
   const showCosts = allowCosts && !hideMoney;
-  const base = toListItem(row, settings, showCosts);
+  const issued = invoice || (row.stage === 5 && !hideMoney) ? readIssuedInvoice(row.issuedInvoice) : undefined;
+  const version = invoice ? issued : undefined;
+  const base = toListItem(row, settings, showCosts, version);
+  const contact = row.contact ?? row.account?.contacts?.[0];
   const stageKey = stageKeyOf(row.stage) ?? "draft";
   // رزروهای فعال این سفارش — o.resv در Demo (app/order.js:557)
   const resv = await reservationsOfOrder(row.id);
 
   const detail: OrderDetail = {
     ...base,
-    note: row.note,
-    validDays: row.validDays,
-    noVat: row.noVat,
-    ship: row.ship,
-    install: row.install,
-    discAmt: row.discAmt,
+    contactId: row.contactId,
+    note: version?.note ?? row.note,
+    validDays: version?.validDays ?? row.validDays,
+    noVat: version?.noVat ?? row.noVat,
+    ship: version?.ship ?? row.ship,
+    install: version?.install ?? row.install,
+    discAmt: version?.discAmt ?? row.discAmt,
+    invoicePlan: version?.plan ?? readInvoicePlan(row.issuedInvoice),
+    ...(!hideMoney ? { agreedCreditReceipts: readAgreementReceipts(row.agreed)?.creditReceipts } : {}),
+    ...(row.stage === 5 && !hideMoney ? {
+      agreementTotal: issued?.calc.total ?? base.calc.total, agreementPayee: settings.company.name,
+      agreementReceiptVersion: agreementReceiptVersion(row.payments, row.cheques),
+    } : {}),
+    ...(invoice ? {
+      issuedVatRate: version?.vatRate,
+      contactName: version ? version.contactName : contact?.name ?? null,
+      invoiceBilling: version?.billing ?? {
+        city: row.account?.city ?? "", phone: contact?.phone || row.account?.phones?.[0]?.number || "", role: contact?.role ?? "",
+      },
+    } : {}),
+    quotePlan: (row.stage === 1 ? draftQuotePlanSchema : quotePlanSchema).safeParse(row.quotePlan).data,
     preset: row.preset,
     paymentBank: row.paymentBank,
     paymentAccount: row.paymentAccount,
@@ -482,7 +695,7 @@ export async function getOrder(id: string, hideMoney: boolean, allowCosts = fals
     resv,
     agencyShort: agencyShortOf(row, resv),
     ...(showCosts ? { directExpenses: (row.directExpenses ?? null) === null ? null : Number(row.directExpenses) } : {}),
-    items: row.items.map((item) => ({
+    items: version?.items ?? row.items.map((item) => ({
       ...toItemRow(item),
       ...(showCosts ? { unitCost: (item.unitCost ?? null) === null ? null : Number(item.unitCost) } : {}),
     })),
@@ -500,7 +713,11 @@ export async function getOrder(id: string, hideMoney: boolean, allowCosts = fals
 
 /** حذف فیلدهای پولی از جزئیات + اقلام + فیلتر ورودی‌های پولی تاریخچه. */
 function stripDetail(detail: OrderDetail): OrderDetailNoMoney {
-  const { calc, paid, balance, discPct, discAmt, ship, install, netProfit, directExpenses, ...rest } = detail;
+  const { calc, paid, balance, discPct, discAmt, ship, install, netProfit, directExpenses, hasRecordedPayments, invoicePlan, issuedVatRate, quotePlan, ...rest } = detail;
+  void hasRecordedPayments;
+  void invoicePlan;
+  void issuedVatRate;
+  void quotePlan;
   const items = detail.items.map((it) => {
     const { price, discount, unitCost, ...restItem } = it;
     return restItem as OrderItemRowNoMoney;
@@ -551,6 +768,7 @@ function agencyShortOf(
 function toPaymentRow(p: OrderRow["payments"][number]): PaymentRow {
   return {
     id: p.id,
+    ...(typeof p.planIndex === "number" ? { planIndex: p.planIndex } : {}),
     kind: p.kind as "cash" | "card",
     amount: p.amount,
     date: p.date,
@@ -566,10 +784,12 @@ function toPaymentRow(p: OrderRow["payments"][number]): PaymentRow {
 function toChequeRow(c: OrderRow["cheques"][number]): ChequeRow {
   return {
     id: c.id,
+    ...(typeof c.planIndex === "number" ? { planIndex: c.planIndex } : {}),
     sayad: c.sayad,
     amount: c.amount,
     due: c.due,
     status: c.status as ChequeRow["status"],
+    ...(c.clearedAt ? { clearedAt: Number(c.clearedAt) } : {}),
     bank: c.bank,
     owner: c.owner,
     note: c.note,
@@ -628,13 +848,24 @@ function toHandoffRow(h: OrderRow["handoffs"][number], byName: string | null): H
  * سرنخ به مرحله "won" منتقل نمی‌شود چون معادل آن در این فاز تعریف نشده
  * (انحراف مستند شده در گزارش فاز ۴).
  */
-export async function createOrder(input: CreateInput, actor: Actor): Promise<OrderDetail | OrderDetailNoMoney> {
+export async function createOrder(input: CreateInput, actor: Actor, hideMoney = false): Promise<OrderDetail | OrderDetailNoMoney> {
   const settings = await getSettings();
-  assertDiscountCap(input.discPct, settings.discountCap, actor.roles);
+  assertDiscountCap(orderDiscountPercent(input.items, input.discPct, input.discAmt), settings.discountCap, actor.roles);
 
   // «ثبت و ارسال برای تأیید» (فاز ۱۰) — مشتری در ارسال اجباری است.
   if (input.submit && !input.accountId) {
     throw badRequest("برای ارسال پیش‌فاکتور، مشتری را انتخاب کنید.");
+  }
+  if (input.submit && input.quotePlan) {
+    assertQuotePlan(input.quotePlan, calcOrder(input.items, { ...input, vat: settings.vat }).total);
+  }
+  if (input.contactId && (!input.accountId || !await prisma.accountContact.findFirst({
+    where: { id: input.contactId, accountId: input.accountId }, select: { id: true },
+  }))) throw badRequest("مخاطب متعلق به مشتری انتخاب‌شده نیست.");
+  if (input.leadId) await assertOrderLead(input.leadId, input.accountId, actor);
+  const scopedOwner = orderOwnerScope(actor);
+  if (scopedOwner && input.ownerId && input.ownerId !== scopedOwner) {
+    throw forbidden("کارشناس فروش فقط می‌تواند برای خودش پیش‌فاکتور ثبت کند.");
   }
 
   const productIds = input.items.map((it) => it.productId);
@@ -677,6 +908,7 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
         paymentBank: input.paymentBank ?? "",
         paymentAccount: input.paymentAccount ?? "",
         planBuilder: input.planBuilder as Prisma.InputJsonValue | undefined,
+        quotePlan: input.quotePlan as Prisma.InputJsonValue | undefined,
         ownerId: input.ownerId ?? actor.userId,
         createdById: actor.userId,
         due: now + stageDueMs(stage1),
@@ -710,22 +942,19 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
 
     // ارسال فوری پس از ایجاد — همان قانون نقش در doSubmit (order.js:271-273).
     if (input.submit) {
-      let to: number;
-      if (actor.roles.includes("sales") && !actor.roles.includes("salesManager")) to = 2;
-      else if (actor.roles.includes("salesManager")) to = 3;
-      else to = 4;
+      const to = submissionStage(actor.roles);
       const toKey = stageKeyOf(to);
       await tx.order.update({
         where: { id },
         data: {
           stage: to,
-          issuedProfit: invoiceProfit(calcOrder(input.items, { ...input, vat: settings.vat }).net, input),
           stageAt: now,
           due: now + (toKey ? stageDueMs(toKey) : 0),
           times: { draft: now, ...(toKey ? { [toKey]: now } : {}) },
           updatedAt: now,
         },
       });
+      await saveIssuedInvoice(tx, id, settings.vat, actor, now);
       await tx.orderStageLog.create({
         data: {
           orderId: id,
@@ -740,7 +969,7 @@ export async function createOrder(input: CreateInput, actor: Actor): Promise<Ord
     }
   });
 
-  return getOrder(id, false);
+  return getOrder(id, hideMoney);
 }
 
 /**
@@ -753,19 +982,34 @@ export async function updateOrder(
   actor: Actor,
   hideMoney: boolean,
 ): Promise<OrderDetail | OrderDetailNoMoney> {
-  const row = await prisma.order.findUnique({ where: { id }, include: { items: true } });
+  const ownerId = orderOwnerScope(actor);
+  const row = await prisma.order.findUnique({ where: { id, ...(ownerId ? { ownerId } : {}) }, include: { items: true } });
   if (!row) throw notFound("سفارش مورد نظر پیدا نشد.");
   assertOpen(row);
+  if ((input.quoteDraft || input.submit) && (row.stage !== 1 || input.reviewVersion === undefined)) {
+    throw badRequest("پیش‌نویس را دوباره از میز کار باز کنید.");
+  }
+  if (input.submit && !canActOnStage(row, actor.roles, actor.userId)) {
+    throw forbidden("در این مرحله اجازه انجام این کار را ندارید.");
+  }
   if (row.stage > 5) {
     throw badRequest("در این مرحله ویرایش سفارش ممکن نیست.");
   }
+  if (input.reviewVersion !== undefined && Number(row.updatedAt) !== input.reviewVersion) {
+    throw conflict("پرونده تغییر کرده است؛ آخرین وضعیت را از میز کار باز کنید.");
+  }
+  const accountId = input.accountId === undefined ? row.accountId : input.accountId;
+  if (input.leadId) await assertOrderLead(input.leadId, accountId, actor);
+  if (input.contactId && (!accountId || !await prisma.accountContact.findFirst({
+    where: { id: input.contactId, accountId }, select: { id: true },
+  }))) throw badRequest("مخاطب متعلق به مشتری انتخاب‌شده نیست.");
 
   const settings = await getSettings();
   if (!actor.roles.includes("management") && (input.directExpenses !== undefined || input.items?.some((item) => item.unitCost !== undefined))) throw forbidden();
   const nextDiscPct = input.discPct ?? row.discPct;
-  if (input.discPct !== undefined || input.discAmt !== undefined) {
+  if (input.discPct !== undefined || input.discAmt !== undefined || input.items !== undefined) {
     assertDiscountCap(
-      nextDiscPct,
+      orderDiscountPercent(input.items ?? row.items, nextDiscPct, input.discAmt ?? row.discAmt),
       settings.discountCap,
       actor.roles,
     );
@@ -774,6 +1018,9 @@ export async function updateOrder(
   const data: Prisma.OrderUpdateInput = {};
   if (input.accountId !== undefined) data.account = input.accountId === null ? { disconnect: true } : { connect: { id: input.accountId } };
   if (input.contactId !== undefined) data.contact = input.contactId === null ? { disconnect: true } : { connect: { id: input.contactId } };
+  else if (accountId !== row.accountId && row.contactId) data.contact = { disconnect: true };
+  if (input.leadId) data.lead = { connect: { id: input.leadId } };
+  else if (accountId !== row.accountId && row.leadId) data.lead = { disconnect: true };
   if (input.line !== undefined) data.line = input.line;
   if (input.discPct !== undefined) data.discPct = input.discPct;
   if (input.discAmt !== undefined) data.discAmt = input.discAmt;
@@ -784,10 +1031,41 @@ export async function updateOrder(
   if (input.validDays !== undefined) data.validDays = input.validDays;
   if (input.note !== undefined) data.note = input.note;
   if (input.preset !== undefined) data.preset = input.preset;
-  if (input.planBuilder !== undefined) data.planBuilder = input.planBuilder as Prisma.InputJsonValue;
+  if (input.planBuilder !== undefined) data.planBuilder = input.planBuilder ?? Prisma.DbNull;
+  if (input.quotePlan !== undefined) data.quotePlan = input.quotePlan ?? Prisma.DbNull;
+  else if (input.planBuilder !== undefined || (input.preset !== undefined && input.preset !== row.preset)) data.quotePlan = Prisma.DbNull;
   if (input.paymentBank !== undefined) data.paymentBank = input.paymentBank;
   if (input.paymentAccount !== undefined) data.paymentAccount = input.paymentAccount;
-  data.updatedAt = Date.now();
+  data.updatedAt = input.reviewVersion === undefined ? Date.now() : Math.max(Date.now(), input.reviewVersion + 1);
+
+  const nextPlan = input.quotePlan === undefined && data.quotePlan === undefined
+    ? quotePlanSchema.safeParse(row.quotePlan).data : input.quotePlan;
+  const submittedTo = input.submit ? submissionStage(actor.roles) : null;
+  if (submittedTo || (row.stage > 1 && nextPlan)) {
+    const items = input.items ?? row.items;
+    const total = calcOrder(items, {
+      discPct: nextDiscPct, discAmt: input.discAmt ?? row.discAmt, ship: input.ship ?? row.ship,
+      install: input.install ?? row.install, noVat: input.noVat ?? row.noVat, vat: settings.vat,
+    }).total;
+    if (submittedTo) {
+      if (!accountId) throw badRequest("برای ارسال پیش‌فاکتور، مشتری را انتخاب کنید.");
+      if (!items.length || items.some((item) => !(item.qty > 0 && item.price > 0))) {
+        throw badRequest("ابتدا اقلام پیش‌فاکتور را کامل کنید.");
+      }
+      const preset = PAYMENT_PRESETS.find((entry) => entry.key === (input.preset ?? row.preset));
+      const builder = preset ? presetToParams(preset)
+        : input.planBuilder === undefined ? asPlanBuilder(row.planBuilder) : input.planBuilder;
+      const at = Number(data.updatedAt);
+      assertQuotePlan(nextPlan ?? (builder ? generateQuotePlan(builder, total, at).rows : []), total);
+      const stageKey = stageKeyOf(submittedTo);
+      data.stage = submittedTo;
+      data.stageAt = at;
+      data.due = at + (stageKey ? stageDueMs(stageKey) : 0);
+      data.times = { ...asTimes(row.times), ...(stageKey ? { [stageKey]: at } : {}) };
+    } else if (nextPlan) {
+      assertQuotePlan(nextPlan, total);
+    }
+  }
 
   if (input.items !== undefined) {
     const productIds = input.items.map((it) => it.productId);
@@ -797,32 +1075,52 @@ export async function updateOrder(
     }
     const oldItems = new Map(row.items.map((item) => [item.id, item]));
     const itemsChanged = input.items.length !== row.items.length || input.items.some((item) => {
-      const old = oldItems.get(item.id);
+      const old = item.id ? oldItems.get(item.id) : undefined;
       return old?.productId !== item.productId || old.qty !== item.qty;
     });
     if (itemsChanged || input.items.some((item) => typeof item.unitCost === "number")) data.costOfGoodsSold = null;
     data.items = {
       deleteMany: { orderId: id },
-      create: input.items.map((it) => ({
-        productId: it.productId,
-        qty: it.qty,
-        price: it.price,
-        discount: it.discount,
-        color: it.color,
-        unitCost: it.unitCost === undefined ? (oldItems.get(it.id)?.productId === it.productId ? oldItems.get(it.id)?.unitCost : null)
-          : it.unitCost === null ? null : BigInt(it.unitCost),
-      })),
+      create: input.items.map((it) => {
+        const old = it.id ? oldItems.get(it.id) : undefined;
+        return {
+          productId: it.productId, qty: it.qty, price: it.price, discount: it.discount, color: it.color,
+          unitCost: it.unitCost === undefined ? (old?.productId === it.productId ? old.unitCost : null)
+            : it.unitCost === null ? null : BigInt(it.unitCost),
+        };
+      }),
     };
   }
 
-  await prisma.$transaction(async (tx) => {
-    const updated = await tx.order.update({ where: { id, stage: row.stage, status: "open" }, data, include: { items: true } });
-    if (row.stage > 1) {
-      const revenue = calcOrder(updated.items, { ...updated, vat: settings.vat }).net;
-      await tx.order.update({ where: { id }, data: { issuedProfit: invoiceProfit(revenue, updated) } });
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.order.update({
+        where: { id, stage: row.stage, status: "open",
+          ...(input.reviewVersion !== undefined ? { updatedAt: row.updatedAt } : {}) },
+        data,
+      });
+      if (submittedTo) {
+        const at = Number(data.updatedAt);
+        await saveIssuedInvoice(tx, id, settings.vat, actor, at);
+        await logEntry(tx, id, 1, submittedTo, actor, "ارسال برای تأیید", "stage", at);
+      } else if (row.stage > 1) {
+        await saveIssuedInvoice(tx, id, settings.vat, actor);
+      }
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      throw conflict("پرونده تغییر کرده است؛ آخرین وضعیت را از میز کار باز کنید.");
     }
-  });
+    throw error;
+  }
   return getOrder(id, hideMoney, actor.roles.includes("management"));
+}
+
+async function assertOrderLead(id: string, accountId: string | null | undefined, actor: Actor) {
+  const ownerId = orderOwnerScope(actor);
+  const lead = await prisma.lead.findFirst({ where: { id, ownerId }, select: { accountId: true } });
+  if (!lead) throw notFound("سرنخ مورد نظر پیدا نشد.");
+  if (accountId && lead.accountId !== accountId) throw badRequest("سرنخ متعلق به مشتری انتخاب‌شده نیست.");
 }
 
 // --- ماشین حالت مرحله -----------------------------------------------------------
@@ -850,6 +1148,13 @@ export async function applyStageAction(
     throw forbidden("در این مرحله اجازه انجام این کار را ندارید.");
   }
 
+  if ((action.action === "approve" || action.action === "return") && action.reviewVersion !== undefined) {
+    if (!actor.roles.includes("management")) throw forbidden("فقط مدیر می‌تواند درباره این فاکتور تصمیم بگیرد.");
+    if (row.stage !== 3 || row.updatedAt !== BigInt(action.reviewVersion)) {
+      throw conflict("وضعیت فاکتور تغییر کرده است. پرونده را دوباره باز کنید.");
+    }
+  }
+
   switch (action.action) {
     case "submit":
       return doSubmit(row, action, actor, hideMoney);
@@ -861,10 +1166,13 @@ export async function applyStageAction(
       return doSend(row, action, actor, hideMoney);
     case "finalize":
       return doFinalize(row, action, actor, hideMoney);
+    case "extendValidity":
+    case "customerDeclined":
+      return doAgreementDecision(row, action, actor, hideMoney);
     case "paccept":
       return doPaccept(row, action, actor, hideMoney);
     case "startProduction":
-      return doStartProduction(row, actor, hideMoney);
+      return doStartProduction(row, actor, hideMoney, action.end);
     case "made":
       return doMade(row, action, actor, hideMoney);
     case "qc":
@@ -904,22 +1212,24 @@ async function doSubmit(row: Prisma.OrderGetPayload<{ include: { items: true } }
   if (!accountId) {
     throw badRequest("مشتری را انتخاب کنید.");
   }
+  if (!row.items.length || row.items.some((item) => !(item.qty > 0 && item.price > 0))) {
+    throw badRequest("ابتدا اقلام پیش‌فاکتور را کامل کنید.");
+  }
 
-  let to: number;
-  if (actor.roles.includes("sales") && !actor.roles.includes("salesManager")) to = 2;
-  else if (actor.roles.includes("salesManager")) to = 3;
-  else to = 4;
+  const to = submissionStage(actor.roles);
 
   const now = Date.now();
   const toKey = stageKeyOf(to);
   const fromKey = stageKeyOf(row.stage);
   const { vat } = await getSettings();
+  const quotePlan = quotePlanSchema.safeParse(row.quotePlan);
+  if (quotePlan.success) assertQuotePlan(quotePlan.data, calcOrder(row.items, { ...row, vat }).total);
+  else if (row.quotePlan !== null && row.quotePlan !== undefined) throw badRequest("شرایط پرداخت را تعیین کنید.");
   await prisma.$transaction(async (tx) => {
     await tx.order.update({
-      where: { id: row.id },
+      where: { id: row.id, stage: 1, status: "open" },
       data: {
         accountId,
-        issuedProfit: invoiceProfit(calcOrder(row.items, { ...row, vat }).net, row),
         stage: to,
         stageAt: now,
         due: now + (toKey ? stageDueMs(toKey) : 0),
@@ -927,9 +1237,14 @@ async function doSubmit(row: Prisma.OrderGetPayload<{ include: { items: true } }
         updatedAt: now,
       },
     });
+    await saveIssuedInvoice(tx, row.id, vat, actor, now);
     await logEntry(tx, row.id, row.stage, to, actor, `ارسال برای تأیید${action.note ? " — " + action.note : ""}`, "stage", now);
   });
   return getOrder(row.id, hideMoney);
+}
+
+function submissionStage(roles: readonly Role[]) {
+  return roles.includes("salesManager") ? 3 : roles.includes("sales") ? 2 : 4;
 }
 
 /** تأیید فروشکه/مدیر — ۲→۳ (smOk) یا ۳→۴ (mgrOk) — data-rvgo ok. */
@@ -942,17 +1257,29 @@ async function doApprove(row: Prisma.OrderGetPayload<{ include: { items: true } 
   const now = Date.now();
   const toKey = stageKeyOf(to);
   const fromKey = stageKeyOf(row.stage);
+  const review = action.reviewVersion !== undefined;
+  let profit: InvoiceProfit | undefined;
+  if (review) {
+    const settings = await getSettings();
+    const calc = calcOrder(row.items, { ...row, vat: settings.vat });
+    const plan = resolvePlan(row, calc.total);
+    if (!row.accountId || !row.items.length || row.items.some((item) => item.qty <= 0 || item.price <= 0)
+      || calc.total <= 0 || !plan.rows.length || Math.abs(plan.sum - calc.total) >= 1) {
+      throw badRequest("ابتدا اقلام، تخفیف و شرایط پرداخت را در فرم اصلاح بررسی کنید.");
+    }
+    assertDiscountCap(100 * calc.disc / calc.sub, settings.discountCap, ["management"]);
+    if (!row.issuedProfit) profit = invoiceProfit(calc.net, row);
+  }
   await prisma.$transaction(async (tx) => {
-    await tx.order.update({
-      where: { id: row.id },
-      data: {
-        stage: to,
-        stageAt: now,
-        due: now + (toKey ? stageDueMs(toKey) : 0),
-        times: { ...asTimes(row.times), ...(fromKey ? { [fromKey]: now } : {}), ...(toKey ? { [toKey]: now } : {}) },
-        updatedAt: now,
-        ...(row.stage === 2 ? { smOk: { by: actor.userId, t: now } } : { mgrOk: { by: actor.userId, t: now } }),
-      },
+    await updateReviewDecision(tx, row, review, {
+      stage: to,
+      stageAt: now,
+      due: now + (toKey ? stageDueMs(toKey) : 0),
+      times: { ...asTimes(row.times), ...(fromKey ? { [fromKey]: now } : {}), ...(toKey ? { [toKey]: now } : {}) },
+      updatedAt: now,
+      ...(row.stage === 2 ? { smOk: { by: actor.userId, t: now } } : { mgrOk: { by: actor.userId, t: now } }),
+      ...(review ? { backNote: Prisma.DbNull } : {}),
+      ...(profit ? { issuedProfit: profit } : {}),
     });
     await logEntry(tx, row.id, row.stage, to, actor, `تأیید شد${action.note ? " — " + action.note : ""}`, "stage", now);
   });
@@ -966,62 +1293,109 @@ async function doReturn(row: Prisma.OrderGetPayload<{ include: { items: true } }
   }
   const now = Date.now();
   const text = [action.reason, action.note].filter((x) => x && x.length > 0).join(" — ");
+  const review = action.reviewVersion !== undefined;
+  const to = review ? 2 : 1;
+  const toKey = stageKeyOf(to) ?? "draft";
   await prisma.$transaction(async (tx) => {
-    await tx.order.update({
-      where: { id: row.id },
-      data: {
-        stage: 1,
-        stageAt: now,
-        due: now + stageDueMs("draft"),
-        times: { ...asTimes(row.times), [stageKeyOf(row.stage) ?? "draft"]: now },
-        updatedAt: now,
-        backNote: { by: actor.userId, t: now, text },
-        // تأییدها پاک می‌شوند — Prisma برای فیلد Json? Requires DbNull
-        // به‌جای null تحت الفظی (NullableJsonNullValueInput).
-        smOk: row.stage === 2 ? Prisma.DbNull : (row.smOk === null ? Prisma.DbNull : (row.smOk as Prisma.InputJsonValue)),
-        mgrOk: Prisma.DbNull,
-      },
+    await updateReviewDecision(tx, row, review, {
+      stage: to,
+      stageAt: now,
+      due: now + stageDueMs(toKey),
+      times: { ...asTimes(row.times), [stageKeyOf(row.stage) ?? "draft"]: now, ...(review ? { [toKey]: now } : {}) },
+      updatedAt: now,
+      backNote: { by: actor.userId, t: now, text },
+      smOk: row.stage === 2 || review || row.smOk === null ? Prisma.DbNull : row.smOk as Prisma.InputJsonValue,
+      mgrOk: Prisma.DbNull,
     });
-    await logEntry(tx, row.id, row.stage, 1, actor, `برگشت برای اصلاح — ${text}`, "back", now);
+    await logEntry(tx, row.id, row.stage, to, actor, `برگشت برای اصلاح — ${text}`, "back", now);
   });
   return getOrder(row.id, hideMoney);
+}
+
+async function updateReviewDecision(tx: Prisma.TransactionClient, row: { id: string; updatedAt: bigint }, review: boolean, data: Prisma.OrderUpdateManyMutationInput) {
+  if (!review) {
+    await tx.order.update({ where: { id: row.id }, data });
+    return;
+  }
+  const { count } = await tx.order.updateMany({ where: { id: row.id, stage: 3, status: "open", updatedAt: row.updatedAt }, data });
+  if (count !== 1) throw conflict("وضعیت فاکتور تغییر کرده است. پرونده را دوباره باز کنید.");
 }
 
 /** ارسال پیش‌فاکتور برای مشتری — ۴→۵ (data-sendnow — order.js:708). */
 async function doSend(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "send" }>, actor: Actor, hideMoney: boolean) {
   if (row.stage !== 4) throw badRequest("ارسال فقط در مرحله «ارسال برای مشتری» ممکن است.");
   const now = Date.now();
-  const via = action.via.join("،");
+  const channels = action.channels ? [...new Set(action.channels)] : undefined;
+  if (channels) {
+    const allowed = await readSendChannels();
+    if (channels.some((channel) => !allowed.includes(channel))) throw badRequest("راه ارسال معتبر را انتخاب کنید.");
+  }
+  const via = (channels ?? action.via).join(channels ? "، " : "،");
   await prisma.$transaction(async (tx) => {
     await tx.order.update({
-      where: { id: row.id },
+      where: { id: row.id, stage: 4, status: "open" },
       data: {
         stage: 5,
         stageAt: now,
         due: now + stageDueMs("pay"),
         times: { ...asTimes(row.times), send: now },
-        sent: { via, at: now },
+        sent: { via, at: now, ...(channels ? { channels } : {}) },
         updatedAt: now,
       },
     });
+    if (row.leadId) await tx.leadFollowup.create({ data: {
+      leadId: row.leadId, at: now, kind: "reminder", result: "", byUserId: actor.userId,
+      nextAt: instantToJalaliIso(now + 86_400_000), nextAction: "پیگیری پیش‌فاکتور",
+    } });
     await logEntry(tx, row.id, 4, 5, actor, `ارسال پیش‌فاکتور (${via})${action.note ? " — " + action.note : ""}`, "stage", now);
   });
   return getOrder(row.id, hideMoney);
 }
 
-/**
- * قطعی‌سازی — ۵→۶ (تولیدی) یا ۵→۹ با پرش ۶/۷/۸ (finalize — order.js:452-472).
- *
- * نحوه توافق اجباری است و برنامه پرداخت باید با کل تسویه شود
- * (|total − sum| < ۱ ریال — order.js:147 ok4). برنامه از preset یا
- * planBuilder ذخیره‌شده تولید می‌شود و در همین تراکنش به payments و
- * cheques تبدیل (materialize) می‌شود.
- */
+const staleAgreement = () => conflict("وضعیت فاکتور تغییر کرده است. پرونده را دوباره باز کنید.");
+
+async function doAgreementDecision(
+  row: Prisma.OrderGetPayload<{ include: { items: true } }>,
+  action: Extract<StageAction, { action: "extendValidity" | "customerDeclined" }>, actor: Actor, hideMoney: boolean,
+) {
+  if (row.stage !== 5 || Number(row.updatedAt) !== action.agreementVersion || asAgreed(row.agreed)?.t) throw staleAgreement();
+  const now = Math.max(Date.now(), Number(row.updatedAt) + 1);
+  await prisma.$transaction(async (tx) => {
+    const where = { id: row.id, stage: 5, status: "open", updatedAt: row.updatedAt };
+    if (action.action === "extendValidity") {
+      await tx.order.update({ where, data: { validDays: (row.validDays || 3) + 3, updatedAt: now } });
+      await logEntry(tx, row.id, 5, 5, actor, "اعتبار پیش‌فاکتور ۳ روز تمدید شد", "edit", now);
+      return;
+    }
+    const reason = `مشتری نخرید — ${action.reason}${action.note ? ` (${action.note})` : ""}`;
+    await tx.order.update({ where, data: { status: "cancelled", cancelReason: reason, updatedAt: now } });
+    await releaseReservations(tx, row.id);
+    await logEntry(tx, row.id, 5, 5, actor, `لغو شد: ${reason}`, "cancel", now);
+    if (row.leadId) {
+      await tx.lead.update({ where: { id: row.leadId }, data: {
+        stage: "lost", lostReason: action.reason, lostFrom: "pf", updatedAt: now,
+      } });
+      await tx.leadFollowup.create({ data: { leadId: row.leadId, at: now, kind: "stage", result: "", note: reason, byUserId: actor.userId } });
+    }
+  }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") throw staleAgreement();
+    throw error;
+  });
+  return getOrder(row.id, hideMoney);
+}
+
+/** Confirmation, cash and cheque records, and stock reservation commit together. */
 async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "finalize" }>, actor: Actor, hideMoney: boolean) {
+  if ((action.agreementVersion !== undefined && (row.stage !== 5 || Number(row.updatedAt) !== action.agreementVersion))
+    || asAgreed(row.agreed)?.t) throw staleAgreement();
   if (row.stage !== 5) throw badRequest("قطعی‌سازی فقط در مرحله پرداخت ممکن است.");
+  if (actor.roles.includes("finance") && action.financeReview && !action.verified) {
+    throw badRequest("تطبیق اطلاعات با دریافت‌های واقعی را تأیید کنید");
+  }
 
   const settings = await getSettings();
-  const calc = calcOrder(row.items, {
+  const issued = readIssuedInvoice(row.issuedInvoice);
+  const calc = issued?.calc ?? calcOrder(row.items, {
     discPct: row.discPct,
     discAmt: row.discAmt,
     ship: row.ship,
@@ -1030,20 +1404,23 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
     vat: settings.vat,
   });
 
-  const plan = resolvePlan(row, calc.total);
-  if (plan.rows.length === 0) {
+  const issuedTerms = readInvoicePlan(row.issuedInvoice);
+  const plan = issuedTerms?.length
+    ? { rows: issuedTerms, sum: issuedTerms.reduce((sum, term) => sum + term.amount, 0) }
+    : resolvePlan(row, calc.total);
+  const receipts = action.receipts;
+  if (receipts) {
+    if (!action.receiptVersion) throw staleAgreement();
+    const { remaining, differences } = agreementDifferences(plan.rows, receipts, calc.total);
+    if (remaining) throw badRequest("تکلیف کل مبلغ معلوم نیست");
+    if (differences.length && !action.changesAgreed) throw badRequest("تیک «تغییرات با مشتری توافق شد» را بزنید");
+  } else if (!plan.rows.length) {
     throw badRequest("برنامه پرداخت مشخص نیست؛ ابتدا پیش‌تنظیم یا پارامترهای برنامه را تعیین کنید.");
-  }
-  const diff = Math.abs(calc.total - plan.sum);
-  if (diff >= 1) {
+  } else if (calc.total !== plan.sum) {
     throw badRequest("مجموع برنامه پرداخت با مبلغ کل برابر نیست.");
   }
 
   const now = Date.now();
-  const isProduction = row.line === "prod";
-  const to = isProduction ? 6 : 9;
-  const skipped = isProduction ? [] : [6, 7, 8];
-  const toKey = stageKeyOf(to);
   const howLabel = AGREED_HOW_LABEL(action.agreedHow);
   const planNote = plan.rows.map((r) => `${r.kind === "cheque" ? "چک" : r.kind === "cash" ? "نقد" : "اعتباری"} ${r.due ?? ""}`.trim()).join("، ");
 
@@ -1051,50 +1428,63 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
   //   take = min(freeQty(pid, o.id), qty) — از موجودی آزاد (مجموع رزروهای
   //   سایر سفارش‌های باز کم شده — app/core.js:207-213). رزرو در همین
   //   تراکنش ثبت می‌شود تا سفارش و رزرو همگام بمانند.
-  const [onHandMap, reservedMap] = await Promise.all([
-    computeOnHand(),
-    computeReservedMap(row.id),
-  ]);
-  const resv: { productId: string; qty: number }[] = [];
-  for (const it of row.items) {
-    const free = freeQtyOfStock(
-      onHandMap[`depot|${it.productId}`] ?? 0,
-      reservedOf(reservedMap, it.productId),
-    );
-    const take = Math.min(free, it.qty);
-    if (take > 0) resv.push({ productId: it.productId, qty: round3(take) });
-  }
-
   await prisma.$transaction(async (tx) => {
+    const recorded = receipts && action.receiptVersion
+      ? await saveAgreementReceipts(tx, row.id, plan.rows, receipts, actor.userId, now, row.paymentBank, row.paymentAccount, action.receiptVersion)
+      : undefined;
+    const [onHandMap, reservedMap, products] = await Promise.all([
+      computeOnHand(tx),
+      computeReservedMap(row.id, tx),
+      tx.product.findMany({ where: { id: { in: row.items.map(({ productId }) => productId) } }, select: { id: true, line: true } }),
+    ]);
+    const byProduct = new Map(products.map(({ id, line }) => [id, line]));
+    const reserve = new Map<string, number>();
+    const production: HandoffRow["lines"] = [];
+    for (const { productId, qty, color } of row.items) {
+      const alreadyReserved = reserve.get(productId) ?? 0;
+      const free = freeQtyOfStock(onHandMap[`depot|${productId}`] ?? 0, reservedOf(reservedMap, productId) + alreadyReserved);
+      const take = round3(Math.min(qty, free));
+      if (take > 0) reserve.set(productId, round3(alreadyReserved + take));
+      const remaining = round3(qty - take);
+      if (remaining > 0 && (byProduct.get(productId) ?? row.line) === "prod") {
+        production.push({ productId, qty: remaining, color });
+      }
+    }
+    const to = production.length ? 6 : 9;
+    const toKey = stageKeyOf(to);
     await tx.order.update({
-      where: { id: row.id },
+      where: { id: row.id, stage: 5, status: "open", updatedAt: row.updatedAt },
       data: {
         stage: to,
         stageAt: now,
         due: now + (toKey ? stageDueMs(toKey) : 0),
         times: { ...asTimes(row.times), pay: now, ...(toKey ? { [toKey]: now } : {}) },
         updatedAt: now,
-        skipped,
-        agreed: { t: now, how: action.agreedHow, note: action.agreedNote },
+        skipped: to === 6 ? [] : [6, 7, 8],
+        ...(to === 6 ? { prod: { ...(isRecord(row.prod) ? row.prod : {}), lines: production } } : {}),
+        agreed: { t: now, how: action.agreedHow, note: action.agreedNote,
+          ...(recorded ? { by: actor.userId, diff: Boolean(action.changesAgreed), ...recorded } : {}) },
         ...(settings.invoiceNumbering && !row.saleNumber ? { saleNumber: await issueDocumentNumber(tx, "sale", settings.invoiceNumbering) } : {}),
       },
     });
 
     // ثبت رزروها — o.resv = resv (order.js:462)
-    await setOrderReservations(tx, row.id, resv, now);
+    await setOrderReservations(tx, row.id, [...reserve].map(([productId, qty]) => ({ productId, qty })), now);
+    if (receipts && !issued) await saveIssuedInvoice(tx, row.id, settings.vat, actor);
 
     // materialize: پرداخت‌ها و چک‌ها (rcInit — order.js:359-363).
     // جزئیات چک‌ها (فاز ۱۰) به ترتیب ردیف‌های چک اعمال می‌شود.
     const chequeDetails = action.cheques ?? [];
     let chequeIndex = 0;
-    for (const r of plan.rows) {
+    for (const [planIndex, r] of (receipts ? [] : plan.rows).entries()) {
       if (r.kind === "cash") {
         await tx.orderPayment.create({
           data: {
             orderId: row.id,
+            planIndex,
             kind: "cash",
             amount: r.amount,
-            date: r.due ?? isoToday(),
+            date: instantToJalaliIso(now),
             bank: row.paymentBank,
             account: row.paymentAccount,
             note: "پیش‌پرداخت (قطعی‌سازی)",
@@ -1108,6 +1498,7 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
         await tx.orderCheque.create({
           data: {
             orderId: row.id,
+            planIndex,
             sayad: detail.sayad ?? "",
             amount: r.amount,
             due: detail.due ?? r.due ?? isoToday(),
@@ -1123,8 +1514,8 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
       // credit → فقط ثبت در تاریخچه (بعداً تسویه می‌شود).
     }
 
-    if (!isProduction) {
-      await logEntry(tx, row.id, 5, 9, actor, "پرش مراحل تولید (سفارش نمایندگی)", "skip", now);
+    if (to === 9) {
+      await logEntry(tx, row.id, 5, 9, actor, "پرش مراحل تولید — از موجودی انبار دپو", "skip", now);
     }
     await logEntry(
       tx,
@@ -1136,13 +1527,27 @@ async function doFinalize(row: Prisma.OrderGetPayload<{ include: { items: true }
       "stage",
       now,
     );
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2034")) {
+      throw staleAgreement();
+    }
+    throw error;
   });
 
   return getOrder(row.id, hideMoney);
 }
 
-/** برنامه پرداخت سفارش — از preset یا planBuilder ذخیره‌شده. */
+function assertQuotePlan(rows: PlanResult["rows"], total: number) {
+  if (!rows.length || total <= 0) throw badRequest("شرایط پرداخت را تعیین کنید.");
+  if (Math.abs(rows.reduce((sum, row) => sum + row.amount, 0) - total) >= 1) {
+    throw badRequest("جمع ردیف‌های پرداخت با جمع کل برابر نیست.");
+  }
+}
+
+/** برنامه پرداخت سفارش — شرایط ثبت‌شده در فاکتور یا سازندهٔ برنامه. */
 function resolvePlan(row: Prisma.OrderGetPayload<{ include: { items: true } }>, total: number) {
+  const rows = quotePlanSchema.safeParse(row.quotePlan).data ?? readInvoicePlan(row.issuedInvoice);
+  if (rows?.length) return { preset: "", rows, sum: rows.reduce((sum, item) => sum + item.amount, 0) };
   const preset = PAYMENT_PRESETS.find((p) => p.key === row.preset);
   if (preset) {
     return generatePlan(presetToParams(preset), total);
@@ -1156,21 +1561,34 @@ function resolvePlan(row: Prisma.OrderGetPayload<{ include: { items: true } }>, 
 
 /** پذیرش و زمان‌بندی تولید — ۶→۷ (paccept — order.js:719). */
 async function doPaccept(row: Prisma.OrderGetPayload<{ include: { items: true } }>, action: Extract<StageAction, { action: "paccept" }>, actor: Actor, hideMoney: boolean) {
-  if (row.stage !== 6) throw badRequest("پذیرش فقط در مرحله «زمان‌بندی تولید» ممکن است.");
+  if (row.stage !== 6) {
+    if (action.startNow) throw conflict("وضعیت سفارش تغییر کرده است. صف به‌روز شد.");
+    throw badRequest("پذیرش فقط در مرحله «زمان‌بندی تولید» ممکن است.");
+  }
   const now = Date.now();
+  const start = action.startNow ? instantToJalaliIso(now) : action.start;
+  if (action.end < start) throw badRequest("پایان باید برابر یا بعد از شروع باشد.");
   await prisma.$transaction(async (tx) => {
+    const need = action.startNow ? await requiredProductionMaterials(row, tx) : null;
     await tx.order.update({
-      where: { id: row.id },
+      where: { id: row.id, stage: 6, status: "open", ...(action.startNow ? { updatedAt: row.updatedAt } : {}) },
       data: {
         stage: 7,
         stageAt: now,
         due: now + stageDueMs("make"),
         times: { ...asTimes(row.times), paccept: now },
         updatedAt: now,
-        prod: { start: action.start, end: action.end, acceptedAt: now, startedAt: null, note: action.note ?? "", qc: null },
+        prod: { ...(isRecord(row.prod) ? row.prod : {}), start, end: action.end, acceptedAt: now,
+          startedAt: action.startNow ? now : null, note: action.note ?? "", qc: null, ...(need ? { used: need } : {}) },
       },
     });
-    await logEntry(tx, row.id, 6, 7, actor, `زمان‌بندی تولید: ${action.start} تا ${action.end}`, "stage", now);
+    await logEntry(tx, row.id, 6, 7, actor, `زمان‌بندی تولید: ${start} تا ${action.end}`, "stage", now);
+    if (need) await recordProductionMaterialUse(tx, row.id, need, actor, now);
+  }, action.startNow ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : undefined).catch((error: unknown) => {
+    if (action.startNow && error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2034")) {
+      throw conflict("وضعیت سفارش تغییر کرده است. صف به‌روز شد.");
+    }
+    throw error;
   });
   return getOrder(row.id, hideMoney);
 }
@@ -1184,13 +1602,37 @@ async function doPaccept(row: Prisma.OrderGetPayload<{ include: { items: true } 
  * سفارش در همان تراکنش ثبت می‌شود. مقدار مصرف‌شده روی `prod.used`
  * ذخیره می‌شود (order.js:726).
  */
-async function doStartProduction(row: Prisma.OrderGetPayload<{ include: { items: true } }>, actor: Actor, hideMoney: boolean) {
+async function doStartProduction(row: Prisma.OrderGetPayload<{ include: { items: true } }>, actor: Actor, hideMoney: boolean, end?: string) {
   if (row.stage !== 7) throw badRequest("شروع تولید فقط در مرحله تولید ممکن است.");
   const prod = asProd(row.prod);
+  if (prod?.startedAt) throw conflict("شروع تولید قبلاً ثبت شده است.");
+  if (end && end < (prod?.start || isoToday())) throw badRequest("پایان باید برابر یا بعد از شروع باشد.");
+  const need = await requiredProductionMaterials(row, prisma);
+  const now = Date.now();
+  await prisma.$transaction(async (tx) => {
+    await tx.order.update({
+      where: { id: row.id, stage: 7, status: "open", updatedAt: row.updatedAt },
+      data: {
+        updatedAt: now,
+        prod: { ...(isRecord(row.prod) ? row.prod : {}),
+          ...(prod ?? { start: isoToday(), end: isoToday(), acceptedAt: null, note: "", qc: null }),
+          ...(end ? { end } : {}), startedAt: now, used: need },
+      },
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw conflict("وضعیت سفارش تغییر کرده است. صف به‌روز شد.");
+      }
+      throw error;
+    });
+    await recordProductionMaterialUse(tx, row.id, need, actor, now);
+  });
+  return getOrder(row.id, hideMoney);
+}
 
+async function requiredProductionMaterials(row: Prisma.OrderGetPayload<{ include: { items: true } }>, db: Prisma.TransactionClient) {
   // اقلام خط تولید این سفارش — معادل o.prod.lines در دمو (order.js:464).
-  const items = row.items;
-  const products = await prisma.product.findMany({
+  const items = asProd(row.prod)?.lines ?? row.items;
+  const products = await db.product.findMany({
     where: { id: { in: items.map((it) => it.productId) } },
     select: { id: true, line: true, name: true },
   });
@@ -1202,7 +1644,7 @@ async function doStartProduction(row: Prisma.OrderGetPayload<{ include: { items:
   // bomNeed(o.prod.lines) —order.js:723
   const need: Record<string, number> = {};
   for (const it of prodLineItems) {
-    const bom = await prisma.bomItem.findMany({ where: { productId: it.productId } });
+    const bom = await db.bomItem.findMany({ where: { productId: it.productId } });
     for (const b of bom) {
       need[b.materialId] = (need[b.materialId] ?? 0) + b.qty * it.qty;
     }
@@ -1210,8 +1652,8 @@ async function doStartProduction(row: Prisma.OrderGetPayload<{ include: { items:
 
   // guard کسری — «شروع ممکن نیست» (order.js:509)
   const [onHandMap, materials] = await Promise.all([
-    computeOnHand(),
-    prisma.material.findMany({ select: { id: true, name: true } }),
+    computeOnHand(db),
+    db.material.findMany({ select: { id: true, name: true } }),
   ]);
   const nameById = new Map(materials.map((m) => [m.id, m.name]));
   const shortages: string[] = [];
@@ -1222,40 +1664,17 @@ async function doStartProduction(row: Prisma.OrderGetPayload<{ include: { items:
   if (shortages.length) {
     throw badRequest(`مواد اولیه کافی نیست: ${shortages.join("، ")}`);
   }
+  return need;
+}
 
-  const now = Date.now();
-  await prisma.$transaction(async (tx) => {
-    // order.js:723-725 — حرکت‌های use با مقدار منفی مصرف هر ماده
-    for (const [materialId, required] of Object.entries(need)) {
-      await tx.move.create({
-        data: {
-          id: newMoveId(),
-          wh: "raw",
-          item: materialId,
-          qty: signedQty("use", round3(required)),
-          kind: "use",
-          ref: row.id,
-          at: BigInt(now),
-          byUserId: actor.userId,
-          note: `مصرف تولید ${row.id}`,
-        },
-      });
-    }
-    // order.js:726 — o.prod.used = need
-    await tx.order.update({
-      where: { id: row.id },
-      data: {
-        updatedAt: now,
-        prod: {
-          ...(prod ?? { start: isoToday(), end: isoToday(), acceptedAt: null, startedAt: null, note: "", qc: null }),
-          startedAt: now,
-          used: need,
-        },
-      },
+async function recordProductionMaterialUse(tx: Prisma.TransactionClient, orderId: string, need: Record<string, number>, actor: Actor, now: number) {
+  for (const [materialId, required] of Object.entries(need)) {
+    await tx.move.create({
+      data: { id: newMoveId(), wh: "raw", item: materialId, qty: signedQty("use", round3(required)), kind: "use", ref: orderId,
+        at: BigInt(now), byUserId: actor.userId, note: `مصرف تولید ${orderId}` },
     });
-    await logEntry(tx, row.id, 7, 7, actor, "شروع تولید؛ مواد اولیه طبق فرمول کم شد", "stage", now);
-  });
-  return getOrder(row.id, hideMoney);
+  }
+  await logEntry(tx, orderId, 7, 7, actor, "شروع تولید؛ مواد اولیه طبق فرمول کم شد", "stage", now);
 }
 
 /** پایان تولید — ۷→۸ (made — order.js:727). */
@@ -1299,6 +1718,7 @@ async function doQc(row: Prisma.OrderGetPayload<{ include: { items: true } }>, a
         times: { ...asTimes(row.times), qc: now },
         updatedAt: now,
         prod: {
+          ...(isRecord(row.prod) ? row.prod : {}),
           ...(prod ?? { start: isoToday(), end: isoToday(), acceptedAt: null, startedAt: null, note: "", qc: null }),
           qc: { good: action.good, waste: action.waste, why: action.why },
         },
@@ -1308,7 +1728,7 @@ async function doQc(row: Prisma.OrderGetPayload<{ include: { items: true } }>, a
       data: {
         id: handoffId,
         orderId: row.id,
-        lines: row.items.map((it) => ({ productId: it.productId, qty: it.qty, color: it.color })),
+        lines: (prod?.lines ?? row.items).map(({ productId, qty, color }) => ({ productId, qty, color })),
         at: now,
         byUserId: actor.userId,
         note: `سالم: ${action.good}${action.waste > 0 ? `، ضایعات: ${action.waste}` : ""}`,
@@ -1704,6 +2124,7 @@ function asHandoffLines(v: unknown): { productId: string; qty: number; color: st
 function asProd(v: unknown): NonNullable<OrderDetail["prod"]> | null {
   if (!isRecord(v)) return null;
   return {
+    ...(Array.isArray(v["lines"]) ? { lines: asHandoffLines(v["lines"]) } : {}),
     start: typeof v["start"] === "string" ? v["start"] : "",
     end: typeof v["end"] === "string" ? v["end"] : "",
     acceptedAt: typeof v["acceptedAt"] === "number" ? v["acceptedAt"] : null,
@@ -1765,7 +2186,7 @@ function asPlanBuilder(v: unknown): PlanParams | null {
     rest,
     n: typeof v["n"] === "number" ? v["n"] : 1,
     gap: gap === "15d" || gap === "1m" || gap === "2m" || gap === "3m" ? gap : "1m",
-    first: first === "1m" || first === "2m" || first === "3m" ? first : "1m",
+    first: first === "15d" || first === "1m" || first === "2m" || first === "3m" ? first : "1m",
   };
 }
 

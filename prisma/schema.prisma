@@ -68,6 +68,7 @@ model User {
   roles           UserRole[]
   history         AccessHistory[]
   leads           Lead[]
+  ownedAccounts   Account[]
   ordersAsOwner   Order[]         @relation("OrderOwner")
   ordersAsCreator Order[]         @relation("OrderCreator")
   orderPayments   OrderPayment[]
@@ -360,16 +361,18 @@ model AccountType {
 /// شناسه با پیشوند AC- و شمارنده صعودی (Demo: X.nextId("AC") از ۱۰۱).
 model Account {
   invoiceNumber String? @unique @map("invoice_number")
+  ownerId       String? @map("owner_id")
   /// شناسه قابل خواندن توسط انسان: AC-101, AC-102, …
   id String @id
 
   /// نام حساب (شخص یا شرکت)
   name String
 
-  /// نوع حساب: "company" | "person" | "unknown"
-  /// unknown = شماره‌ای که فقط یک بار تماس گرفته شده و هنوز شناخته نشده
-  /// (app/lead-core.js:57: kind: o.name ? (o.kind||"person") : "unknown")
+  /// دسته حساب از فهرست تنظیمات، مانند customer یا supplier.
   kind String @default("unknown")
+
+  /// نوع شخص از فرم ثبت مشتری پیش‌فاکتور: person یا company.
+  partyKind String? @map("party_kind")
 
   /// فعال/غیرفعال (غیرفعال از فهرست‌ها فیلتر می‌شود)
   active Boolean @default(true)
@@ -395,12 +398,14 @@ model Account {
   /// زمان آخرین تغییر به‌صورت UTC میلی‌ثانیه (CD-07)
   updatedAt BigInt @default(0) @map("updated_at")
 
+  owner    User? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   phones   AccountPhone[]
   contacts AccountContact[]
   leads    Lead[]
   orders   Order[]
 
   @@index([active])
+  @@index([ownerId])
   @@map("accounts")
 }
 
@@ -486,6 +491,10 @@ model Lead {
   /// مرحله‌ای که سرنخ از آن به lost منتقل شده — برای «بازگرداندن»
   /// (Demo: ld.lostFrom — app/leads.js:475)
   lostFrom String? @map("lost_from")
+  lostNote String? @map("lost_note")
+  project String @default("")
+  area Float @default(0)
+  probability Int? 
 
   createdAt BigInt @default(0) @map("created_at")
 
@@ -604,6 +613,7 @@ model Order {
   costOfGoodsSold BigInt? @map("cost_of_goods_sold")
   directExpenses  BigInt? @map("direct_expenses")
   issuedProfit    Json?   @map("issued_profit")
+  issuedInvoice   Json?   @map("issued_invoice")
 
   /// اعتبار پیش‌فاکتور به روز (Demo: S.validDays || 3 — order.js:19-20)
   validDays Int @default(3) @map("valid_days")
@@ -627,6 +637,7 @@ model Order {
   /// پارامترهای مولد برنامه پرداخت سفارشی {pre, preMode, preAmt, rest, n, gap, first}
   /// زمانی که preset خالی است (genPlan — order.js:118-132)
   planBuilder Json? @map("plan_builder")
+  quotePlan   Json? @map("quote_plan")
 
   /// یادداشت بازگشت برای اصلاح {by, t, text} (data-rvgo — order.js)
   backNote Json? @map("back_note")
@@ -755,6 +766,7 @@ model OrderPayment {
   id String @id @default(cuid())
 
   orderId String @map("order_id")
+  planIndex Int? @map("plan_index")
 
   /// نوع پرداخت: "cash" (نقد/واریز) | "card" (کارتی)
   kind String
@@ -795,6 +807,7 @@ model OrderCheque {
   id String @id @default(cuid())
 
   orderId String @map("order_id")
+  planIndex Int? @map("plan_index")
 
   /// شماره صیادی — دقیقاً ۱۶ رقم (SAYAD_LENGTH).
   /// خالی = چک ناقص طبق Demo (Q-06: اختیاری با نشان هشدار).
@@ -808,6 +821,8 @@ model OrderCheque {
 
   /// وضعیت: "hand" (نزد ما) | "bank" (در بانک) | "clear" (وصول‌شده) | "bounce" (برگشتی)
   status String @default("hand")
+
+  clearedAt BigInt? @map("cleared_at")
 
   /// بانک صادرکننده (۱۸ بانک — core.js:770)
   bank String @default("")
@@ -1028,6 +1043,11 @@ model Buy {
 
   /// هزینه‌های جانبی خرید [{title, amount}]؛ total شامل این مبالغ است.
   sideCosts Json @default("[]") @map("side_costs")
+  purchaseDate String? @map("purchase_date")
+  deliveryDue String? @map("delivery_due")
+  paymentPlan Json? @map("payment_plan")
+  purchaseDraft Json? @map("purchase_draft")
+  archivedAt BigInt? @map("archived_at")
 
   /// یادداشت خرید
   note String?
@@ -1050,6 +1070,7 @@ model Buy {
 
   @@index([status])
   @@index([supplierId])
+  @@index([archivedAt])
   @@map("buys")
 }
 
@@ -1058,6 +1079,7 @@ model BuyPayment {
   id String @id @default(cuid())
 
   buyId String @map("buy_id")
+  planIndex Int? @map("plan_index")
 
   /// cash | transfer
   kind String
@@ -1106,6 +1128,7 @@ model BuyItem {
 
   /// قیمت واحد به ریال — عدد صحیح
   price Int
+  salePrice Int? @map("sale_price")
 
   buy      Buy       @relation(fields: [buyId], references: [id], onDelete: Cascade)
   material Material? @relation(fields: [materialId], references: [id], onDelete: Restrict)
@@ -1124,6 +1147,8 @@ model BuyCheque {
   id String @id @default(cuid())
 
   buyId String @map("buy_id")
+  planIndex Int? @map("plan_index")
+  createdAt BigInt? @map("created_at")
 
   /// مبلغ چک به ریال — عدد صحیح مثبت
   amount Int
@@ -1139,12 +1164,32 @@ model BuyCheque {
 
   /// issued | paid
   status String @default("issued")
+  paidAt BigInt? @map("paid_at")
 
   buy Buy @relation(fields: [buyId], references: [id], onDelete: Cascade)
 
   @@index([buyId])
   @@index([status])
   @@map("buy_cheques")
+}
+
+/// جزئیات ثبت صیاد برای یک ردیف تعهد، حتی پیش از ثبت پرداخت.
+model AccountingCheque {
+  key String @id
+  sayad String @unique
+  bank String
+  serial String
+  issuer String
+  beneficiary String
+  handAt String? @map("hand_at")
+  note String @default("")
+  updatedAt BigInt @map("updated_at")
+  updatedBy String @map("updated_by")
+  registeredAt BigInt? @map("registered_at")
+  registeredBy String? @map("registered_by")
+  revision Int @default(1)
+
+  @@map("accounting_cheques")
 }
 
 /// تاریخچه تغییرات وضعیت خرید — منبع: buy.st در Demo.
