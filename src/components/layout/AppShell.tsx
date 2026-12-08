@@ -28,7 +28,7 @@ export function AppShell({ children }: AppShellProps) {
   const me = useMeQuery();
   const role = me.data?.roles[0];
   const catalogShell = (role === "admin" && adminPanelRoutes.has(pathname)) ||
-    (role === "finance" && pathname === "/admin/staff");
+    role === "finance";
   const feature = featureForRoute(pathname, role);
   const restricted = feature && me.data?.panelFeatures && !me.data.panelFeatures.includes(feature);
   const close = () => setDrawerOpen(false);

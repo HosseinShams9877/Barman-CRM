@@ -1,3 +1,9 @@
+**Latest resume point, 2026-12-08 (latest).** Finance sidebar, catalog, customers, staff and expenses were aligned with the demo and all six gates pass; petty cash, other expenses and the customer and staff dialogs still need a side-by-side Chrome check. [Full report](FULL_PARITY_COMPLETION_REPORT.md)
+
+**Earlier resume point, 2026-12-08 (later).** Finance panel is now fully matched and all six gates pass. Next: the Not matched rows for other panels in the full report. [Full report](FULL_PARITY_COMPLETION_REPORT.md)
+
+**Latest resume point, 2026-12-08.** Finance panel verified in Chrome and signed off with minor gaps; all six gates pass. Next: the "Not matched" rows for Management, SalesManager, Production, Stock and Sales in the full report, starting with Production `/production#stock` and `/production#hist`. [Full report](FULL_PARITY_COMPLETION_REPORT.md)
+
 # Management panel parity report
 
 **Latest resume point, 2026-12-07.** Depot manual exit review, delivery and receipt now use the demo's dialog structure. Chrome exercised the four-column review, delivery validation, variant movement and receipt facts. Historical profit matched the demo for an identical issued invoice and expense, including chart coordinates and date ticks. Historical imports now preserve recorded invoice costs. Next are the open invoice, purchase, task, Accounting, depot intake, raw exit and product-settings variants below. [Depot workflow](../../.cache/exact-copy/management-sales/depot-record-dialogs-current/comparison.json) · [Historical profit comparison](../../.cache/exact-copy/management-sales/historical-profit-current/comparison.json) · [Full report](FULL_PARITY_COMPLETION_REPORT.md)

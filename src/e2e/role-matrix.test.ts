@@ -112,7 +112,7 @@ const DEMO_EXPECTATIONS: Record<
   "/api/reports/sales": { admin: 200, management: 200, finance: 200, salesManager: 200, sales: 403, production: 403, depot: 403 },
   "/api/admin/users": { admin: 200, management: 200, finance: 403, salesManager: 403, sales: 403, production: 403, depot: 403 },
   "/api/admin/products": { admin: 200, management: 200, finance: 200, salesManager: 200, sales: 200, production: 200, depot: 200 },
-  "/api/admin/materials": { admin: 200, management: 200, finance: 403, salesManager: 403, sales: 403, production: 200, depot: 403 },
+  "/api/admin/materials": { admin: 200, management: 200, finance: 200, salesManager: 403, sales: 403, production: 200, depot: 403 },
   "/api/home/summary": { admin: 200, management: 200, finance: 200, salesManager: 200, sales: 200, production: 200, depot: 200 },
   "/api/users": { admin: 200, management: 200, finance: 403, salesManager: 403, sales: 403, production: 403, depot: 403 },
   "/api/export/leads-csv": { admin: 200, management: 200, finance: 403, salesManager: 200, sales: 200, production: 403, depot: 403 },

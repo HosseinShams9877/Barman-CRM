@@ -9,8 +9,8 @@ function rates(row: { hourly: bigint | null; daily: bigint | null; fixed: bigint
 
 export async function listStaff(): Promise<StaffDirectory> {
   const [positions, employees] = await Promise.all([
-    prisma.staffPosition.findMany({ orderBy: { name: "asc" } }),
-    prisma.staffMember.findMany({ orderBy: { name: "asc" } }),
+    prisma.staffPosition.findMany({ orderBy: { id: "asc" } }),
+    prisma.staffMember.findMany({ orderBy: { id: "asc" } }),
   ]);
   return {
     positions: positions.map((row) => ({ ...row, ...rates(row), mode: row.mode as PayMode })),

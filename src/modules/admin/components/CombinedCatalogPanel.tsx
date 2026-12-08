@@ -37,6 +37,8 @@ export function CombinedCatalogPanel({ view }: { view: "settings" | "combined" }
   if (view === "settings") return <ProductCatalog title={title} canEdit={permissions.includes("catalog.products.edit")}
     showMaterials={me.data?.roles[0] === "management" && canReadMaterials}
     canEditMaterials={permissions.includes("catalog.materials.edit")} />;
+  // مالی: همان صفحه فقط‌خواندنی دمو (products.html?as=finance) با سه تب خط محصول.
+  if (me.data?.roles[0] === "finance") return <ProductCatalog title={title} canEdit={false} showMaterials={canReadMaterials} />;
   if (me.data?.roles[0] === "production") return <ProductCatalog key={materials ? "raw" : "prod"}
     title={title} canEdit={permissions.includes("catalog.products.edit")} showMaterials={canReadMaterials}
     initialLine={materials ? "raw" : "prod"} />;

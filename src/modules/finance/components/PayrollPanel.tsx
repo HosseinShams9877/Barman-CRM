@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, DataTable, Dialog, MoneyInput } from "@components/ui";
+import { Button, DataTable, Dialog, MoneyInput } from "@components/ui";
 import { ErrorState, LoadingState } from "@components/feedback";
 import { JalaliDateInput } from "@components/shared";
 import { JalaliDatePicker } from "@components/shared/JalaliDatePicker";
@@ -10,6 +10,7 @@ import { apiFetch } from "@core/api";
 import { queryKeys } from "@core/query";
 import { addDays, daysInMonth, diffDays, formatJalaliIso, instantToJalaliIso, JALALI_MAX_YEAR, parseJalali } from "@core/calendar";
 import { formatToman, formatTomanInput, parseTomanInputToRial, toEnDigits, toFaDigits } from "@core/formatting";
+import { invoiceAmount } from "@modules/orders/lib/invoiceDisplay";
 import { useStaff } from "@modules/admin/hooks/useStaff";
 import { effectiveRates, payModes, type PayMode, type StaffDirectory } from "@modules/admin/schemas/staff.schema";
 import type { PayrollCommand } from "../schemas/payroll.schema";
@@ -17,7 +18,7 @@ import type { PayrollRow } from "../types/payroll.types";
 
 type View = { kind: "create" } | { kind: "details" | "correct" | "pay" | "clear"; id: string; paymentId?: string };
 const today = () => instantToJalaliIso(Date.now());
-function money(amount: number) { return formatToman(amount) + " تومان"; }
+function money(amount: number) { return invoiceAmount(amount) + " تومان"; }
 function errorMessage(error: unknown) { return error instanceof Error ? error.message : "ثبت اطلاعات انجام نشد."; }
 function period(row: PayrollRow) { return toFaDigits(row.start) + " تا " + toFaDigits(row.end); }
 
@@ -38,12 +39,15 @@ function usePayrollMutation() {
 
 type EmbeddedPayroll = { id: string; pay: boolean; close: () => void };
 
-export function PayrollPanel({ canEdit, embedded }: { canEdit: boolean; embedded?: EmbeddedPayroll }) {
+export function PayrollPanel({ canEdit, embedded, createRequested, onCreateClose }: {
+  canEdit: boolean; embedded?: EmbeddedPayroll; createRequested?: boolean; onCreateClose?: () => void;
+}) {
   const query = useQuery({ queryKey: queryKeys.finance.payroll(), queryFn: () => apiFetch<{ items: PayrollRow[] }>("/api/finance/payroll") });
   const staff = useStaff(canEdit);
-  const [view, setView] = useState<View | null>(() => embedded
+  const [internalView, setView] = useState<View | null>(() => embedded
     ? { kind: embedded.pay ? "pay" : "details", id: embedded.id }
     : null);
+  const view = createRequested ? { kind: "create" as const } : internalView;
   const [settled, setSettled] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -55,38 +59,39 @@ export function PayrollPanel({ canEdit, embedded }: { canEdit: boolean; embedded
   ).sort((a,b) => b.start.localeCompare(a.start));
   const row = view && "id" in view ? query.data?.items.find((item) => item.id === view.id) : undefined;
   const totals = rows.reduce((sum, record) => [sum[0]! + record.net, sum[1]! + record.paid, sum[2]! + record.remaining], [0, 0, 0]);
-  const showDetails = (record: PayrollRow) => setView({ kind: "details", id: record.id });
-  const closeView = () => embedded ? embedded.close() : setView(null);
+  const showDetails = (record: PayrollRow) => { onCreateClose?.(); setView({ kind: "details", id: record.id }); };
+  const closeView = () => { onCreateClose?.(); if (embedded) embedded.close(); else setView(null); };
   return (
-    <section className="stack gap-4" aria-label="حقوق">
+    <section id={embedded ? undefined : "payroll"} className="stack gap-4" aria-label="حقوق">
       {!embedded && <>
-      <div className="toolbar">
-        <div className="toolbar" role="group" aria-label="وضعیت حقوق">
-          <Button variant={!settled ? "primary" : "ghost"} aria-pressed={!settled} onClick={() => setSettled(false)}>در انتظار پرداخت</Button>
-          <Button variant={settled ? "primary" : "ghost"} aria-pressed={settled} onClick={() => setSettled(true)}>تسویه‌شده</Button>
-        </div>
-        {canEdit ? <Button onClick={() => setView({ kind: "create" })}>ثبت حقوق</Button> : null}
+      <div className="account-tabs" role="group" aria-label="وضعیت حقوق">
+        <button type="button" className="btn" data-payroll-tab="pending" aria-pressed={!settled} onClick={() => setSettled(false)}>در انتظار پرداخت</button>
+        <button type="button" className="btn" data-payroll-tab="settled" aria-pressed={settled} onClick={() => setSettled(true)}>تسویه‌شده</button>
+        {canEdit && !onCreateClose ? <Button onClick={() => setView({ kind: "create" })}>ثبت حقوق</Button> : null}
       </div>
-      <Card><div className="toolbar panel-filter-bar">
-        <JalaliDateInput label="از تاریخ" value={from} onChange={setFrom} />
-        <JalaliDateInput label="تا تاریخ" value={to} onChange={setTo} />
-        <input className="input" type="search" aria-label="جست‌وجوی نام پرسنل" placeholder="جست‌وجوی نام پرسنل" value={search} onChange={(event) => setSearch(event.target.value)} />
-        <Button variant="ghost" onClick={() => { setFrom(""); setTo(""); setSearch(""); }}>پاک کردن فیلترها</Button>
-      </div>{reversed ? <p className="field-error" role="alert">تاریخ پایان فیلتر قبل از شروع است.</p> : null}</Card>
+      <div className="account-tools card">
+        <label className="field">از تاریخ<JalaliDatePicker id="payroll-from" label="از تاریخ" value={from} onChange={setFrom} /></label>
+        <label className="field">تا تاریخ<JalaliDatePicker id="payroll-to" label="تا تاریخ" value={to} onChange={setTo} /></label>
+        <input id="payroll-search" type="search" aria-label="جست‌وجوی نام پرسنل" placeholder="جست‌وجوی نام پرسنل" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <button type="button" className="btn subtle" data-reset-expenses="payroll" onClick={() => { setFrom(""); setTo(""); setSearch(""); }}>پاک کردن فیلترها</button>
+      </div>
+      <div id="payroll-result" aria-live="polite">
+      {reversed ? <p className="error" role="alert">تاریخ پایان فیلتر قبل از شروع است.</p> : null}
       {query.isLoading ? <LoadingState label="بارگذاری حقوق…" /> : query.isError
         ? <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
         : !reversed ? <>
-          <Card className="panel-stats">{["جمع حقوق خالص", "پرداخت‌شده", "مانده"].map((label, index) => <div key={label}><b>{money(totals[index]!)}</b><span>{label}</span></div>)}</Card>
-          <DataTable caption="فهرست حقوق" rows={rows} rowKey={(record) => record.id} empty="ردیف حقوقی برای این فیلتر ثبت نشده است." columns={[
+          <dl className="account-summary">{["جمع حقوق خالص", "پرداخت‌شده", "مانده"].map((label, index) => <div key={label}><dt>{label}</dt><dd>{money(totals[index]!)}</dd></div>)}</dl>
+          <DataTable className="data-table account-table" caption="فهرست حقوق" rows={rows} rowKey={(record) => record.id} empty="ردیف حقوقی برای این فیلتر ثبت نشده است." columns={[
             { key: "name", header: "نام پرسنل", render: (record) => record.staffName },
             { key: "period", header: "دورهٔ حقوق", render: period },
-            { key: "net", header: "حقوق خالص (تومان)", render: (record) => formatToman(record.net) },
-            { key: "paid", header: "پرداخت‌شده", render: (record) => formatToman(record.paid) },
-            { key: "remaining", header: "مانده", render: (record) => formatToman(record.remaining) },
-            { key: "status", header: "وضعیت", render: (record) => record.remaining <= 0 ? "تسویه‌شده" : record.paid > 0 ? "پرداخت بخشی" : "در انتظار پرداخت" },
-            { key: "actions", header: "جزئیات", render: (record) => <Button variant="ghost" size="sm" onClick={() => showDetails(record)}>جزئیات</Button> },
+            { key: "net", header: "حقوق خالص (تومان)", render: (record) => invoiceAmount(record.net) },
+            { key: "paid", header: "پرداخت‌شده", render: (record) => invoiceAmount(record.paid) },
+            { key: "remaining", header: "مانده", render: (record) => invoiceAmount(record.remaining) },
+            { key: "status", header: "وضعیت", render: (record) => <span className={record.remaining <= 0 ? "pill" : "pill amber"}>{record.remaining <= 0 ? "تسویه‌شده" : record.paid > 0 ? "پرداخت بخشی" : "در انتظار پرداخت"}</span> },
+            { key: "actions", header: "جزئیات", render: (record) => <button type="button" className="btn" data-payroll-id={record.id} onClick={() => showDetails(record)}>جزئیات</button> },
           ]} />
         </> : null}
+      </div>
       </>}
       {embedded && !row && (query.isPending ? <LoadingState label="بارگذاری حقوق…" />
         : <ErrorState message={query.error ? errorMessage(query.error) : "ردیف حقوق پیدا نشد."} onRetry={() => void query.refetch()} />)}
@@ -111,7 +116,7 @@ export function PayrollPanel({ canEdit, embedded }: { canEdit: boolean; embedded
           <div className="salary-payment-history"><DataTable rows={row.payments} rowKey={(entry) => entry.id} caption="سوابق پرداخت" empty="پرداختی برای این دوره ثبت نشده." columns={[
             { key: "date", header: "تاریخ ثبت", render: (entry) => <bdi className="salary-history-date">{toFaDigits(entry.date)}</bdi> },
             { key: "method", header: "روش", render: (entry) => entry.method === "cheque" ? "چک" : "نقد" },
-            { key: "amount", header: "مبلغ (تومان)", render: (entry) => <bdi className="salary-history-amount">{formatToman(entry.amount)}</bdi> },
+            { key: "amount", header: "مبلغ (تومان)", render: (entry) => <bdi className="salary-history-amount">{invoiceAmount(entry.amount)}</bdi> },
             { key: "reference", header: "شمارهٔ پیگیری", render: (entry) => entry.reference || "—" },
             { key: "due", header: "سررسید", render: (entry) => entry.due ? toFaDigits(entry.due) : "—" },
             { key: "state", header: "وضعیت", render: (entry) => entry.method !== "cheque" ? <span className="pill">پرداخت‌شده</span>

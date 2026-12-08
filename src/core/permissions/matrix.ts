@@ -125,6 +125,9 @@ export const PERMISSION_MATRIX: PermissionMatrix = {
     "reports.view",
     "money.view",
     "orders.view",
+    // ثبت فاکتور از میز کار مالی — dashboard.js:168 (financeDesk + quoteCreate).
+    "orders.create",
+    "orders.edit",
     // تأیید مشتری و پرداخت — مرحله ۵ (app/core.js:186).
     "orders.status.change",
     // فاز ۷: تب مشتریان و تأمین‌کننده‌ها در مدیریت (admin.js:11-12 —
@@ -133,6 +136,8 @@ export const PERMISSION_MATRIX: PermissionMatrix = {
     "customers.create",
     "customers.edit",
     "catalog.products.read",
+    // products.js:154 — مالی تب «مواد اولیه» را (فقط‌خواندنی) می‌بیند.
+    "catalog.materials.read",
     "catalog.suppliers.read",
     "catalog.suppliers.edit",
     // فاز ۸: صفحه انبار طبق Demo (stock.html — دید دپو برای مالی).

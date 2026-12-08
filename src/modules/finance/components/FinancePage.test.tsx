@@ -8,7 +8,7 @@
  * /api/finance/payables، /api/finance/cashflow.
  *
  * پوشش:
- *  - چهار بخش (تراکنش‌ها، مطالبات، پرداختنی‌ها، جریان نقدی) وجود دارند؛
+ *  - مسیرهای ثابت حسابداری و مسیرهای قدیمی دریافت و پرداخت پشتیبانی می‌شوند؛
  *  - دکمه «ثبت هزینه / دریافت» دیالوگ را باز می‌کند (فقط finance.edit)؛
  *  - نقش بدون finance.edit دکمه و دیالوگ ندارد.
  */
@@ -38,6 +38,7 @@ let payloads: Record<string, unknown> = {
   "/api/finance/receivables": { groups: [] },
   "/api/finance/payables": { groups: [] },
   "/api/finance/cashflow": { months: [], rows: [] },
+  "/api/finance/accounting?": { rows: [], today: "1405/09/16" },
   "/api/home/summary": { workspace: { now: 1794820000000 } },
 };
 
@@ -76,17 +77,21 @@ beforeEach(() => {
 });
 
 describe("FinancePage", () => {
-  it("دریافتنی و پرداختنی در تب‌های مجزا هستند", async () => {
+  it.each([
+    ["rec", "حساب‌های دریافتنی", "در انتظار سررسید", "rec"],
+    ["pay", "حساب‌های پرداختنی", "در انتظار سررسید", "pay"],
+    ["rec-c", "چک‌های دریافتنی", "نیاز به تکمیل اطلاعات", "rec"],
+    ["pay-c", "چک‌های پرداختنی", "نیاز به تکمیل اطلاعات", "pay"],
+  ])("نمای ثابت حسابداری %s را برای نقش مالی باز می‌کند", async (hash, title, tab, direction) => {
+    window.history.replaceState({}, "", "/finance#" + hash);
     renderPage();
-    expect(screen.getByRole("heading", { name: "حسابداری", level: 1 })).toBeInTheDocument();
-    // عنوان بخش‌ها بعد از بارگذاری ظاهر می‌شوند — منتظر اولین بخش می‌مانیم
-    await waitFor(() => expect(screen.getByRole("tab", { name: "دریافتنی‌ها" })).toBeInTheDocument());
-    expect(screen.getByRole("tab", { name: "پرداختنی‌ها" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "بدهکاران" })).toBeInTheDocument();
-    expect(screen.getByText("جریان نقدی")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: title, level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: tab, pressed: true })).toBeInTheDocument();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/finance/accounting?direction=" + direction));
   });
 
   it("دکمه ثبت هزینه/دریافت دیالوگ را باز می‌کند (finance.edit)", async () => {
+    window.history.replaceState({}, "", "/finance#txns");
     renderPage();
     const btn = await screen.findByRole("button", { name: "ثبت هزینه / دریافت" });
     fireEvent.click(btn);
@@ -107,8 +112,9 @@ describe("FinancePage", () => {
   });
 
   it("نقش بدون finance.edit دکمه ثبت و دیالوگ را ندارد", async () => {
+    window.history.replaceState({}, "", "/finance#txns");
     renderPage(["finance.view", "money.view"]);
-    await waitFor(() => expect(screen.getByRole("tab", { name: "دریافتنی‌ها" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "دریافت و پرداخت‌ها", selected: true })).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "ثبت هزینه / دریافت" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

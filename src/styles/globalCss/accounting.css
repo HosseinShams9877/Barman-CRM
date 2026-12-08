@@ -1,4 +1,14 @@
 /* The Management account pages and document dialogs from accounting.css. */
+.expenses-page .petty-panel { padding: 14px 16px; margin-bottom: 12px; }
+.expenses-page .petty-panel h2 { margin: 0 0 8px; color: var(--palette-panel-accent); font-size: 1.25rem; }
+.expenses-page .petty-total { display: inline-block; background: var(--palette-panel-accent-soft); color: var(--palette-panel-accent); border-radius: 8px; padding: 7px 12px; }
+.expenses-page .petty-total:empty { display: none; }
+.expenses-page .petty-filters .petty-total { margin-inline-start: auto; align-self: end; }
+.expenses-page .other-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: stretch; }
+.expenses-page .other-filters :is(input, select) { width: 100%; }
+.expenses-page .other-filters .error { grid-column: 1 / -1; margin: 0; }
+.expenses-page .other-total { display: block; margin: 10px 0; }
+@media (max-width: 680px) { .expenses-page .other-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .accounting-page, .account-dialog { min-width: 0; font-size: 16px; line-height: normal; }
 .accounting-page .page-head { margin-bottom: 13px; }
 .accounting-page h1 { color: var(--palette-account-title); font-size: clamp(23.2px, 3vw, 32px); line-height: normal; letter-spacing: normal; }
@@ -318,3 +328,29 @@
   .due-history-band > :nth-child(2) { border: 0; padding-inline-start: 0; }
   .due-history-balance { display: grid; }
 }
+
+/* expenses.css — صفحه هزینه‌های مالی مطابق دمو. */
+.expenses-page .page-head { display: flex; align-items: center; justify-content: space-between; margin-block-end: 8px; }
+.expenses-page h1 { color: var(--palette-panel-ink); }
+.expenses-page .account-tabs .btn { min-width: clamp(95px, 13vw, 155px); }
+.expenses-page .account-tools { justify-content: flex-start; padding: 10px 14px; }
+.expenses-page .account-tools :is(input, select) { width: auto; }
+.expenses-page .account-tools .field { display: grid; gap: 5px; margin: 0; }
+.expenses-page .account-tools .dp-in { width: 180px; font-size: 14px; }
+.expenses-page #payroll-search { margin-inline-start: auto; align-self: end; }
+.expenses-page .account-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 7px; margin: 9px 0 13px; }
+.expenses-page .account-summary > div { padding: 12px 16px; }
+.expenses-page .account-summary dd { color: var(--palette-expense-summary); }
+.expenses-page .account-table :is(th, td) { vertical-align: middle; text-align: center; }
+.expenses-page .account-table th { font-size: 14px; color: var(--palette-panel-ink); }
+.expenses-page .account-table :is(th, td):first-child { text-align: start; }
+.expenses-page .account-table td:nth-child(n+3):nth-child(-n+5) { font-variant-numeric: tabular-nums; }
+.expenses-page .account-table td .btn { min-height: 32px; padding-block: 3px; }
+@media (max-width: 560px) {
+  .expenses-page .account-tools > * { flex: 1 1 125px; }
+  .expenses-page #payroll-search { width: 100%; flex-basis: 100%; }
+  .expenses-page .account-table :is(th, td) { text-align: start; }
+}
+.expenses-page { font-size: 16px; line-height: normal; }
+.expenses-page .account-table table { table-layout: fixed; width: 100%; }
+.expenses-page .account-table th { white-space: normal; }

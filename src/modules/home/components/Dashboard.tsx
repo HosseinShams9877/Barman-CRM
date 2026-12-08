@@ -53,10 +53,25 @@ function Due({ order, now }: { order: TaskOrder; now: number }) {
 /** Demo home.js hero, next task, queues, role widgets and complete 11-stage map. */
 export function Dashboard() {
   const me = useMeQuery();
+  const [financeDate] = useState(() => new Intl.DateTimeFormat("fa-IR", { dateStyle: "full", timeZone: "Asia/Tehran" }).format(Date.now()));
   const role = me.data?.roles[0] ?? "sales";
-  const query = useSummaryQuery(Boolean(me.data) && role !== "sales");
+  const query = useSummaryQuery(Boolean(me.data) && role !== "sales" && role !== "finance");
   if (me.data && role === "sales") return <SalesHome canViewOrders={me.data.permissions.includes("orders.view")}
     canCreate={me.data.permissions.includes("orders.create") && (me.data.panelFeatures?.includes("quoteCreate") ?? true)} />;
+  if (me.data && role === "finance") {
+    const permissions = me.data.permissions;
+    return <div className="demo-products management-home finance-home">
+      <div className="page-head">
+        <div className="title-group"><h1>میز کار مالی</h1><p className="date" id="today" suppressHydrationWarning>
+          {financeDate}
+        </p></div>
+        {permissions.includes("orders.create") && (me.data.panelFeatures?.includes("quoteCreate") ?? true)
+          ? <NewOrderAction className="primary">{"\uFF0B ثبت فاکتور"}</NewOrderAction> : null}
+      </div>
+      {permissions.includes("finance.approve") && <PaymentReviewQueue />}
+      {permissions.includes("reports.view") && permissions.includes("money.view") && <DashboardFollowup />}
+    </div>;
+  }
   if (query.isLoading || !me.data) return <LoadingState label="در حال بارگذاری داشبورد…" />;
   if (query.isError)
     return (
@@ -100,7 +115,6 @@ export function Dashboard() {
         ) : null}
         {role === "depot" ? <Link className="btn" href="/buys#in">ورود به انبار</Link> : null}
       </PageHeader>
-      {role === "finance" && permissions.has("finance.approve") ? <PaymentReviewQueue /> : null}
       {w.receivableDues && permissions.has("reports.view") && permissions.has("money.view") ? <FollowupView />
           : w.receivableDues ? <DeskReceivables role={role} rows={w.receivableDues} canSeeMoney={permissions.has("money.view")} /> : null}
       <section className="pv-hi card">

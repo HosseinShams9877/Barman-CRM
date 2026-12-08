@@ -6,7 +6,8 @@ import { calcOrder, invoiceDates } from "@modules/orders/services/order.service"
 import { readIssuedInvoice } from "@modules/orders/schemas/issued-invoice.schema";
 import { getSettings } from "@modules/settings";
 import { readContactRoles } from "./contact-roles.service";
-import type { SalesCustomerSave } from "../schemas/sales-customer.schema";
+import type { SalesCustomerCreate, SalesCustomerSave } from "../schemas/sales-customer.schema";
+import { createAccount } from "./account.service";
 
 function scope(ownerId: string | undefined, canViewOrders: boolean): Prisma.AccountWhereInput {
   return {
@@ -106,4 +107,16 @@ export async function saveSalesCustomer(input: SalesCustomerSave, ownerId: strin
     if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2025", "P2034"].includes(error.code)) throw stale();
     throw error;
   }
+}
+
+/** ثبت مشتری جدید توسط مالی؛ دست‌کم یک شماره معتبر لازم است. */
+export async function createSalesCustomer(input: SalesCustomerCreate, ownerId: string) {
+  const numbers = [...new Set([...input.phones, ...input.contacts.map((contact) => contact.phone)].filter(Boolean))];
+  if (!numbers.length) throw badRequest("حداقل یک شماره معتبر وارد کنید.");
+  const phones = (input.phones.length ? input.phones : numbers).map((number) => ({ kind: "", number }));
+  const account = await createAccount({
+    name: input.name, kind: "customer", partyKind: input.kind, active: true, address: input.address, city: input.city,
+    email: input.email, nid: input.nid, note: "", phones, contacts: input.contacts.map(({ name, role, phone }) => ({ name, role, phone })),
+  }, ownerId);
+  return { id: account.id };
 }

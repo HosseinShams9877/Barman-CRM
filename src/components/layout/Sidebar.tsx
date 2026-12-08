@@ -81,7 +81,7 @@ function MenuGroup({ group, menuKey, current, onClose, management }: GroupProps)
     return (
       <details
         ref={details}
-        className="side-disclosure"
+        className={"side-disclosure" + (group.disclosure.id === "accounting" ? " accounting-nav" : group.disclosure.id === "checks" ? " check-nav" : "")}
         onToggle={(event) =>
           saveMenuState(disclosureKey, event.currentTarget.open ? "open" : "closed")
         }
@@ -154,6 +154,7 @@ export function Sidebar({ open, onClose, inline = false }: SidebarProps) {
       id="app-sidebar"
       className="sidebar"
       data-open={open ? "true" : "false"}
+      data-role={role}
       aria-label="منوی پنل"
     >
       <div className="sidebar-top">
@@ -192,11 +193,11 @@ export function Sidebar({ open, onClose, inline = false }: SidebarProps) {
                   current={isCurrent}
                   onClose={onClose}
                   menuKey={menuKey}
-                  management={role === "management"}
+                  management={role === "management" || role === "finance"}
                 />
               ))
           : null}
-        {(inline || role === "management") && <Link className="side-link home-link" href="/" onClick={onClose}>
+        {(inline || role === "management" || role === "finance") && <Link className="side-link home-link" href="/" onClick={onClose}>
           <Icon name="back" /><span>بازگشت به منوی اصلی</span>
         </Link>}
       </nav>

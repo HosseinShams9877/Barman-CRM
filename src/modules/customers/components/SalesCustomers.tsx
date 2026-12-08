@@ -13,7 +13,7 @@ import { queryKeys } from "@core/query";
 import { InvoiceDetail } from "@modules/orders/components/InvoiceDetail";
 import { invoiceAmount, invoiceDate } from "@modules/orders/lib/invoiceDisplay";
 import { getStageByStep } from "@modules/orders/constants";
-import { salesCustomerSave, type SalesCustomerSave } from "../schemas/sales-customer.schema";
+import { salesCustomerCreate, salesCustomerSave, type SalesCustomerSave } from "../schemas/sales-customer.schema";
 import type { listSalesCustomers, readSalesCustomer } from "../services/sales-customer.service";
 import { AccountList } from "./AccountList";
 import "@/styles/globalCss/customers.css";
@@ -53,13 +53,14 @@ function CustomerTable({ columns, rows }: { columns: readonly string[]; rows: { 
 export function CustomerWorkspace() {
   const me = useMeQuery();
   if (me.isPending) return <LoadingState label="بارگذاری نشست…" />;
-  if (me.data && (me.data.roles[0] === "sales" || me.data.roles[0] === "salesManager")) {
-    return <SalesCustomers canEdit={me.data.permissions.includes("customers.edit")} />;
+  if (me.data && (me.data.roles[0] === "sales" || me.data.roles[0] === "salesManager" || me.data.roles[0] === "finance")) {
+    return <SalesCustomers canEdit={me.data.permissions.includes("customers.edit")}
+      canCreate={me.data.roles[0] === "finance" && me.data.permissions.includes("customers.create")} />;
   }
   return <div className="container-app py-8 flex flex-col gap-6"><AccountList /></div>;
 }
 
-function SalesCustomers({ canEdit }: { canEdit: boolean }) {
+function SalesCustomers({ canEdit, canCreate }: { canEdit: boolean; canCreate: boolean }) {
   const params = useSearchParams();
   const customer = params.get("customer") ?? "";
   const target = params.get("tab") ?? "";
@@ -68,20 +69,23 @@ function SalesCustomers({ canEdit }: { canEdit: boolean }) {
   const order = params.get("order");
   return <div className="invoice-page sales-customers" data-section="customers">
     {customer ? <CustomerProfile key={customer} id={customer} search={search} tab={tab} order={order} canEdit={canEdit} />
-      : <CustomerDirectory search={search} />}
+      : <CustomerDirectory search={search} canCreate={canCreate} />}
   </div>;
 }
 
-function CustomerDirectory({ search }: { search: string }) {
+function CustomerDirectory({ search, canCreate }: { search: string; canCreate: boolean }) {
+  const [creating, setCreating] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const query = useQuery({
     queryKey: [...queryKeys.customers.all, "sales-directory", search],
-    queryFn: () => apiFetch<{ items: Row[] }>(path + "?" + new URLSearchParams({ q: search })),
+    queryFn: () => apiFetch<{ items: Row[]; roles: string[] }>(path + "?" + new URLSearchParams({ q: search })),
   });
   const setSearch = (value: string) => window.history.replaceState(null, "", customerHref(value));
   const reset = () => { setSearch(""); input.current?.focus(); };
   return <>
-    <div className="page-head"><h1>مشتریان</h1></div>
+    <div className="page-head"><h1>مشتریان</h1>
+      {canCreate ? <button className="btn primary" type="button" data-admin-customer="" onClick={() => setCreating(true)}>{"\uFF0B افزودن مشتری"}</button> : null}
+    </div>
     <div className="customer-search">
       <input ref={input} type="search" aria-label="نام، شماره تماس یا کد مشتری" placeholder="نام، شماره تماس یا کد مشتری"
         value={search} onChange={(event) => setSearch(event.target.value)} maxLength={192} />
@@ -100,6 +104,7 @@ function CustomerDirectory({ search }: { search: string }) {
         : <div className="invoice-empty">{search ? <>مشتری‌ای با این جست‌وجو پیدا نشد.{" "}
           <button className="btn subtle" data-clear type="button" onClick={reset}>پاک کردن جست‌وجو</button></> : "مشتری‌ای در دسترس نیست."}</div>}
     </div>
+    {creating ? <CustomerEditor roles={query.data?.roles ?? []} onClose={() => setCreating(false)} /> : null}
   </>;
 }
 
@@ -160,19 +165,24 @@ function CustomerProfile({ id, search, tab, order, canEdit }: { id: string; sear
             <Link className="btn subtle" key="order" href={customerHref(search, id, tab, doc.id)}>مشاهده</Link>,
           ] }))} /> : <p className="invoice-empty">{tabs[tab][3]}</p>}
     </div>
-    {editing && customer ? <CustomerEditor customer={customer} onClose={() => setEditing(false)} /> : null}
+    {editing && customer ? <CustomerEditor customer={customer} roles={customer.roles} onClose={() => setEditing(false)} /> : null}
   </>;
 }
 
-function CustomerEditor({ customer, onClose }: { customer: Customer; onClose: () => void }) {
-  const { account, roles } = customer;
+const blankAccount = { id: "", name: "", city: "", kind: "person", email: "", nid: "", address: "", updatedAt: 0,
+  phones: [] as { number: string }[], contacts: [] as { id: string; name: string; role: string; phone: string }[] };
+
+function CustomerEditor({ customer, roles, onClose }: { customer?: Customer; roles: string[]; onClose: () => void }) {
+  const account = customer?.account ?? blankAccount;
+  const creating = !customer;
   const dialog = useRef<HTMLDialogElement>(null);
   const queryClient = useQueryClient();
   const nextKey = useRef(0);
   const [rows, setRows] = useState(() => account.contacts.map((contact) => ({ ...contact, key: contact.id })));
   const [error, setError] = useState("");
   const save = useMutation({
-    mutationFn: (input: SalesCustomerSave) => apiFetch(path, { method: "PATCH", json: input }),
+    mutationFn: (input: SalesCustomerSave | ReturnType<typeof salesCustomerCreate.parse>) =>
+      apiFetch(path, { method: creating ? "POST" : "PATCH", json: input }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.customers.all });
       onClose();
@@ -191,8 +201,8 @@ function CustomerEditor({ customer, onClose }: { customer: Customer; onClose: ()
     if (save.isPending) return;
     const fields = new FormData(event.currentTarget);
     const get = (name: string) => String(fields.get(name) ?? "").trim();
-    const result = salesCustomerSave.safeParse({
-      id: account.id, updatedAt: account.updatedAt, name: get("c-n"), city: get("c-c"), kind: get("c-k"),
+    const result = (creating ? salesCustomerCreate : salesCustomerSave).safeParse({
+      ...(creating ? {} : { id: account.id, updatedAt: account.updatedAt }), name: get("c-n"), city: get("c-c"), kind: get("c-k"),
       email: get("c-e"), nid: get("c-id"), address: get("c-ad"), phones: get("c-phones").split(/[،,]/),
       contacts: rows.map(({ id, key }) => ({ ...(id ? { id } : {}), name: get("cn-" + key), role: get("cr-" + key), phone: get("cp-" + key) })),
     });
@@ -201,7 +211,7 @@ function CustomerEditor({ customer, onClose }: { customer: Customer; onClose: ()
   };
   return <dialog className="admin-edit-dialog customer-edit-dialog dlg-wide" ref={dialog} aria-labelledby="customer-edit-title"
     onCancel={(event) => { event.preventDefault(); onClose(); }}>
-    <header className="dialog-head"><h2 id="customer-edit-title">ویرایش مشتری</h2>
+    <header className="dialog-head"><h2 id="customer-edit-title">{creating ? "مشتری جدید" : "ویرایش مشتری"}</h2>
       <button className="btn subtle" type="button" data-close aria-label="بستن" onClick={onClose}>×</button>
     </header>
     <form className="dialog-body" onSubmit={submit} onInput={() => setError("")} noValidate>

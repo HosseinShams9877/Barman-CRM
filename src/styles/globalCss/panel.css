@@ -759,3 +759,45 @@
   gap: 0.25rem;
   text-align: center;
 }
+
+/* منوی مالی — dashboard.css:79-88 و panel-menu.css (accounting-nav / check-nav). */
+.sidebar[data-role="finance"] .accounting-nav[open] > summary {
+  background: var(--palette-panel-accent);
+  font-weight: 700;
+}
+.sidebar[data-role="finance"] .accounting-nav > .side-group {
+  padding-inline-start: 0;
+  gap: 0;
+}
+.sidebar[data-role="finance"] .accounting-nav > .side-group > .side-link {
+  margin-block-start: 3px;
+}
+.sidebar[data-role="finance"] .accounting-nav .side-group > .side-link::before {
+  content: "•";
+}
+.sidebar[data-role="finance"] .accounting-nav .check-nav {
+  margin-inline-start: 9px;
+}
+.sidebar[data-role="finance"] .accounting-nav .check-nav > summary {
+  background: transparent;
+  font-weight: 700;
+  margin-block-start: 3px;
+}
+.sidebar[data-role="finance"] .accounting-nav .check-nav > summary::before {
+  content: "›";
+}
+.sidebar[data-role="finance"] .accounting-nav .check-nav[open] > summary::before {
+  content: "⌄";
+}
+.sidebar[data-role="finance"] .accounting-nav .check-nav > .side-group {
+  padding-inline-start: 0;
+  gap: 0;
+}
+.sidebar[data-role="finance"] .accounting-nav .check-nav > .side-group > .side-link {
+  margin-inline-start: 10px;
+  margin-block-start: 3px;
+}
+[data-catalog-shell] .sidebar[data-role="finance"] .side-link.home-link {
+  margin-block: 12px 0;
+  border-radius: 0;
+}

@@ -25,3 +25,7 @@ export const salesCustomerSave = z.object({
 }).strict();
 
 export type SalesCustomerSave = z.output<typeof salesCustomerSave>;
+
+/** مشتری جدید از میز کار مالی (admin-editors.js:customerDlg با id خالی). */
+export const salesCustomerCreate = salesCustomerSave.omit({ id: true, updatedAt: true });
+export type SalesCustomerCreate = z.output<typeof salesCustomerCreate>;

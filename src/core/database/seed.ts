@@ -185,6 +185,14 @@ async function seedSamples(adminId: string, now: number) {
       items: { create: { productId: panel.id, qty: 3, price: panel.price, color: "خاکستری" } },
       cheques: { create: { amount: 29_400_000, due, sayad: "1405071500012345", status: "hand", bank: "ملت", owner: "آرش کریمی", createdAt: now, updatedAt: now } },
     } });
+    for (const [n, accountId, qty] of [[3, "AC-SEED-1", 2], [4, "AC-SEED-3", 5]] as const) {
+      await db.order.upsert({ where: { id: `PF-SEED-${n}` }, update: {}, create: {
+        id: `PF-SEED-${n}`, accountId, ownerId: agent.id, createdById: agent.id, stage: 5, noVat: true,
+        stageAt: now, createdAt: now, updatedAt: now, due: now + 5 * 86_400_000,
+        quotePlan: [{ kind: "cash", amount: qty * panel.price, due: null, label: "واریز هنگام تأیید" }],
+        items: { create: { productId: panel.id, qty, price: panel.price, color: "سفید" } },
+      } });
+    }
     await db.job.upsert({ where: { id: "PJ-SEED-1" }, update: {}, create: {
       id: "PJ-SEED-1", productId: panel.id, qty: 4, color: "سفید", status: "plan", bomSnapshot: [], createdBy: adminId, createdAt: now, updatedAt: now,
     } });
@@ -192,6 +200,49 @@ async function seedSamples(adminId: string, now: number) {
       id: "BY-SEED-1", supplierId: supplier.id, kind: "raw", status: "req", total: 4_100_000, deliveryDue: due,
       createdBy: adminId, createdAt: now, updatedAt: now, items: { create: { materialId: cement.id, qty: 50, price: 82_000 } },
     } });
+    await db.buy.upsert({ where: { id: "BY-SEED-2" }, update: {}, create: {
+      id: "BY-SEED-2", supplierId: supplier.id, kind: "raw", status: "fin", total: 8_200_000, purchaseDate: date(now), deliveryDue: due,
+      paymentPlan: [{ kind: "cash", amount: 4_100_000, due: date(now + 3 * 86_400_000), note: "" },
+        { kind: "cheque", amount: 4_100_000, due, note: "" }],
+      createdBy: adminId, createdAt: now, updatedAt: now, items: { create: { materialId: cement.id, qty: 100, price: 82_000 } },
+      cheques: { create: { planIndex: 1, amount: 4_100_000, due, sayad: "1405071500054321", bank: "ملی", status: "issued", createdAt: now } },
+    } });
+    await db.buy.upsert({ where: { id: "BY-SEED-3" }, update: {}, create: {
+      id: "BY-SEED-3", supplierId: supplier.id, kind: "raw", status: "ok", total: 6_150_000, purchaseDate: date(now), deliveryDue: due,
+      paymentPlan: [{ kind: "cash", amount: 6_150_000, due: date(now + 2 * 86_400_000), note: "" }],
+      createdBy: adminId, createdAt: now, updatedAt: now, items: { create: { materialId: cement.id, qty: 75, price: 82_000 } },
+    } });
+    // staff-data.js — سمت‌ها و کارکنان نمونه (نرخ‌ها به ریال).
+    const positions = [["ceo", "مدیرعامل"], ["finance", "مدیر مالی"], ["sales", "کارشناس فروش"], ["worker", "نیروی تولید"],
+      ["production", "مدیر تولید"], ["salesManager", "مدیر فروش"], ["warehouse", "نیروی انبار"]] as const;
+    const positionIds = new Map<string, string>();
+    for (const [key, name] of positions) {
+      const hourly = key === "worker";
+      const row = await db.staffPosition.upsert({ where: { name }, update: {}, create: {
+        name, mode: hourly ? "hourly" : "fixed", hourly: hourly ? 2_000_000n : null, daily: hourly ? 16_000_000n : null } });
+      positionIds.set(key, row.id);
+    }
+    const people = [["فرهودی", "ceo"], ["دبیری‌نژاد", "finance"], ["حسنی", "sales"], ["امیر", "sales"], ["تبرایی", "worker"],
+      ["احسنی", "production"], ["معلمی", "salesManager"], ["عظمی", "warehouse"]] as const;
+    for (const [index, [name, key]] of people.entries()) {
+      await db.staffMember.upsert({ where: { id: `c0staff-seed-${index + 1}` }, update: {}, create: {
+        id: `c0staff-seed-${index + 1}`, name, positionId: positionIds.get(key) ?? "" } });
+    }
+    // payroll — نمونه‌های حقوق دورهٔ ۱۴۰۵/۰۷/۱۸ تا ۱۴۰۵/۰۸/۱۷ (ریال).
+    const payroll = [[1, 188_500_000n, 50_000_000n], [2, 197_000_000n, 0n], [3, 214_000_000n, 50_000_000n], [4, 222_500_000n, 0n]] as const;
+    for (const [index, net, paid] of payroll) {
+      const staffId = `c0staff-seed-${index}`;
+      const member = await db.staffMember.findUnique({ where: { id: staffId }, include: { position: true } });
+      if (!member) continue;
+      const record = await db.payrollRecord.upsert({
+        where: { staffId_start_end: { staffId, start: "1405/07/18", end: "1405/08/17" } }, update: {},
+        create: { staffId, staffName: member.name, position: member.position.name, start: "1405/07/18", end: "1405/08/17",
+          mode: "fixed", base: net, benefits: [], deduction: 0n, net },
+      });
+      if (paid > 0n && !(await db.payrollPayment.count({ where: { payrollId: record.id } }))) {
+        await db.payrollPayment.create({ data: { payrollId: record.id, method: "transfer", amount: paid, date: "1405/08/20" } });
+      }
+    }
     const stock = [{ wh: "raw", item: cement.id, qty: 125 }, { wh: "raw", item: pigment.id, qty: 12 },
       { wh: "depot", item: panel.id, qty: 14, model: "موج باریک", color: "سفید", grade: "درجه یک" }];
     for (const [index, entry] of stock.entries()) {

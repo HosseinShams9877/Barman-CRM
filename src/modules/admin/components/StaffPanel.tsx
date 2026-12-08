@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { MoneyInput, type Column } from "@components/ui";
 import { ErrorState, LoadingState } from "@components/feedback";
-import { formatToman, formatTomanInput, parseTomanInputToRial } from "@core/formatting";
+import { formatTomanInput, parseTomanInputToRial } from "@core/formatting";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { useStaff, useSaveStaff } from "../hooks/useStaff";
 import {
@@ -27,6 +27,8 @@ type DisplayRow = StaffRates & {
 const rateLabels = { hourly: "نرخ ساعتی", daily: "نرخ روزانه", fixed: "مبلغ ثابت" };
 const editorRateLabels = { hourly: "نرخ هر ساعت", daily: "نرخ هر روز", fixed: "مبلغ ثابت" };
 const rateKeys = ["hourly", "daily", "fixed"] as const;
+// staff.js:12 — X.money: ارقام فارسی با جداکننده هزار فارسی.
+const rateFormat = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 
 export function StaffPanel() {
   const me = useMeQuery();
@@ -69,7 +71,7 @@ export function StaffPanel() {
     ...rateKeys.map((key) => ({
       key,
       header: rateLabels[key],
-      render: (row: DisplayRow) => (row[key] === null ? "—" : formatToman(row[key])),
+      render: (row: DisplayRow) => (row[key] === null ? "—" : rateFormat.format(Math.round(row[key] / 10))),
     })),
     {
       key: "actions",
@@ -90,11 +92,11 @@ export function StaffPanel() {
   if (!allowed) return <ErrorState message="دسترسی به پرونده کارکنان را ندارید." />;
   return (
     <div className="demo-products staff-workspace">
-      <header className="page-head">
+      <div className="page-head">
         <div className="title-group">
           <h1>کارکنان</h1>
         </div>
-      </header>
+      </div>
       <section className="card staff-card">
         <div className="staff-header">
           <nav className="staff-tabs" aria-label="مدیریت کارکنان">

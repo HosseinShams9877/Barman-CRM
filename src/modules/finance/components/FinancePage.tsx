@@ -39,7 +39,8 @@ export function FinancePage() {
     rec: "حساب‌های دریافتنی", pay: "حساب‌های پرداختنی", "rec-c": "چک‌های دریافتنی", "pay-c": "چک‌های پرداختنی",
   };
   const accountingView = !hash ? "rec" : Object.hasOwn(fixedTitles, hash) ? hash as AccountingHash : null;
-  if (me.data?.roles[0] === "management" && accountingView) {
+  if (me.isPending) return null;
+  if ((me.data?.roles[0] === "management" || me.data?.roles[0] === "finance") && accountingView) {
     return <AccountingView key={accountingView} view={accountingView} editable={canCreate} />;
   }
 

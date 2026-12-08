@@ -131,13 +131,24 @@ export const PANEL_NAVIGATION: Readonly<Record<Role, readonly NavGroup[]>> = {
   finance: [
     {
       caption: "میز کار",
-      entries: [
-        home,
-        link("خریدهای در انتظار تأیید", "/buys?status=ok", "cart", "purchasing.view"),
-      ],
+      entries: [home],
     },
     { ...salesCatalog, entries: [link("محصولات و مواد اولیه", "/admin/catalog", "box", "catalog.products.read"), customers, link("کارکنان", "/admin/staff", "users", "staff.manage")] },
-    accounting,
+    // dashboard.js:160 — بخش حسابداری بدون آیکن در زیرمنوها.
+    {
+      ...accounting,
+      entries: [
+        link("حساب‌های دریافتنی", "/finance#rec", undefined, "finance.view"),
+        link("حساب‌های پرداختنی", "/finance#pay", undefined, "finance.view"),
+        {
+          disclosure: { id: "checks", label: "چک‌ها" },
+          entries: [
+            link("چک‌های دریافتنی", "/finance#rec-c", undefined, "finance.view"),
+            link("چک‌های پرداختنی", "/finance#pay-c", undefined, "finance.view"),
+          ],
+        },
+      ],
+    },
     { entries: [link("هزینه‌ها", "/finance/expenses", "coins", "finance.view")] },
   ],
   sales: [{ caption: "میز کار", entries: [home, leads, quotes] }, salesCatalog],

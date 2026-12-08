@@ -2,6 +2,8 @@
 
 ## 1. Executive summary
 
+**2026-12-08:** the Finance panel (desk, receivables, payables, both cheque views, expenses) was Chrome-checked against the demo and is signed off with minor gaps. All six gates pass. The remaining "Not matched" rows in other panels were not worked in this pass.
+
 This report records verified parity and outstanding differences as of 2026-12-07. The latest pass updated the Depot manual exit review, delivery and receipt dialogs and matched historical profit and chart output for one shared invoice and expense fixture. Earlier passes verified the Production Materials controls, the Management navigation, Sales lead dialogs and SalesManager review flow. The destination inventory records remaining layout, workflow and historical-data differences.
 
 The reference is `barman-platform-fixed-navigation.zip`, extracted to `.cache/demo-ref/barman-platform/dist`. Current comparisons use the active demo pages. Legacy demo URLs are identified where they redirect or differ from the active interface.
@@ -94,6 +96,12 @@ The reference is `barman-platform-fixed-navigation.zip`, extracted to `.cache/de
 | Stock | `/stock/exits/depot/review` | Signed off with minor gaps — Chrome verified both queue tabs across the parity passes, then exercised the revised review and receipt workflow. Exact geometry and matched shortages remain open. |
 | Stock | `/stock/locations` | Signed off with minor gaps — Chrome matched the four columns and Create control. The source adds a warehouse locations subheading, and the CRM fixture did not have populated location rows. |
 | Stock | `/orders?bucket=fulfillment` | Not matched — Chrome matched six preparation columns and both filters. Reset, pagination, archive and delivery states still differ. |
+| Finance | `/` (Finance desk) | Fully matched — Chrome (finance login, seeded PostgreSQL review database) matched the sidebar (the extra purchases entry was removed), the heading, date, the new-invoice button (finance now holds `orders.create` and `orders.edit`; it opens the quote dialog, as the Management desk does), the "تأیید پرداخت‌ها" card, both queue tabs with their five columns and seeded rows, and the follow-up report controls. |
+| Finance | `/finance#rec` | Fully matched — heading, due tabs, search prompt, reset and seven columns. |
+| Finance | `/finance#pay` | Fully matched — heading, due tabs, search prompt, reset and the seven columns, with a seeded cash and cheque term. Labels use the demo's method map. |
+| Finance | `/finance#rec-c` | Fully matched — both tabs, search prompt, reset and eight columns. |
+| Finance | `/finance#pay-c` | Fully matched — tabs, search prompt, reset and the eight columns, with a seeded cheque row ("چک ۱ از ۱", "اطلاعات ناقص", "تکمیل اطلاعات"). |
+| Finance | `/finance/expenses` | Fully matched — Payroll, Petty cash and Other expenses tabs, buttons, filters, columns and empty-state reset. |
 | Reports | `/reports` | Signed off with minor gaps — Prior Management Chrome checks verified the default financial follow-up controls. Default destinations for other roles still need pairing. |
 | Reports | `/reports#leads` | Not matched — SalesManager route loads. Lead counts, date filters and role scope still require a paired dataset. |
 | Reports | `/reports#sales` | Not matched — The legacy source supplies the tabs, date range, product-line filter, tile labels and sales tables. The shipped report URL redirects to Management, so visual and data parity with the legacy view remains unverified. |
@@ -166,6 +174,32 @@ Chrome matched the Management financial follow-up controls and verified its sear
 - The archive importer now preserves issued invoice profit and stored costs on new imports. Previously imported rows cannot recover discarded costs from the current database. The original source records are required to backfill them.
 
 ## 14. Quality gates
+
+### Finance panel sidebar, catalog, customers, staff and expenses pass, 2026-12-08 (latest)
+
+Changes: Finance now uses the catalog shell (`AppShell`, scoped to `role === "finance"`) and the demo's plain accounting sidebar (`accounting-nav` and `check-nav` bullets, summary background, home link spacing, scoped under `.sidebar[data-role="finance"]` in `panel.css`). Finance holds `catalog.materials.read`, so products and raw materials render the demo's read-only three-tab catalog. Finance customers use the sales customer view with an add-customer dialog (`POST /api/customers/panel`, `createSalesCustomer`). The staff list is ordered by id with Persian rate formatting, and the seed gained staff positions, employees and payroll records. The expenses page gained demo-matching CSS (fixed table layout, 16 px base, wrapped headers, summary tile colour token `--palette-expense-summary`), label-wrapped date pickers and Persian money formatting. `role-matrix.test.ts` now expects finance 200 on `/api/admin/materials`. The top header was not touched.
+
+Gates after this pass: `tsc` exit 0, `lint` exit 0, vitest 1366 tests (the one role-matrix expectation updated), `check:colors` OK, `check-garble` OK (755 files), `next build --webpack` exit 0. Chrome compared the products page, the sidebar and the payroll tab of expenses at 1440 px against the demo (structure, computed styles and screenshots). Petty cash, other-expenses and the customer and staff dialogs were verified from source parity only in this pass and not side by side, so they remain the first thing to re-check.
+
+### Finance panel final pass, 2026-12-08
+
+Finance changes in this pass: the extra purchases sidebar entry was removed, `orders.create` and `orders.edit` were granted to finance, the development seed gained two stage-5 orders, one awaiting-finance purchase and one purchase with a cash and a cheque term, and the purchases queue date drops zero padding as the demo does. All six gates passed after those changes: `tsc` exit 0, `lint` exit 0, vitest 1366 tests in 112 files, `check:colors` OK, `check-garble` OK (755 files), `next build --webpack` exit 0 with 103 static pages. No screenshot files were saved; the evidence is DOM text, column and control lists compared in Chrome.
+
+### Finance panel earlier pass, 2026-12-08
+
+All six gates ran on the Finance changes. Results:
+
+| Command | Result |
+| --- | --- |
+| `npx.cmd tsc --noEmit` | Pass, exit 0, no output. |
+| `npm.cmd run lint` | Pass, exit 0, no warnings. |
+| `npx.cmd vitest run --no-file-parallelism` | Pass, 1366 tests. |
+| `npm.cmd run check:colors` | Pass: "check-hardcoded-colors: OK". |
+| `node scripts/check-garble.mjs` | Pass: 755 files checked. |
+| `npx.cmd next build --webpack` | Pass, exit 0, 103 static pages. Webpack was used instead of Turbopack, as in earlier passes. |
+
+Chrome ran against `next dev --webpack` on a temporary PostgreSQL 17 cluster (port 55466, seeded, with `ui-review-*` users). The demo was served from `.cache/demo-ref/barman-platform/dist` by `.cache/demo-serve.mjs`. No screenshot files were saved; the comparison used DOM text, column and control lists. Panels outside Finance were not re-reviewed in this pass, so their statuses above are unchanged.
+
 
 The final Depot review and historical profit snapshot passed all six gates. The build gate uses webpack. Exact output follows.
 
