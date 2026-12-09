@@ -75,9 +75,14 @@ dialog.finance-review-launcher[open] { grid-template-rows: auto minmax(0, 1fr); 
 .quote-form .pf-dm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .quote-form .pf-dm > :is(.os-qty, .field) { flex: 1 1 90px; min-width: 0; }
 .quote-form .pf-dm .input { width: 100%; min-width: 0; }
-.quote-form .ad-seg { display: inline-flex; gap: 4px; }
-.quote-form .ad-o { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
-.quote-form .ld-ck { display: inline-flex; align-items: center; gap: 6px; }
+.quote-form .ad-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--palette-invoice-step); border-radius: 11px; }
+.quote-form .ad-o { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.quote-form .ad-o input { position: absolute; opacity: 0; pointer-events: none; inline-size: 1px; block-size: 1px; min-height: 0; }
+.quote-form .ad-o:has(input:focus-visible) { outline: 2px solid var(--palette-panel-accent); outline-offset: 2px; }
+.quote-form .ad-seg .ad-o { border: 0; padding: 6px 12px; border-radius: 9px; background: transparent; }
+.quote-form .ad-seg .ad-o:has(input:checked) { background: var(--palette-card); color: var(--palette-panel-ink); border: 0; box-shadow: 0 1px 3px var(--palette-quote-line); }
+.quote-form .ld-ck { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; cursor: pointer; }
+.quote-form :is(.ld-ck, .field) input:is([type="checkbox"], [type="radio"]) { inline-size: auto; min-height: 0; }
 .quote-form .os-tot { width: min(380px, 100%); margin: 5px 0 0 auto; display: grid; }
 .quote-form .os-tot div { display: flex; justify-content: space-between; gap: 8px; padding-block: 3px; border-bottom: 1px dashed var(--palette-panel-line); font-size: 13.5px; }
 .quote-form .os-tot dd { margin: 0; font-weight: 800; }
@@ -107,8 +112,9 @@ dialog.finance-review-launcher[open] { grid-template-rows: auto minmax(0, 1fr); 
 .quote-form .pf-q > span { font-size: 13px; font-weight: 700; color: var(--palette-panel-muted); }
 .quote-form .pf-amt { grid-column: 2; width: min(260px, 100%); }
 .quote-form .ad-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.quote-form .ad-o { padding: 6px 11px; border: 1px solid var(--palette-panel-line); border-radius: 8px; background: var(--palette-card); cursor: pointer; }
-.quote-form .ad-o:has(input:checked) { border-color: var(--palette-panel-accent); background: var(--palette-panel-accent-soft); }
+.quote-form .ad-row .ad-o { padding: 6px 11px; border: 1.5px solid var(--palette-panel-line); border-radius: 999px; background: var(--palette-card); transition: background .12s, border-color .12s; }
+.quote-form .ad-row .ad-o:has(input:checked) { border-color: var(--palette-panel-ink); background: var(--palette-panel-ink); color: var(--palette-card); }
+.quote-form .ad-row .ad-o:has(input:checked) small { color: var(--palette-quote-line); }
 .quote-form .pf-man { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 13px; border-radius: 10px; color: var(--color-warning-strong); background: var(--color-warning-subtle); }
 .quote-form .pf-res { display: grid; gap: 8px; }
 .quote-form .pf-res > .btn { justify-self: start; }

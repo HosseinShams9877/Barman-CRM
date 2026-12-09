@@ -170,19 +170,32 @@ function ReviewDialog({ order, sender, close, salesManager }: { order: OrderDeta
     </form>
   </Dialog>;
 
-  return <Dialog open title={`بررسی ${salesManager ? "پیش‌فاکتور" : "فاکتور"} ${toFaDigits(order.id)}`} size="lg" onClose={close}
+  // The tab opens inside the click (popup blockers allow it) and is pointed at the customer print page once the token arrives.
+  const openPdf = () => {
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    print.mutate({ id: order.id, view: "invoice" }, {
+      onSuccess: ({ token }) => {
+        const href = `/print/orders/${encodeURIComponent(order.id)}?t=${encodeURIComponent(token)}`;
+        if (tab) tab.location.href = href;
+        else window.open(href, "_blank", "noopener");
+      },
+      onError: () => tab?.close(),
+    });
+  };
+  const pdfButton = <button type="button" className="btn subtle" disabled={print.isPending} onClick={openPdf}>مشاهده PDF</button>;
+
+  return <Dialog open title={`بررسی ${salesManager ? "پیش‌فاکتور" : "فاکتور"} ${toFaDigits(order.id)}`} size="lg" className="review-dialog-wide" onClose={close}
+    headerActions={pdfButton}
     description={salesManager ? order.accountName ?? "—" : `${order.accountName ?? "—"} · ${sentBy} · در انتظار تأیید مدیر`}>
     <div className={salesManager ? "management-review review-body" : "management-review"}>
-      <div className="actions"><button type="button" className="btn subtle" disabled={print.isPending} onClick={() => print.mutate({ id: order.id }, {
-        onSuccess: ({ token }) => window.open(`/print/orders/${encodeURIComponent(order.id)}?t=${encodeURIComponent(token)}`, "_blank", "noopener"),
-      })}>مشاهده PDF</button></div>
       {salesManager && <ol className="invoice-progress review-progress" aria-label="مسیر سفارش">
         <li className="done"><b>✓</b> ثبت پیش‌فاکتور</li><li aria-current="step"><b>۲</b> بررسی مدیر فروش</li><li><b>۳</b> تأیید مدیریت</li>
       </ol>}
       {order.backNote ? <p className="hint">دلیل برگشت: {order.backNote.text}</p> : null}
       <section className="review-block"><h3>اطلاعات مشتری</h3><ReviewFacts rows={[
         ["نام مشتری", order.accountName ?? "—"], ["کد مشتری", toFaDigits(order.accountId ?? "—")], [salesManager ? "مسئول تماس" : "پیش‌فاکتور به نام", order.contactName ?? "—"],
-        ["تلفن", salesManager && contactPhone ? formatPhoneFa(contactPhone) : toFaDigits(contactPhone || "—")], ["کارشناس", order.ownerName ?? "—"],
+        ["تلفن", contactPhone ? <bdi dir="ltr" className="phone-ltr">{formatPhoneFa(contactPhone)}</bdi> : "—"], ["کارشناس", order.ownerName ?? "—"],
       ]} /></section>
       <section className="review-block"><h3>اقلام پیش‌فاکتور</h3>
         {order.items.length ? <ReviewTable columns={["محصول", "رنگ", "مقدار", "فی", "مبلغ"]} rows={order.items.map((item) => ({

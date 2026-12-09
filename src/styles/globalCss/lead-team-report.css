@@ -1,7 +1,20 @@
 .lead-team-report .page-head { margin-bottom: 24px; }
 .lead-team-report .filters { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr; gap: 12px; margin-top: 16px; }
-.lead-team-report .filters select { display: block; width: 100%; min-height: 42px; }
-.lead-team-report .filters .reset-toolbar { justify-self: start; }
+/* Demo dashboard.css: input, select { border, radius, padding, min-height 42 }. */
+.lead-team-report .filters label { display: grid; gap: 6px; min-width: 0; }
+.lead-team-report .filters select {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  font: inherit;
+  color: var(--palette-panel-ink);
+  background: var(--palette-card);
+  border: 1px solid var(--palette-panel-control);
+  border-radius: 8px;
+}
+.lead-team-report .filters select:focus { outline: 2px solid var(--palette-panel-focus); outline-offset: 1px; }
+.lead-team-report .filters .reset-toolbar { grid-column: 1 / -1; justify-self: stretch; }
 .lead-team-report .data-table { border-collapse: collapse; width: 100%; margin-top: 15px; font-size: 14px; }
 .lead-team-report :is(th, td) { text-align: start; padding: 12px 9px; border-bottom: 1px solid var(--palette-panel-line); }
 .lead-team-report th { background: var(--palette-panel-accent-soft); font-weight: 700; }

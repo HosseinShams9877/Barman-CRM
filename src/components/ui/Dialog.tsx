@@ -17,6 +17,10 @@ export type DialogProps = {
   footer?: ReactNode;
   size?: DialogSize;
   embedded?: boolean;
+  /** دکمه‌های کنار «بستن» در سربرگ (مثلاً «مشاهده PDF»). */
+  headerActions?: ReactNode;
+  /** کلاس اضافه روی پنل دیالوگ. */
+  className?: string;
 };
 
 const SIZE_CLASS: Readonly<Record<DialogSize, string>> = {
@@ -45,6 +49,8 @@ export function Dialog({
   footer,
   size = "md",
   embedded = false,
+  headerActions,
+  className,
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
@@ -93,7 +99,7 @@ export function Dialog({
     <div className={embedded ? "card move-entry" : cn("dialog-backdrop", size === "full" && "dialog-backdrop-full")} onClick={embedded ? undefined : onClose}>
       <div
         ref={panelRef}
-        className={embedded ? "stack" : cn("dialog", SIZE_CLASS[size])}
+        className={embedded ? "stack" : cn("dialog", SIZE_CLASS[size], className)}
         role={embedded ? undefined : "dialog"}
         aria-modal={embedded ? undefined : "true"}
         aria-label={title}
@@ -105,14 +111,17 @@ export function Dialog({
             <h2 className="dialog-title">{title}</h2>
             {description ? <p className="text-muted">{description}</p> : null}
           </div>
-          {!embedded ? <button
-            type="button"
-            className="btn btn-ghost btn-sm dialog-close"
-            aria-label="بستن"
-            onClick={onClose}
-          >
-            ×
-          </button> : null}
+          {!embedded ? <div className="dialog-header-actions">
+            {headerActions}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm dialog-close"
+              aria-label="بستن"
+              onClick={onClose}
+            >
+              ×
+            </button>
+          </div> : null}
         </header>
         <div className="dialog-body">{children}</div>
         {footer ? <footer className="dialog-footer">{footer}</footer> : null}

@@ -637,6 +637,35 @@
 .management-home .review-columns .review-facts { display: grid; }
 .management-home .review-columns .review-facts div { justify-content: space-between; }
 .management-home .dialog-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Review dialog header and step pills from Demo sales-manager.css (.review-progress, #details.review-wide). */
+.dialog-header-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.dialog.review-dialog-wide { max-width: min(1080px, calc(100% - 24px)); }
+.management-home .review-progress {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+.management-home .review-progress li {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 22px;
+  background: var(--palette-invoice-step);
+  font-size: 13px;
+}
+.management-home .review-progress b { display: grid; place-items: center; inline-size: 25px; block-size: 25px; border-radius: 50%; }
+.management-home .review-progress li.done { background: var(--palette-panel-accent-soft); }
+.management-home .review-progress li.done b { background: var(--palette-panel-accent); color: var(--palette-card); }
+.management-home .review-progress li[aria-current] { background: var(--palette-panel-accent); color: var(--palette-card); font-weight: 700; }
+.management-home .review-progress li[aria-current] b { background: var(--palette-card); color: var(--palette-panel-accent); }
+@media (max-width: 680px) { .management-home .review-progress li { font-size: 12px; } }
 .management-home .review-return { color: var(--palette-catalog-error); }
 :is(.management-home, .finance-report) :is(.section-head, .pills, .tabs, .compact-paging) { display: flex; align-items: center; }
 :is(.management-home, .finance-report) .section-head { justify-content: space-between; gap: 12px; }
@@ -659,7 +688,7 @@
 :is(.management-home, .finance-report) .compact-paging .btn { min-height: 29px; padding: 3px 9px; }
 
 @media (min-width: 681px) {
-  .inline-finance .report-table { min-inline-size: 930px; }
+  .inline-finance .report-table { min-inline-size: 860px; }
   .inline-finance .report-table th:nth-child(1) { width: 16%; }
   .inline-finance .report-table th:nth-child(2) { width: 9%; }
   .inline-finance .report-table th:nth-child(3) { width: 13%; }

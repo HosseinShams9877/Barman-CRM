@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { LoadingState } from "@components/feedback";
 import { apiFetch } from "@core/api";
@@ -78,6 +78,7 @@ function CustomerDirectory({ search, canCreate }: { search: string; canCreate: b
   const input = useRef<HTMLInputElement>(null);
   const query = useQuery({
     queryKey: [...queryKeys.customers.all, "sales-directory", search],
+    placeholderData: keepPreviousData,
     queryFn: () => apiFetch<{ items: Row[]; roles: string[] }>(path + "?" + new URLSearchParams({ q: search })),
   });
   const setSearch = (value: string) => window.history.replaceState(null, "", customerHref(value));

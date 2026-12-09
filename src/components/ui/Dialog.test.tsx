@@ -32,4 +32,10 @@ describe("Dialog focus lifecycle", () => {
     function Form() {const [nested,setNested]=useState(false);return <Dialog open title="outer" onClose={outer}><button onClick={()=>setNested(true)}>nested</button>{nested ? <Dialog open title="inner" onClose={()=>setNested(false)}><input /></Dialog> : null}</Dialog>;}
     render(<Form/>);const trigger=screen.getByText("nested");trigger.focus();fireEvent.click(trigger);fireEvent.keyDown(window,{key:"Escape"});expect(outer).not.toHaveBeenCalled();expect(trigger).toHaveFocus();expect(document.body.style.overflow).toBe("hidden");
   });
+  it("renders header actions next to the close button inside the header", () => {
+    render(<Dialog open title="بررسی" headerActions={<button>مشاهده PDF</button>} onClose={() => {}}><p>body</p></Dialog>);
+    const header = screen.getByRole("heading", { name: "بررسی" }).closest("header");
+    expect(header).toContainElement(screen.getByText("مشاهده PDF"));
+    expect(header).toContainElement(screen.getByLabelText("بستن"));
+  });
 });
