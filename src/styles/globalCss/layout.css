@@ -321,6 +321,9 @@ html:has([data-admin-products-page]) { scrollbar-gutter: stable; }
   gap: 9px;
   margin: 10px 0;
 }
+/* تب‌های محصول: دکمهٔ «افزودن» مثل تب مواد اولیه در همان ردیف جست‌وجو؛ «پاک کردن فیلترها» در ردیف دوم. */
+:where(.demo-products) .product-filters.product-filters-add { grid-template-columns: minmax(120px, 1fr) minmax(100px, 0.43fr) minmax(80px, 0.3fr) auto; }
+:where(.demo-products) .product-filters.product-filters-add > .reset-toolbar { grid-column: 1; }
 :where(.demo-products) .product-filters label { display: grid; gap: 3px; font-size: 13px; color: var(--palette-panel-muted); min-width: 0; }
 :where(.demo-products) [hidden] { display: none !important; }
 :where(.demo-products) .product-filters :is(input, select) { min-width: 0; }
@@ -364,6 +367,8 @@ html:has([data-admin-products-page]) { scrollbar-gutter: stable; }
   :where(.demo-products) .product-tabs .btn { min-width: 0; flex: 1; }
   :where(.demo-products) .product-filters { grid-template-columns: 1fr 1fr; }
   :where(.demo-products) .product-filters input { grid-column: 1 / -1; }
+  :where(.demo-products) .product-filters.product-filters-add { grid-template-columns: 1fr 1fr; }
+  :where(.demo-products) .product-filters.product-filters-add > .reset-toolbar { grid-column: auto; }
   :where(.demo-products) .product-table { border: 0; background: transparent; }
   :where(.demo-products) .product-table tr { background: var(--palette-card); }
   :where(.demo-products) .product-table td { padding: 5px; }

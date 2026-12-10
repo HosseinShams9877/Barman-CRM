@@ -158,7 +158,7 @@ export function ProductCatalog({ canEdit, title, showMaterials = false, canEditM
           }}>{label}</button>
       ))}</div>
       {line === "raw" ? <MaterialCatalog canEdit={canEditMaterials} embedded controls={{ filter, updateFilter }} addLabel={addLabel} /> : <>
-      <div className="product-filters">
+      <div className={canEdit ? "product-filters product-filters-add" : "product-filters"}>
         <input ref={search} type="search" id="product-query" aria-label={searchLabel} placeholder={searchLabel}
           value={filter.query} onChange={(event) => updateFilter({ query: event.target.value })} />
         <label>دسته‌بندی<select id="product-category" value={filter.category}

@@ -14,6 +14,7 @@ import { useCreateBuyMutation, useUpdateBuyMutation } from "../hooks/useBuyMutat
 import { useSuppliersQuery } from "../hooks/useSuppliers";
 import type { PurchaseDraft } from "../schemas/buy.schema";
 import type { BuyDetail, PurchasePaymentTerm } from "../types/buy.types";
+import { Icon } from "@components/ui/Icon";
 import { PurchaseTable } from "./PurchaseTable";
 
 const kinds = { raw: "مواد اولیه", agency: "محصولات نمایندگی" };
@@ -183,10 +184,12 @@ export function PurchaseEditor({ buy, canApprove }: { buy: BuyDetail | null; can
     if (next.preset) setCustom("");
   };
   const setting = <T extends string | number>(label: string, name: string, options: readonly (readonly [T, string])[], value: T, select: (key: T) => void, extra?: React.ReactNode) =>
-    <div className="buy-setting"><strong>{label}</strong><div className="buy-choices">
-      {options.map(([key, text]) => <button type="button" className="btn buy-pill" key={key} data-setting={name} data-value={key}
-        aria-pressed={key === value} onClick={() => select(key)}>{text}</button>)}{extra}
-    </div></div>;
+    <div className="pf-q" role="radiogroup" aria-label={label}><span>{label}</span><div className="ad-row">
+      {options.map(([key, text]) => <label className="ad-o" key={key}><input type="radio" name={"buy-" + name} value={key} data-setting={name}
+        checked={key === value} onChange={() => select(key)} /><span>{text}</span></label>)}
+    </div>{extra}</div>;
+  const share = (value: string) => total > 0 ? Math.round(amount(value) * 100 / total) : 0;
+  const lastTerm = plan.at(-1);
   const advance = settings.pre === "custom" ? amount(custom) : total * settings.pre / 100;
   const hasRest = settings.pre !== 100 && !(total > 0 && advance >= total);
 
@@ -226,49 +229,77 @@ export function PurchaseEditor({ buy, canApprove }: { buy: BuyDetail | null; can
         <button type="button" className="btn" data-add-item="" onClick={() => setLines([...lines, nextLine()])}>&#xFF0B; افزودن قلم</button>
       </section>
       <section className="card buy-payment"><h2><span className="buy-payment-icon" aria-hidden="true">✓</span> شیوه پرداخت خرید</h2>
-        <div id="buy-quick">
-          <div className="buy-presets">{presets.map(({ id, title, description, pre, rest, count }) => <button type="button" key={id} className="buy-preset"
-            data-preset={id} aria-pressed={!manual && settings.preset === id} onClick={() => {
-              replacePlan({ ...initial, preset: id, pre, rest, count });
-            }}><strong>{title}</strong><span>{description}</span><i data-delivery={rest === "delivery"} style={{ "--advance": `${pre}%` } as React.CSSProperties} /></button>)}</div>
-          {setting("پیش‌پرداخت", "pre", [[0, "ندارد"], ...[20, 30, 50, 70, 100].map((value) => [value, toFaDigits(value) + "٪"] as const), ["custom", "مبلغ دلخواه"]],
-            settings.pre, (pre) => replacePlan({ ...settings, pre: pre as Setting["pre"], preset: "" }),
-            settings.pre === "custom" && <input id="buy-custom" inputMode="numeric" aria-label="مبلغ پیش‌پرداخت" placeholder="تومان" value={custom} onChange={(event) => setCustom(event.target.value)} />)}
-          {hasRest && setting("باقی‌مانده", "rest", [["cheque", "با چک"], ["delivery", "هنگام تحویل"], ["credit", "واریز بعدی"]] as const,
-            settings.rest, (rest) => replacePlan({ ...settings, rest, preset: "" }))}
-          {hasRest && settings.rest === "cheque" && <>
-            {setting("تعداد چک", "count", [1, 2, 3, 4, 5, 6].map((count) => [count, toFaDigits(count)] as const),
-              settings.count, (count) => replacePlan({ ...settings, count, preset: "" }))}
-            {setting("اولین چک", "first", timings.map(([key, label]) => [key, label + " بعد"] as const), settings.first,
-              (first) => replacePlan({ ...settings, first, preset: "" }))}
-            {setting("فاصله چک‌ها", "gap", timings.map(([key, label]) => [key, "هر " + label] as const), settings.gap,
-              (gap) => replacePlan({ ...settings, gap, preset: "" }))}
-            <p className="hint">مبنای موعدها · تاریخ خرید {toFaDigits(date)}</p>
-          </>}
-        </div>
-        <section className="buy-plan"><h3>برنامه پرداخت</h3>
-          <div id="buy-rows">
-            {plan.length ? <PurchaseTable headers={["ردیف", "روش", "مبلغ (تومان)", "سهم", "موعد", "توضیح", "حذف"]}
-              rows={plan.map((row, i) => ({ key: i, cells: [
-                toFaDigits(i + 1),
-                <select key="kind" aria-label="روش پرداخت" value={row.kind} onChange={(event) => {
-                  const kind = event.target.value as PlanText["kind"];
-                  changeTerm(i, { kind, ...(kind === "delivery" ? { due: null } : {}) });
-                }}>{Object.entries(methods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>,
-                <input key="amount" aria-label="مبلغ پرداخت" inputMode="numeric" value={row.amount} onChange={(event) => changeTerm(i, { amount: event.target.value })} />,
-                total ? toFaDigits(Math.round(amount(row.amount) * 1000 / total) / 10) + "٪" : "—",
-                row.kind === "delivery" ? "هنگام تحویل" : <label key="due"><span className="sr-only">موعد پرداخت</span>
-                  <JalaliDatePicker id={`buy-due-${i}`} value={row.due ?? ""}
-                    placeholder={row.kind === "cash" ? "هنگام تأیید" : "انتخاب تاریخ"} onChange={(due) => changeTerm(i, { due: due || null })} />
-                </label>,
-                <input key="note" aria-label="توضیح پرداخت" value={row.note} onChange={(event) => changeTerm(i, { note: event.target.value })} />,
-                <DeleteRow key="delete" index={i} onClick={() => setManual(plan.filter((_, index) => i !== index))} />,
-              ] }))} /> : <p className="empty-state">پس از ورود مبلغ خرید، برنامهٔ پرداخت اینجا نمایش داده می‌شود.</p>}
+        {/* همان طراحی بخش چک فاکتور فروش (QuotePlanEditor): الگوها، شرایط قرصی و جدول برنامه با نوار سهم. */}
+        <div className="pay-plan"><fieldset className="pf-payment" id="buy-quick">
+          <legend className="sr-only">شیوه پرداخت خرید</legend>
+          <div className="pf-pre">{presets.map(({ id, title, description, pre, rest, count }) => {
+            const selected = !manual && settings.preset === id;
+            return <button type="button" key={id} className={"pf-pc" + (selected ? " on" : "")} data-preset={id} aria-pressed={selected}
+              onClick={() => replacePlan({ ...initial, preset: id, pre, rest, count })}>
+              <b>{title}</b><small>{description}</small>
+              <span className="pf-mini" aria-hidden="true"><i data-kind="cash" style={{ width: pre + "%" }} />
+                <i data-kind={rest} style={{ width: 100 - pre + "%" }} /></span>
+            </button>;
+          })}</div>
+          <div className={"pf-b" + (manual ? " off" : "")}>
+            <p className="pf-bt">{settings.preset && !manual ? "یا الگو را کم و زیاد کنید:" : "شرایط دلخواه:"}</p>
+            {setting("پیش‌پرداخت نقد", "pre", [...[0, 20, 30, 50, 70, 100].map((value) => [value, value ? toFaDigits(value) + "‏٪" : "ندارد"] as const), ["custom", "مبلغ دلخواه"] as const],
+              settings.pre, (pre) => replacePlan({ ...settings, pre: pre as Setting["pre"], preset: "" }),
+              settings.pre === "custom" && <input id="buy-custom" className="pf-amt" inputMode="numeric" aria-label="مبلغ پیش‌پرداخت" placeholder="تومان" value={custom} onChange={(event) => setCustom(event.target.value)} />)}
+            {hasRest && setting("باقی‌مانده", "rest", [["cheque", "با چک"], ["delivery", "هنگام تحویل"], ["credit", "واریز بعدی"]] as const,
+              settings.rest, (rest) => replacePlan({ ...settings, rest, preset: "" }))}
+            {hasRest && settings.rest === "cheque" && <>
+              {setting("تعداد چک", "count", [1, 2, 3, 4, 5, 6].map((count) => [count, toFaDigits(count)] as const),
+                settings.count, (count) => replacePlan({ ...settings, count, preset: "" }))}
+              {setting("اولین چک", "first", timings.map(([key, label]) => [key, label + " بعد"] as const), settings.first,
+                (first) => replacePlan({ ...settings, first, preset: "" }))}
+              {settings.count > 1 && setting("فاصله چک‌ها", "gap", timings.map(([key, label]) => [key, "هر " + label] as const), settings.gap,
+                (gap) => replacePlan({ ...settings, gap, preset: "" }))}
+              <p className="hint">مبنای موعدها · تاریخ خرید {toFaDigits(date)}</p>
+            </>}
+            {manual && <p className="pf-man"><Icon name="edit" size="icon-sm" />ردیف‌ها را دستی تغییر داده‌اید.
+              <button type="button" className="linkish" data-reset-plan="" onClick={() => setManual(null)}>برگرداندن به حالت خودکار</button>
+            </p>}
           </div>
-          <button type="button" className="btn" data-add-payment="" onClick={() => setManual([...plan, { kind: "cash", amount: "", due: null, note: "" }])}>&#xFF0B; افزودن ردیف</button>
-          <div id="buy-summary" className="buy-summary" aria-live="polite"><strong>جمع برنامه: {money(total - difference)}</strong>
-            {difference !== 0 && <span>اختلاف {money(Math.abs(difference))}</span>}</div>
-        </section>
+          <div className="pf-res">
+            <div className="pf-rh"><b>برنامه پرداخت</b><small>برای تغییر دستی، هر ردیف را مستقیم ویرایش کنید</small></div>
+            {plan.length > 0 && <div className="pf-bar" aria-hidden="true">{plan.map((row, index) =>
+              <i key={index} data-kind={row.kind} style={{ width: Math.max(2, share(row.amount)) + "%" }} title={methods[row.kind]} />)}</div>}
+            <div className="table-wrap" id="buy-rows">
+              {plan.length ? <table className="tbl os-plan quote-payment">
+                <colgroup><col className="quote-index" /><col className="quote-kind" /><col className="quote-amount" />
+                  <col className="quote-share" /><col className="quote-due" /><col /><col className="quote-remove" /></colgroup>
+                <thead><tr>{["#", "نوع", "مبلغ (تومان)", "سهم", "موعد", "توضیح", ""].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+                <tbody>{plan.map((row, i) => {
+                  const number = toFaDigits(i + 1);
+                  return <tr key={i}>
+                    <td><span className="pf-k" data-kind={row.kind}>{number}</span></td>
+                    <td><select aria-label={"نوع پرداخت ردیف " + number} value={row.kind} onChange={(event) => {
+                      const kind = event.target.value as PlanText["kind"];
+                      changeTerm(i, { kind, ...(kind === "delivery" ? { due: null } : {}) });
+                    }}>{Object.entries(methods).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></td>
+                    <td><input aria-label={"مبلغ پرداخت ردیف " + number} inputMode="numeric" value={row.amount} onChange={(event) => changeTerm(i, { amount: event.target.value })} /></td>
+                    <td className="muted">{total ? toFaDigits(share(row.amount)) + "‏٪" : "—"}</td>
+                    <td className="quote-date-cell">{row.kind === "delivery" ? "هنگام تحویل" : <JalaliDatePicker id={`buy-due-${i}`} label={"موعد پرداخت ردیف " + number}
+                      value={row.due ?? ""} placeholder={row.kind === "cash" ? "هنگام تأیید" : "انتخاب تاریخ"} onChange={(due) => changeTerm(i, { due: due || null })} />}</td>
+                    <td><textarea className="quote-payment-note" rows={2} aria-label={"توضیح پرداخت ردیف " + number} value={row.note}
+                      onChange={(event) => changeTerm(i, { note: event.target.value })} /></td>
+                    <td><button type="button" className="icon-btn" aria-label={`حذف ردیف ${number}`} onClick={() => setManual(plan.filter((_, index) => i !== index))}>
+                      <Icon name="x" size="icon-sm" /></button></td>
+                  </tr>;
+                })}</tbody>
+              </table> : <p className="empty-state">پس از ورود مبلغ خرید، برنامهٔ پرداخت اینجا نمایش داده می‌شود.</p>}
+            </div>
+            <button type="button" className="btn" data-add-payment="" onClick={() => setManual([...plan, { kind: "cash", amount: "", due: null, note: "" }])}>&#xFF0B; افزودن ردیف</button>
+            {plan.length > 0 && <p id="buy-summary" aria-live="polite" className={"os-plsum " + (difference === 0 ? "ok" : "bad")}>
+              <Icon name={difference === 0 ? "checkCircle" : "alert"} size="icon-sm" />
+              {difference === 0 ? `جمع ردیف‌ها با جمع خرید (${money(total)}) برابر است.`
+                : <>جمع برنامه {money(total - difference)} است؛ {money(Math.abs(difference))} {difference > 0 ? "کم است" : "زیاد است"}
+                  {lastTerm && <button type="button" className="linkish" data-plan-fix="" disabled={amount(lastTerm.amount) + difference <= 0}
+                    onClick={() => changeTerm(plan.length - 1, { amount: invoiceAmount(amount(lastTerm.amount) + difference) })}>درست کن</button>}</>}
+            </p>}
+          </div>
+        </fieldset></div>
       </section>
       <details className="buy-note"><summary>توضیحات برای مالی (اختیاری)</summary><textarea id="buy-note" aria-label="توضیحات برای مالی" rows={2} value={note} onChange={(event) => setNote(event.target.value)} /></details>
       <p id="buy-requirements" className="hint">{problem}</p>

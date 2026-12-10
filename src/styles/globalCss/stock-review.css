@@ -3,6 +3,9 @@
 .manager-stock-review :is(.ld-bar, .production-tools, .depot-tabs, .depot-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .manager-stock-review :is(.ld-bar, .production-tools, .depot-tabs, .raw-exit-tabs) { margin-block-end: 10px; }
 .manager-stock-review .ld-bar input[type=search] { flex: 1; min-width: min(260px, 100%); }
+.manager-stock-review .ld-bar .select { flex: none; width: auto; min-width: min(150px, 100%); }
+.manager-stock-review .ld-bar > .btn { flex: none; }
+.manager-stock-review .manager-discrepancies > .ld-bar { padding-block-end: 12px; border-block-end: 1px solid var(--palette-panel-line); }
 .manager-stock-review .production-tools input[type=search] { width: min(280px, 100%); }
 .manager-stock-review .depot-board { border: 1px solid var(--palette-panel-line); border-radius: 12px; padding: 14px; }
 .manager-stock-review .raw-exit-tabs { display: flex; flex-wrap: wrap; gap: 6px; width: fit-content; max-width: 100%; padding: 4px; border: 1px solid var(--palette-panel-line); border-radius: 10px; background: var(--palette-panel-accent-soft); }

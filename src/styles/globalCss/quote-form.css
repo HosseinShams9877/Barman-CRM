@@ -15,57 +15,45 @@ dialog.quote-launcher {
   background: var(--color-bg);
   color: var(--palette-quote-ink);
 }
-dialog.quote-launcher[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+dialog.quote-launcher[open] { display: grid; grid-template-rows: minmax(0, 1fr); }
 .quote-launcher::backdrop { background: var(--palette-quote-backdrop); }
 dialog.finance-review-launcher { inset: 0; margin: auto; width: min(1180px, calc(100% - 24px)); height: min(92dvh, 900px); border: 1px solid var(--palette-panel-line); border-radius: 14px; }
 dialog.finance-review-launcher[open] { grid-template-rows: auto minmax(0, 1fr); }
 .finance-review-launcher > footer { grid-row: 1; display: flex; justify-content: flex-end; padding: 7px 14px; border-bottom: 1px solid var(--palette-panel-line); background: var(--palette-card); }
 .finance-review-launcher .finance-review-content { grid-row: 2; min-width: 0; min-height: 0; overflow: auto; padding: 14px; }
 @media (max-width: 600px) { dialog.finance-review-launcher { width: 100%; height: 100dvh; border: 0; border-radius: 0; } }
-.quote-launch-content { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 16px; }
-.quote-launch-footer { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px max(4px, env(safe-area-inset-bottom)); border-top: 1px solid var(--palette-quote-line); background: var(--palette-card); }
-.quote-launch-footer h2 { margin: 0; font-size: 1rem; }
-.quote-launch-footer button { width: 36px; height: 36px; border: 1px solid var(--palette-quote-line); border-radius: 8px; background: var(--palette-card); color: inherit; font-size: 1.4rem; cursor: pointer; }
-.quote-form .pf-nav {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 3px 5px;
-  margin: 0 0 5px;
-  border: 1px solid var(--palette-panel-line);
-  border-radius: 14px;
-  background: var(--palette-card);
-}
-.quote-form .pf-nav a { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 5px 6px; color: var(--palette-panel-ink); font-size: 13.5px; font-weight: 800; text-decoration: none; white-space: nowrap; }
-.quote-form .pf-nav a:hover { background: var(--palette-panel-accent-soft); border-radius: 8px; }
-.quote-form :is(.pf-nav a i, .pf-sh i) { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--palette-panel-accent-soft); color: var(--palette-panel-accent); font-weight: 900; font-style: normal; }
-.quote-form :is(.pf-nav a.ok i, .pf-sh i) { background: var(--palette-panel-accent); color: var(--palette-card); }
-.quote-form .pf-guide { display: flex; align-items: center; gap: 6px; margin: 0 0 7px; color: var(--palette-panel-muted); font-size: 12px; }
+.quote-launch-content { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: clamp(12px, 2.5vw, 28px) clamp(10px, 3vw, 36px); }
+/* فرم پیش‌فاکتور در قالب «ثبت خرید» (purchases.css → .purchase-editor/.buy-form)؛ فقط تفاوت‌ها اینجاست. */
+.quote-editor { max-width: 1280px; margin-inline: auto; }
+.quote-editor .buy-back { border: 0; background: transparent; font: inherit; cursor: pointer; }
+.quote-editor .buy-form .quote-info { grid-template-columns: minmax(0, 1fr) auto; }
+.quote-editor .quote-info-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.quote-editor .quote-info .field { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; white-space: nowrap; font-weight: 700; }
+.quote-editor .quote-info .field > :is(select, .select) { flex: 1 1 160px; width: auto; }
+.quote-editor .quote-info .field-error { flex-basis: 100%; white-space: normal; font-weight: 400; }
+.quote-editor .quote-info .field-label { color: inherit; font-size: inherit; font-weight: 700; }
+.quote-editor .quote-items .buy-table { overflow: visible; }
+.quote-editor .quote-items :is(th, td):first-child { text-align: start; }
+.quote-editor .quote-items th:first-child { width: 28%; }
+.quote-editor .quote-items th:last-child { width: 55px; }
+.quote-editor .quote-items td small { display: block; color: var(--palette-panel-muted); margin-top: 3px; white-space: normal; }
+.quote-editor .quote-items :is(.input, .select) { height: auto; min-width: 0; width: 100%; }
+.quote-editor .quote-items .os-qty input { flex: 1 1 auto; }
+.quote-editor .buy-note textarea { margin-block-start: 6px; }
 .quote-form .pf-s { min-width: 0; margin-block-end: 7px; padding: 8px 12px; scroll-margin-block-start: 8px; box-shadow: none; }
-.quote-form .pf-sh { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
-.quote-form .pf-sh i { width: 25px; height: 25px; }
-.quote-form .pf-sh h3 { margin: 0; padding: 0; border: 0; font-size: 16.5px; font-weight: 900; }
 .quote-form .pf-s .field { gap: 4px; margin-block: 0; min-width: 0; }
 .quote-form .pf-s :is(.input, .select) { min-height: 34px; padding-block: 5px; }
 .quote-form .pf-s .textarea { min-height: 45px; }
 .quote-form .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.quote-form .linkish { color: var(--palette-panel-accent); font-weight: 800; background: transparent; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+:is(.quote-form, .pay-plan) .linkish { color: var(--palette-panel-accent); font-weight: 800; background: transparent; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 .quote-form .pf-new-customer { margin-block-start: 6px; }
-.quote-form .table-wrap { max-width: 100%; overflow-x: auto; }
-.quote-form .tbl { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .8125rem; line-height: 1.45; }
-.quote-form .tbl th { text-align: start; color: var(--palette-panel-ink); background: var(--palette-panel-accent-soft); font-size: .8125rem; }
-.quote-form .tbl :is(th, td) { padding: 5px; border-block-end: 1px solid var(--palette-panel-line); }
-.quote-form .os-ed td { vertical-align: top; }
-.quote-form .os-ed th:first-child { width: 31%; }
-.quote-form .os-ed th:last-child { width: 38px; }
-.quote-form .os-ed :is(.input, .select) { min-width: 0; width: 100%; font-size: .8125rem; }
-.quote-form .os-ed td small { display: block; color: var(--palette-panel-muted); margin-top: 3px; }
-.quote-form .red-t, .quote-form .os-ed td .red-t { color: var(--color-danger-strong); }
-.quote-form .orange-t, .quote-form .os-ed td .orange-t { color: var(--color-warning-strong); }
+:is(.quote-form, .pay-plan) .table-wrap { max-width: 100%; overflow-x: auto; }
+:is(.quote-form, .pay-plan) .tbl { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .8125rem; line-height: 1.45; }
+:is(.quote-form, .pay-plan) .tbl th { text-align: start; color: var(--palette-panel-ink); background: var(--palette-panel-accent-soft); font-size: .8125rem; }
+:is(.quote-form, .pay-plan) .tbl :is(th, td) { padding: 5px; border-block-end: 1px solid var(--palette-panel-line); }
 .quote-form .os-qty { display: flex; align-items: center; gap: 6px; }
 .quote-form .os-qty small { white-space: nowrap; }
-.quote-form .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; background: var(--palette-card); color: var(--palette-panel-ink); border: 1px solid var(--palette-panel-line); border-radius: 8px; cursor: pointer; }
+:is(.quote-form, .pay-plan) .icon-btn { display: inline-grid; place-items: center; width: 30px; height: 30px; background: var(--palette-card); color: var(--palette-panel-ink); border: 1px solid var(--palette-panel-line); border-radius: 8px; cursor: pointer; }
 .quote-form .chip { display: inline-flex; align-items: center; padding: 3px 7px; border-radius: 999px; font-size: 12px; }
 .quote-form .chip.green { background: var(--color-success-subtle); color: var(--color-success-strong); }
 .quote-form .chip.orange { background: var(--color-warning-subtle); color: var(--color-warning-strong); }
@@ -76,13 +64,13 @@ dialog.finance-review-launcher[open] { grid-template-rows: auto minmax(0, 1fr); 
 .quote-form .pf-dm > :is(.os-qty, .field) { flex: 1 1 90px; min-width: 0; }
 .quote-form .pf-dm .input { width: 100%; min-width: 0; }
 .quote-form .ad-seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--palette-invoice-step); border-radius: 11px; }
-.quote-form .ad-o { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; cursor: pointer; }
-.quote-form .ad-o input { position: absolute; opacity: 0; pointer-events: none; inline-size: 1px; block-size: 1px; min-height: 0; }
-.quote-form .ad-o:has(input:focus-visible) { outline: 2px solid var(--palette-panel-accent); outline-offset: 2px; }
+:is(.quote-form, .pay-plan) .ad-o { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; cursor: pointer; }
+:is(.quote-form, .pay-plan) .ad-o input { position: absolute; opacity: 0; pointer-events: none; inline-size: 1px; block-size: 1px; min-height: 0; padding: 0; border: 0; }
+:is(.quote-form, .pay-plan) .ad-o:has(input:focus-visible) { outline: 2px solid var(--palette-panel-accent); outline-offset: 2px; }
 .quote-form .ad-seg .ad-o { border: 0; padding: 6px 12px; border-radius: 9px; background: transparent; }
 .quote-form .ad-seg .ad-o:has(input:checked) { background: var(--palette-card); color: var(--palette-panel-ink); border: 0; box-shadow: 0 1px 3px var(--palette-quote-line); }
 .quote-form .ld-ck { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; cursor: pointer; }
-.quote-form :is(.ld-ck, .field) input:is([type="checkbox"], [type="radio"]) { inline-size: auto; min-height: 0; }
+.quote-form :is(.ld-ck, .field) input:is([type="checkbox"], [type="radio"]) { inline-size: auto; min-height: 0; padding: 0; }
 .quote-form .os-tot { width: min(380px, 100%); margin: 5px 0 0 auto; display: grid; }
 .quote-form .os-tot div { display: flex; justify-content: space-between; gap: 8px; padding-block: 3px; border-bottom: 1px dashed var(--palette-panel-line); font-size: 13.5px; }
 .quote-form .os-tot dd { margin: 0; font-weight: 800; }
@@ -91,77 +79,60 @@ dialog.finance-review-launcher[open] { grid-template-rows: auto minmax(0, 1fr); 
 .quote-form .pf-profit summary { cursor: pointer; color: var(--palette-panel-accent); font-weight: 700; }
 .quote-form .pf-profit summary strong { margin-inline-start: 12px; }
 .quote-form .pf-profit .grid2 { margin-block-start: 8px; }
-.quote-form .pf-payment { padding: 0; margin: 0 0 8px; border: 0; min-width: 0; }
-.quote-form .pf-pre { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-block-end: 12px; }
-.quote-form .pf-pc { display: grid; gap: 4px; text-align: start; padding: 12px; border: 1.5px solid var(--palette-panel-line); border-radius: 14px; background: var(--palette-card); font: inherit; cursor: pointer; color: inherit; }
-.quote-form .pf-pc b { font-size: 14px; font-weight: 900; }
-.quote-form .pf-pc small, .quote-form .pf-rh small { color: var(--palette-panel-muted); font-size: 12.5px; }
-.quote-form .pf-pc.on, .quote-form .pf-pc:hover { border-color: var(--palette-panel-accent); }
-.quote-form .pf-pc.on { background: var(--palette-panel-accent-soft); }
-.quote-form :is(.pf-mini, .pf-bar) { display: flex; overflow: hidden; background: var(--palette-panel-accent-soft); }
-.quote-form .pf-mini { height: 6px; margin-block-start: 4px; border-radius: 4px; }
-.quote-form .pf-bar { height: 12px; gap: 2px; border-radius: 6px; }
-.quote-form :is(.pf-mini, .pf-bar) i { display: block; height: 100%; }
-.quote-form .pf-payment [data-kind="cash"] { background: var(--color-success); }
-.quote-form .pf-payment [data-kind="cheque"] { background: var(--color-info); }
-.quote-form .pf-payment [data-kind="credit"] { background: var(--color-warning); }
-.quote-form .pf-b { display: grid; gap: 10px; padding: 12px 14px; border: 1px dashed var(--palette-panel-control); border-radius: 14px; background: var(--palette-panel-sunken); margin-block-end: 12px; }
-.quote-form .pf-b.off { opacity: .75; }
-.quote-form .pf-bt { margin: 0; font-weight: 800; font-size: 13.5px; }
-.quote-form .pf-q { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 8px; }
-.quote-form .pf-q > span { font-size: 13px; font-weight: 700; color: var(--palette-panel-muted); }
-.quote-form .pf-amt { grid-column: 2; width: min(260px, 100%); }
-.quote-form .ad-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.quote-form .ad-row .ad-o { padding: 6px 11px; border: 1.5px solid var(--palette-panel-line); border-radius: 999px; background: var(--palette-card); transition: background .12s, border-color .12s; }
-.quote-form .ad-row .ad-o:has(input:checked) { border-color: var(--palette-panel-ink); background: var(--palette-panel-ink); color: var(--palette-card); }
-.quote-form .ad-row .ad-o:has(input:checked) small { color: var(--palette-quote-line); }
-.quote-form .pf-man { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 13px; border-radius: 10px; color: var(--color-warning-strong); background: var(--color-warning-subtle); }
-.quote-form .pf-res { display: grid; gap: 8px; }
-.quote-form .pf-res > .btn { justify-self: start; }
-.quote-form .pf-rh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.quote-form .pf-rh b { font-size: 14.5px; }
-.quote-form .pf-k { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--palette-card); font-size: 12px; font-weight: 800; }
-.quote-form .quote-payment { min-width: 660px; }
-.quote-form .quote-index, .quote-form .quote-remove { width: 42px; }
-.quote-form .quote-kind, .quote-form .quote-amount { width: 19%; }
-.quote-form .quote-share { width: 8%; }
-.quote-form .quote-due { width: 21%; }
-.quote-form .quote-payment :is(th, td) { vertical-align: middle; }
-.quote-form .quote-payment td :is(.input, .select) { min-width: 0; width: 100%; font-size: .8125rem; }
-.quote-form .quote-payment .quote-date-cell input { text-align: right; }
-.quote-form .quote-payment-note { min-height: 38px; field-sizing: content; resize: vertical; line-height: 1.4; }
-.quote-form .os-plsum { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-weight: 800; font-size: 13.5px; }
-.quote-form .os-plsum.ok { color: var(--color-success-strong); }
-.quote-form .os-plsum.bad { color: var(--color-danger-strong); }
-.quote-form .pf-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 12px; border: 1px solid var(--palette-panel-line); border-radius: 12px; background: var(--palette-card); }
-.quote-form .pf-ft { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-inline-end: auto; }
-.quote-form .pf-ft > small, .quote-form .pf-ft b small { color: var(--palette-panel-muted); }
-.quote-form .pf-ft b { font-size: 20px; font-weight: 900; }
-.quote-form .pf-ft b small { font-size: 12px; }
-.quote-form .pf-ft span { font-size: 13px; font-weight: 800; }
+:is(.quote-form .pf-payment, .pay-plan) { padding: 0; margin: 0 0 8px; border: 0; min-width: 0; }
+:is(.quote-form, .pay-plan) .pf-pre { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-block-end: 12px; }
+:is(.quote-form, .pay-plan) .pf-pc { display: grid; gap: 4px; text-align: start; padding: 12px; border: 1.5px solid var(--palette-panel-line); border-radius: 14px; background: var(--palette-card); font: inherit; cursor: pointer; color: inherit; }
+:is(.quote-form, .pay-plan) .pf-pc b { font-size: 14px; font-weight: 900; }
+:is(.quote-form, .pay-plan) .pf-pc small, :is(.quote-form, .pay-plan) .pf-rh small { color: var(--palette-panel-muted); font-size: 12.5px; }
+:is(.quote-form, .pay-plan) .pf-pc.on, :is(.quote-form, .pay-plan) .pf-pc:hover { border-color: var(--palette-panel-accent); }
+:is(.quote-form, .pay-plan) .pf-pc.on { background: var(--palette-panel-accent-soft); }
+:is(.quote-form, .pay-plan) :is(.pf-mini, .pf-bar) { display: flex; overflow: hidden; background: var(--palette-panel-accent-soft); }
+:is(.quote-form, .pay-plan) .pf-mini { height: 6px; margin-block-start: 4px; border-radius: 4px; }
+:is(.quote-form, .pay-plan) .pf-bar { height: 12px; gap: 2px; border-radius: 6px; }
+:is(.quote-form, .pay-plan) :is(.pf-mini, .pf-bar) i { display: block; height: 100%; }
+:is(.quote-form .pf-payment, .pay-plan) [data-kind="cash"] { background: var(--color-success); }
+:is(.quote-form .pf-payment, .pay-plan) [data-kind="cheque"] { background: var(--color-info); }
+:is(.quote-form .pf-payment, .pay-plan) :is([data-kind="credit"], [data-kind="delivery"]) { background: var(--color-warning); }
+:is(.quote-form, .pay-plan) .pf-b { display: grid; gap: 10px; padding: 12px 14px; border: 1px dashed var(--palette-panel-control); border-radius: 14px; background: var(--palette-panel-sunken); margin-block-end: 12px; }
+:is(.quote-form, .pay-plan) .pf-b.off { opacity: .75; }
+:is(.quote-form, .pay-plan) .pf-bt { margin: 0; font-weight: 800; font-size: 13.5px; }
+:is(.quote-form, .pay-plan) .pf-q { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 8px; }
+:is(.quote-form, .pay-plan) .pf-q > span { font-size: 13px; font-weight: 700; color: var(--palette-panel-muted); }
+:is(.quote-form, .pay-plan) .pf-amt { grid-column: 2; width: min(260px, 100%); }
+:is(.quote-form, .pay-plan) .ad-row { display: flex; flex-wrap: wrap; gap: 6px; }
+:is(.quote-form, .pay-plan) .ad-row .ad-o { padding: 6px 11px; border: 1.5px solid var(--palette-panel-line); border-radius: 999px; background: var(--palette-card); transition: background .12s, border-color .12s; }
+:is(.quote-form, .pay-plan) .ad-row .ad-o:has(input:checked) { border-color: var(--palette-panel-ink); background: var(--palette-panel-ink); color: var(--palette-card); }
+:is(.quote-form, .pay-plan) .ad-row .ad-o:has(input:checked) small { color: var(--palette-quote-line); }
+:is(.quote-form, .pay-plan) .pf-man { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 10px; font-size: 13px; border-radius: 10px; color: var(--color-warning-strong); background: var(--color-warning-subtle); }
+:is(.quote-form, .pay-plan) .pf-res { display: grid; gap: 8px; }
+:is(.quote-form, .pay-plan) .pf-res > .btn { justify-self: start; }
+:is(.quote-form, .pay-plan) .pf-rh { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+:is(.quote-form, .pay-plan) .pf-rh b { font-size: 14.5px; }
+:is(.quote-form, .pay-plan) .pf-k { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; color: var(--palette-card); font-size: 12px; font-weight: 800; }
+:is(.quote-form, .pay-plan) .quote-payment { min-width: 660px; }
+:is(.quote-form, .pay-plan) .quote-index, :is(.quote-form, .pay-plan) .quote-remove { width: 42px; }
+:is(.quote-form, .pay-plan) .quote-kind, :is(.quote-form, .pay-plan) .quote-amount { width: 19%; }
+:is(.quote-form, .pay-plan) .quote-share { width: 8%; }
+:is(.quote-form, .pay-plan) .quote-due { width: 21%; }
+:is(.quote-form, .pay-plan) .quote-payment :is(th, td) { vertical-align: middle; }
+:is(.quote-form, .pay-plan) .quote-payment td :is(.input, .select) { min-width: 0; width: 100%; font-size: .8125rem; }
+:is(.quote-form, .pay-plan) .quote-payment .quote-date-cell input { text-align: right; }
+:is(.quote-form, .pay-plan) .quote-payment-note { min-height: 38px; field-sizing: content; resize: vertical; line-height: 1.4; }
+:is(.quote-form, .pay-plan) .os-plsum { display: flex; align-items: center; gap: 6px; margin: 10px 0; font-weight: 800; font-size: 13.5px; }
+:is(.quote-form, .pay-plan) .os-plsum.ok { color: var(--color-success-strong); }
+:is(.quote-form, .pay-plan) .os-plsum.bad { color: var(--color-danger-strong); }
 @media (max-width: 900px) {
-  .quote-form .pf-pre { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.quote-form, .pay-plan) .pf-pre { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) {
-  .quote-form .pf-nav { gap: 2px; }
-  .quote-form .pf-nav a { flex-direction: column; font-size: 11px; gap: 3px; padding-inline: 2px; white-space: normal; text-align: center; }
+  .quote-editor .buy-form .quote-info { grid-template-columns: minmax(0, 1fr); }
   .quote-form .pf-disc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .quote-form .pf-q { grid-template-columns: minmax(0, 1fr); }
-  .quote-form .pf-amt { grid-column: 1; }
+  :is(.quote-form, .pay-plan) .pf-q { grid-template-columns: minmax(0, 1fr); }
+  :is(.quote-form, .pay-plan) .pf-amt { grid-column: 1; }
   .quote-form .pf-s :is(.input, .select) { min-height: 40px; }
-  .quote-form :is(.os-ed, .os-ed tbody) { display: block; }
-  .quote-form .os-ed thead { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
-  .quote-form .os-ed tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-bottom: 1px solid var(--palette-panel-line); }
-  .quote-form .os-ed td { display: block; min-width: 0; border: 0; }
-  .quote-form .os-ed td::before { display: block; font-size: 12px; color: var(--palette-panel-muted); }
-  .quote-form .os-ed td:nth-child(1)::before { content: "محصول"; }
-  .quote-form .os-ed td:nth-child(2)::before { content: "رنگ"; }
-  .quote-form .os-ed td:nth-child(3)::before { content: "مقدار"; }
-  .quote-form .os-ed td:nth-child(4)::before { content: "فی (تومان)"; }
-  .quote-form .os-ed td:nth-child(5)::before { content: "مبلغ"; }
-  .quote-form .os-ed td:nth-child(6)::before { content: "موجودی"; }
 }
 @media (max-width: 560px) {
+  .quote-editor .quote-info-fields { grid-template-columns: minmax(0, 1fr); }
   .quote-form .grid2 { grid-template-columns: minmax(0, 1fr); }
 }
 .quote-customer-dialog {

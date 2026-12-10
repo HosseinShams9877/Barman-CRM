@@ -10,10 +10,7 @@ export function QuoteLauncher({ open, onClose, children }: { open: boolean; onCl
 
   if (!open) return null;
   return <dialog ref={dialog} className="quote-launcher" role="dialog" aria-labelledby="quote-launcher-title" onClose={onClose}>
+    {/* عنوان (#quote-launcher-title) و «بازگشت» در سربرگ محتوا است — همان قالب صفحهٔ «ثبت خرید». */}
     <div className="quote-launch-content">{children}</div>
-    <footer className="quote-launch-footer">
-      <h2 id="quote-launcher-title">ثبت پیش‌فاکتور</h2>
-      <button type="button" aria-label="بستن" onClick={() => dialog.current?.close()}>×</button>
-    </footer>
   </dialog>;
 }

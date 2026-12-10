@@ -348,3 +348,25 @@ describe("ویرایش پیش‌فاکتور", () => {
     });
   });
 });
+
+describe("فرم پیش‌فاکتور فروش در قالب فرم ثبت خرید", () => {
+  it("سربرگ، کارت‌ها و پاورقی همان قالب «ثبت خرید» را دارد و نوار مراحل حذف شده است", async () => {
+    const showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute("open", ""); });
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value: showModal });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onClose = vi.fn();
+    render(<QueryClientProvider client={client}><ToastProvider>
+      <OrderFormDialog open onClose={onClose} quoteRole="sales" />
+    </ToastProvider></QueryClientProvider>);
+    expect(showModal).toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog", { name: "ثبت پیش‌فاکتور" });
+    expect(dialog.querySelector(".purchase-editor .buy-form")).not.toBeNull();
+    expect(dialog.querySelector(".pf-nav")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2, name: "اقلام پیش‌فاکتور" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: /شیوه پرداخت مشتری/ })).toBeInTheDocument();
+    expect(dialog.querySelector(".buy-footer .invoice-total")).toHaveTextContent("جمع کل");
+    expect(screen.getByRole("button", { name: "ارسال برای مدیر فروش" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "‹ بازگشت" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+});

@@ -136,8 +136,8 @@ const DEFAULT_BUILDER: BuilderForm = {
 
 const TABS = ["مشتری", "اقلام", "تخفیف و هزینه", "پرداخت", "بازبینی"] as const;
 const quoteSteps = ["مشتری", "اقلام", "تخفیف و هزینه‌ها", "شرایط پرداخت", "ارسال"];
-const quoteHeadings = ["مشتری کیست؟", "چه چیزی می‌خرد؟", "تخفیف و هزینه‌های جانبی", "مشتری چطور پرداخت می‌کند؟"];
-const quoteItemColumns = ["محصول", "رنگ", "مقدار", "فی (تومان)", "مبلغ", "موجودی", ""];
+const quoteHeadings = ["مشتری", "اقلام پیش‌فاکتور", "تخفیف و هزینه‌های جانبی", "شیوه پرداخت مشتری"];
+const quoteItemColumns = ["محصول", "رنگ", "مقدار", "فی (تومان)", "مبلغ", "موجودی", "حذف"];
 const quoteProductLines = [{ key: "prod", label: "تولیدی" }, { key: "agency", label: "نمایندگی" }];
 
 /** مقدار عددی فیلد متن — رشته خالی/نامعتبر به NaN (خطای اعتبارسنجی). */
@@ -429,13 +429,14 @@ export function OrderFormDialog({
     directExpenses: form.directExpenses ? parseTomanInputToRial(form.directExpenses) : null,
     items: buildItems(),
   }).net : null;
+  // قالب مشترک با فرم «ثبت خرید» (PurchaseEditor): کارت‌های ساده با عنوان h2، بدون نوار مراحل.
+  const quoteCards = ["card buy-info quote-info", "card", "card", "card buy-payment"];
   const stepProps = (index: number) => launchQuote ? {
-    id: "pf-s" + (index + 1), className: "card os-sec pf-s" + (completion[index] ? " ok" : ""),
+    id: "pf-s" + (index + 1), className: quoteCards[index] + " pf-s",
   } : { role: "tabpanel", hidden: tab !== index, className: index === 1 ? "stack gap-2" : "stack gap-3" };
-  const stepHeader = (index: number) => launchQuote && <header className="pf-sh">
-    <i>{completion[index] ? <Icon name="checkCircle" size="icon-sm" /> : toFaDigits(index + 1)}</i>
-    <div><h3>{quoteHeadings[index]}</h3></div>
-  </header>;
+  const stepHeader = (index: number) => launchQuote && index > 0 && <h2>
+    {index === 3 && <span className="buy-payment-icon" aria-hidden="true">✓</span>} {quoteHeadings[index]}
+  </h2>;
   const footer = <div className="flex flex-wrap items-center gap-2">
     <Button type="button" variant="ghost" size="sm" onClick={() => setTab((t) => Math.max(0, t - 1))} disabled={tab === 0 || pending}>مرحله قبل</Button>
     <Button type="button" variant="ghost" size="sm" onClick={() => setTab((t) => Math.min(TABS.length - 1, t + 1))} disabled={tab === TABS.length - 1 || pending}>مرحله بعد</Button>
@@ -448,7 +449,7 @@ export function OrderFormDialog({
   const content = <>
       <form
         id="order-form"
-        className={launchQuote ? "quote-form" : "stack gap-4"}
+        className={launchQuote ? "quote-form buy-form" : "stack gap-4"}
         onSubmit={(e) => {
           e.preventDefault();
           handleSave(false);
@@ -461,11 +462,7 @@ export function OrderFormDialog({
           </p>
         ) : null}
 
-        {launchQuote ? <><nav className="pf-nav" aria-label="مراحل ساخت پیش‌فاکتور">
-          {quoteSteps.map((step, i) => <a key={step} href={`#pf-s${i + 1}`} className={completion[i] ? "ok" : undefined}
-            onClick={(event) => { event.preventDefault(); document.getElementById(`pf-s${i + 1}`)?.scrollIntoView({ block: "start" }); }}>
-            <i>{completion[i] ? <Icon name="checkCircle" size="icon-sm" /> : toFaDigits(i + 1)}</i>{step}</a>)}
-        </nav><p className="pf-guide"><Icon name="help" size="icon-sm" />از بالا به پایین پر کنید. هر بخش که کامل شود تیک سبز می‌خورد و در آخر دکمه «ارسال» فعال می‌شود.</p></>
+        {launchQuote ? null
           : <nav className="seg-tabs" role="tablist" aria-label="بخش‌های پیش‌فاکتور">
           {TABS.map((label, i) => (
             <button
@@ -484,7 +481,7 @@ export function OrderFormDialog({
         {/* ۱) مشتری */}
         <section aria-label="مشتری" {...stepProps(0)}>
           {stepHeader(0)}
-          <div className={launchQuote ? "grid2" : "grid gap-4 sm:grid-cols-2"}>
+          <div className={launchQuote ? "quote-info-fields" : "grid gap-4 sm:grid-cols-2"}>
             {!launchQuote && <div className="field">
               <label className="field-label" htmlFor="order-search">
                 جستجوی مشتری
@@ -501,7 +498,7 @@ export function OrderFormDialog({
             </div>}
             <div className="field">
               <label className="field-label" htmlFor="order-account">
-                {launchQuote ? "مشتری *" : "مشتری (حساب)"}
+                {launchQuote ? "مشتری" : "مشتری (حساب)"}
               </label>
               <select
                 id="order-account"
@@ -562,7 +559,7 @@ export function OrderFormDialog({
         {/* ۲) اقلام */}
         <section aria-label="اقلام" {...stepProps(1)}>
           {stepHeader(1)}
-          {launchQuote ? <div className="table-wrap pf-items-wrap"><table className="tbl os-ed">
+          {launchQuote ? <div className="quote-items" id="quote-items"><table className="data-table buy-table">
             <thead><tr>{quoteItemColumns.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody>{items.map((item, i) => {
               const product = productOf(item.productId);
@@ -572,7 +569,7 @@ export function OrderFormDialog({
               const productColors = Array.isArray(product?.colors) ? product.colors as string[] : [];
               const invalid = product && (!(qty > 0) || !(price > 0));
               return <tr key={item.key} className={invalid ? "pf-item-invalid" : undefined}>
-                <td><select id={`item-product-${i}`} className="select" aria-label="محصول" data-it={i} data-k="pid"
+                <td data-label="محصول"><select id={`item-product-${i}`} className="select" aria-label="محصول" data-it={i} data-k="pid"
                   value={item.productId} disabled={pending} onChange={(event) => {
                     const next = productOf(event.target.value);
                     const colors = Array.isArray(next?.colors) ? next.colors : [];
@@ -584,26 +581,27 @@ export function OrderFormDialog({
                       <option value={product.id} key={product.id}>{product.name} — {product.code}</option>)}
                   </optgroup>)}
                 </select>{invalid && <small className="red-t">مقدار و فی باید بیشتر از صفر باشند.</small>}</td>
-                <td><select className="select" id={`item-color-${i}`} aria-label="رنگ" data-it={i} data-k="color"
+                <td data-label="رنگ"><select className="select" id={`item-color-${i}`} aria-label="رنگ" data-it={i} data-k="color"
                   value={item.color} disabled={pending} onChange={(event) => setItem(i, { color: event.target.value })}>
                   {productColors.length ? productColors.map((color) => <option key={color}>{color}</option>) : <option value="">—</option>}
                 </select></td>
-                <td><span className="os-qty"><input id={`item-qty-${i}`} className="input" inputMode="decimal" aria-label="مقدار"
+                <td data-label="مقدار"><span className="os-qty"><input id={`item-qty-${i}`} className="input" inputMode="decimal" aria-label="مقدار"
                   data-it={i} data-k="qty" value={item.qty} disabled={pending} onChange={(event) => setItem(i, { qty: event.target.value })} />
                   <small>{product?.unit}</small></span></td>
-                <td><MoneyInput id={`item-price-${i}`} value={formatTomanInput(item.price)} aria-label="فی"
+                <td data-label="فی (تومان)"><MoneyInput id={`item-price-${i}`} value={formatTomanInput(item.price)} aria-label="فی"
                   onChange={(value) => setItem(i, { price: value ? String(parseTomanInputToRial(value)) : "" })} disabled={pending} />
                   {typeof product?.price === "number" && price < product.price && <small className="orange-t">
                     کمتر از قیمت فهرست ({invoiceAmount(product.price)})
                   </small>}</td>
-                <td><b>{invoiceAmount((qty || 0) * (price || 0))}</b></td>
-                <td>{product && qty > 0 && stock.data && (free >= qty
+                <td data-label="مبلغ"><b>{invoiceAmount((qty || 0) * (price || 0))}</b></td>
+                <td data-label="موجودی">{product && qty > 0 && stock.data && (free >= qty
                   ? <span className="chip green">موجود در انبار</span>
                   : product.line === "prod" ? <span className="chip orange">
                     {free > 0 && toFaDigits(Math.round(free)) + " موجود · "}{toFaDigits(Math.round(qty - free))} {product.unit} نیاز به تولید
                   </span> : <span className="chip red">کسری {toFaDigits(Math.round(qty - free))} {product.unit} (نمایندگی)</span>)}</td>
-                <td><button type="button" className="icon-btn" data-del={i} aria-label="حذف ردیف"
-                  disabled={pending} onClick={() => removeItem(i)}><Icon name="x" size="icon-sm" /></button></td>
+                <td data-label="حذف"><button type="button" className="btn subtle" data-del={i} aria-label="حذف ردیف"
+                  disabled={pending} onClick={() => removeItem(i)}><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none"
+                    stroke="currentColor" strokeWidth="1.6"><path d="M3 6h18M9 6V3h6v3m4 0-1 14H6L5 6m5 4v7m4-7v7" /></svg></button></td>
               </tr>;
             })}</tbody>
           </table></div> : items.map((it, i) => {
@@ -738,8 +736,8 @@ export function OrderFormDialog({
               {itemsFieldError(fieldErrors)}
             </p>
           ) : null}
-          {launchQuote ? <button type="button" className="btn btn-sm" data-add onClick={addItem} disabled={pending}>
-            <Icon name="plus" size="icon-sm" />افزودن محصول
+          {launchQuote ? <button type="button" className="btn" data-add data-add-item="" onClick={addItem} disabled={pending}>
+            &#xFF0B; افزودن محصول
           </button> : <><Button type="button" variant="ghost" size="sm" onClick={addItem} disabled={pending}>
             + افزودن قلم
           </Button>
@@ -1057,12 +1055,12 @@ export function OrderFormDialog({
             {preview.isError ? <p className="field-error">{preview.error?.message}</p> : null}
           </div>
           </>}
-          {launchQuote && <label className="field"><span>توضیحات برای مشتری (اختیاری)</span>
-            <textarea className="input" id="order-note" rows={2} value={form.note} disabled={pending}
-              placeholder="مثلاً زمان تحویل ۷ روز کاری پس از تأیید؛ نصب جداگانه محاسبه می‌شود"
-              onChange={(event) => setForm((prior) => ({ ...prior, note: event.target.value }))} />
-          </label>}
         </section>
+        {launchQuote && <details className="buy-note" open={Boolean(form.note)}><summary>توضیحات برای مشتری (اختیاری)</summary>
+          <textarea id="order-note" aria-label="توضیحات برای مشتری" rows={2} value={form.note} disabled={pending}
+            placeholder="مثلاً زمان تحویل ۷ روز کاری پس از تأیید؛ نصب جداگانه محاسبه می‌شود"
+            onChange={(event) => setForm((prior) => ({ ...prior, note: event.target.value }))} />
+        </details>}
 
         {/* ۵) بازبینی */}
         {launchQuote && canRecordCosts && <details className="pf-profit card">
@@ -1078,16 +1076,20 @@ export function OrderFormDialog({
           })}</div>
           <p className="hint">فروش پس از تخفیف، با درآمد حمل و نصب و بدون مالیات، منهای بهای تمام‌شده و هزینه‌های مستقیم.</p>
         </details>}
-        {launchQuote ? <div className="pf-foot" id="pf-s5">
-          <div className="pf-ft"><small>جمع کل</small><b>{formatToman(preview.data?.calc.total ?? 0)} <small>تومان</small></b>
-            <span>{missing ? `${toFaDigits(missing)} بخش مانده · ابتدا «${quoteSteps[completion.indexOf(false)]}» را تکمیل کنید`
-              : quoteRole === "management" ? "آماده ذخیره" : "آماده ارسال"}</span></div>
-          <Button type="button" data-dsave="" variant="ghost" isLoading={pending} disabled={Boolean(order && order.stage >= 2 && missing > 0)}
-            onClick={() => handleSave(false)}
-            leadingIcon={<Icon name="download" size="icon-sm" />}>{editing && order.stage > 1 ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}</Button>
-          {(quoteRole === "sales" || quoteRole === "salesManager") && (!order || order.stage === 1) && <Button type="button" data-dsend="" disabled={missing > 0} isLoading={pending} onClick={() => handleSave(true)}
-            leadingIcon={<Icon name="send" size="icon-sm" />}>{quoteRole === "salesManager" ? "ارسال برای مدیریت" : "ارسال برای مدیر فروش"}</Button>}
-        </div> : <section role="tabpanel" aria-label="بازبینی" hidden={tab !== 4} className="stack gap-3">
+        {launchQuote ? <>
+          <p className="hint invoice-requirements" aria-live="polite">{missing ? `${toFaDigits(missing)} بخش مانده · ابتدا «${quoteSteps[completion.indexOf(false)]}» را تکمیل کنید`
+            : quoteRole === "management" ? "آماده ذخیره" : "آماده ارسال"}</p>
+          <div className="buy-footer" id="pf-s5"><strong className="invoice-total">جمع کل: {invoiceAmount(preview.data?.calc.total ?? 0)} تومان</strong>
+            <div className="actions">
+              <button type="button" className="btn" data-dsave="" aria-busy={pending || undefined}
+                disabled={pending || Boolean(order && order.stage >= 2 && missing > 0)}
+                onClick={() => handleSave(false)}>{editing && order.stage > 1 ? "ذخیره تغییرات" : "ذخیره پیش‌نویس"}</button>
+              {(quoteRole === "sales" || quoteRole === "salesManager") && (!order || order.stage === 1) && <button type="button" className="btn primary" data-dsend=""
+                aria-busy={pending || undefined} disabled={pending || missing > 0} onClick={() => handleSave(true)}>
+                {quoteRole === "salesManager" ? "ارسال برای مدیریت" : "ارسال برای مدیر فروش"}</button>}
+            </div>
+          </div>
+        </> : <section role="tabpanel" aria-label="بازبینی" hidden={tab !== 4} className="stack gap-3">
           <dl className="bom-totals">
             <div>
               <dt>مشتری</dt>
@@ -1137,7 +1139,14 @@ export function OrderFormDialog({
         />
       ) : null}
   </>;
-  if (launchQuote) return <QuoteLauncher open={open} onClose={onClose}>{content}</QuoteLauncher>;
+  if (launchQuote) return <QuoteLauncher open={open} onClose={onClose}>
+    <div className="purchase-editor quote-editor">
+      <header className="page-head"><h1 id="quote-launcher-title">{editing && order.stage > 1 ? "اصلاح پیش‌فاکتور" : "ثبت پیش‌فاکتور"}
+        {order && <> <bdi>{toFaDigits(order.id)}</bdi></>}</h1>
+        <button type="button" className="buy-back" onClick={onClose} disabled={pending}>‹ بازگشت</button></header>
+      {content}
+    </div>
+  </QuoteLauncher>;
   return <Dialog open={open} onClose={onClose} size={editing ? "lg" : "full"}
     title={editing ? `ویرایش پیش‌فاکتور ${order?.id}` : "پیش‌فاکتور جدید"}
     description={editing ? "ویرایش فقط در مراحل ۱ تا ۵ مجاز است (سرور بررسی می‌کند)."
