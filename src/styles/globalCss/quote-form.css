@@ -18,9 +18,18 @@ dialog.quote-launcher {
 dialog.quote-launcher[open] { display: grid; grid-template-rows: minmax(0, 1fr); }
 .quote-launcher::backdrop { background: var(--palette-quote-backdrop); }
 dialog.finance-review-launcher { inset: 0; margin: auto; width: min(1180px, calc(100% - 24px)); height: min(92dvh, 900px); border: 1px solid var(--palette-panel-line); border-radius: 14px; }
+@media (min-width: 601px) { dialog.finance-customer-review { height: fit-content; max-height: min(92dvh, 900px); } }
 dialog.finance-review-launcher[open] { grid-template-rows: auto minmax(0, 1fr); }
-.finance-review-launcher > footer { grid-row: 1; display: flex; justify-content: flex-end; padding: 7px 14px; border-bottom: 1px solid var(--palette-panel-line); background: var(--palette-card); }
+.finance-review-launcher > .finance-review-header { grid-row: 1; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 14px; border-bottom: 1px solid var(--palette-panel-line); background: var(--palette-card); }
+.finance-review-header h2 { margin: 0; font-size: 17px; }
 .finance-review-launcher .finance-review-content { grid-row: 2; min-width: 0; min-height: 0; overflow: auto; padding: 14px; }
+.finance-order-review { display: grid; gap: 12px; min-width: 0; }
+.finance-order-review > .account-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 8px; margin: 0; }
+.finance-order-review .customer-agreement { min-width: 0; }
+.finance-review-records { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 10px; }
+.finance-review-records section { min-width: 0; padding: 10px 12px; border: 1px solid var(--palette-panel-line); border-radius: 8px; background: var(--palette-card); }
+.finance-review-records h3 { margin-block-start: 0; }
+.finance-review-records ul { padding-inline-start: 17px; }
 @media (max-width: 600px) { dialog.finance-review-launcher { width: 100%; height: 100dvh; border: 0; border-radius: 0; } }
 .quote-launch-content { min-height: 0; min-width: 0; overflow: auto; overscroll-behavior: contain; padding: clamp(12px, 2.5vw, 28px) clamp(10px, 3vw, 36px); }
 /* فرم پیش‌فاکتور در قالب «ثبت خرید» (purchases.css → .purchase-editor/.buy-form)؛ فقط تفاوت‌ها اینجاست. */

@@ -59,6 +59,7 @@ export type OrderFormDialogProps = {
   canRecordCosts?: boolean;
   canEditUnitPrice?: boolean;
   quoteRole?: "management" | "sales" | "salesManager";
+  inline?: boolean;
   onSaved?: (order: OrderDetail | OrderDetailNoMoney) => void;
 };
 
@@ -172,6 +173,7 @@ export function OrderFormDialog({
   canRecordCosts = false,
   canEditUnitPrice = false,
   quoteRole,
+  inline = false,
   onSaved,
 }: OrderFormDialogProps) {
   const editing = order !== null;
@@ -1139,14 +1141,17 @@ export function OrderFormDialog({
         />
       ) : null}
   </>;
-  if (launchQuote) return <QuoteLauncher open={open} onClose={onClose}>
-    <div className="purchase-editor quote-editor">
+  if (launchQuote || inline) {
+    const editor = <div className="purchase-editor quote-editor">
       <header className="page-head"><h1 id="quote-launcher-title">{editing && order.stage > 1 ? "اصلاح پیش‌فاکتور" : "ثبت پیش‌فاکتور"}
         {order && <> <bdi>{toFaDigits(order.id)}</bdi></>}</h1>
         <button type="button" className="buy-back" onClick={onClose} disabled={pending}>‹ بازگشت</button></header>
       {content}
-    </div>
-  </QuoteLauncher>;
+      {!launchQuote && footer}
+    </div>;
+    if (!open) return null;
+    return inline ? editor : <QuoteLauncher open onClose={onClose}>{editor}</QuoteLauncher>;
+  }
   return <Dialog open={open} onClose={onClose} size={editing ? "lg" : "full"}
     title={editing ? `ویرایش پیش‌فاکتور ${order?.id}` : "پیش‌فاکتور جدید"}
     description={editing ? "ویرایش فقط در مراحل ۱ تا ۵ مجاز است (سرور بررسی می‌کند)."

@@ -25,7 +25,7 @@ const kinds: Kind[] = ["cash", "cheque", "credit"];
 
 const dateAfter = (days: number) => formatJalaliIso(addDays(instantToJalali(Date.now()), days));
 
-function initialReceipts(order: OrderDetail, terms: PlanRow[]): Receipt[] {
+function initialReceipts(order: OrderDetail, terms: PlanRow[], recordedOnly: boolean): Receipt[] {
   const cheque = agreementChequeSchema.parse({ payee: order.agreementPayee });
   const live: Receipt[] = [
     ...order.payments.filter((row) => !row.void && row.amount > 0).map((row): Receipt => ({
@@ -34,7 +34,7 @@ function initialReceipts(order: OrderDetail, terms: PlanRow[]): Receipt[] {
     ...order.cheques.map((row): Receipt => ({ key: row.id, id: row.id, kind: "cheque", amount: row.amount,
       date: row.due, ref: "", cheque: { ...cheque, sayad: row.sayad, bank: row.bank, owner: row.owner } })),
   ];
-  return live.length ? live : terms.map((row, index) => ({
+  return live.length || recordedOnly ? live : terms.map((row, index) => ({
     key: `term-${index}`, kind: row.kind, amount: row.amount,
     date: row.kind === "cash" ? instantToJalaliIso(Date.now()) : row.due || dateAfter(0), ref: "", cheque,
   }));
@@ -85,9 +85,9 @@ export function CustomerAgreement({ order, terms, requiresVerification, onConfir
   const sequence = useRef(0);
   const [version, setVersion] = useState(order.updatedAt);
   const [receiptVersion] = useState(order.agreementReceiptVersion);
-  const [rows, setRows] = useState(() => initialReceipts(order, terms));
-  const [how, setHow] = useState<AgreedHowKey | "">("");
-  const [note, setNote] = useState("");
+  const [rows, setRows] = useState(() => initialReceipts(order, terms, Boolean(requiresVerification)));
+  const [how, setHow] = useState<AgreedHowKey | "">(() => AGREED_HOW.find(({ key }) => key === order.agreed?.how)?.key ?? "");
+  const [note, setNote] = useState(order.agreed?.note ?? "");
   const [agreed, setAgreed] = useState(false);
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState("");
@@ -150,7 +150,10 @@ export function CustomerAgreement({ order, terms, requiresVerification, onConfir
       </label>)}</div>
     </AgreementBox>
     <AgreementBox number={3} title="واقعاً چه چیزی رسید؟">
-      <p className="hint">ردیف‌ها از شرایط پیش‌فاکتور پر شده‌اند. هر چه واقعاً اتفاق افتاده را درست کنید (مثلاً ۱۰ میلیون به‌جای ۲۰ میلیون، یا ۵ چک به‌جای ۴ چک). اطلاعات چک را اگر الان ندارید، بعداً هم می‌شود کامل کرد.</p>
+      <p className="hint">{requiresVerification
+        ? "واریز و چک دریافت‌شده را ثبت یا بررسی کنید. مانده‌ای که بعداً پرداخت می‌شود را با سررسید جداگانه وارد کنید."
+        : "ردیف‌ها از شرایط پیش‌فاکتور پر شده‌اند. هر چه واقعاً اتفاق افتاده را درست کنید (مثلاً ۱۰ میلیون به‌جای ۲۰ میلیون، یا ۵ چک به‌جای ۴ چک). اطلاعات چک را اگر الان ندارید، بعداً هم می‌شود کامل کرد."}</p>
+      {requiresVerification && !rows.length && <p className="hint">دریافتی برای این پیش‌فاکتور ثبت نشده است.</p>}
       <div className="os-rcs">{rows.map((row, index) => <div className={`os-rc k-${row.kind}`} key={row.key}>
         <div className="os-rc-h">
           <span className={`pf-k k-${row.kind}`}>{toFaDigits(index + 1)}</span>

@@ -181,6 +181,12 @@ export function OrderDetail({ id, backHref = "/orders", financeReview }: OrderDe
     );
   }
 
+  if (editOpen && salesDraft) {
+    if (draft.isPending) return <LoadingState label="در حال بارگذاری پیش‌نویس…" />;
+    if (draft.error) return <ErrorState message={draft.error.message} onRetry={() => void draft.refetch()} />;
+    return <OrderFormDialog open inline quoteRole="sales" canEditUnitPrice order={draft.data ?? order} onClose={() => setEditOpen(false)} />;
+  }
+
   const hasMoney = "calc" in order;
   const isOpen = order.status === "open";
   /** لغو فقط در stage ≤ ۵ (canCancel — order.js:59). */
@@ -712,12 +718,10 @@ export function OrderDetail({ id, backHref = "/orders", financeReview }: OrderDe
         </section>
       ) : null}
 
-      {editOpen && (salesDraft && draft.isPending ? <LoadingState label="در حال بارگذاری پیش‌نویس…" />
-        : salesDraft && draft.error ? <ErrorState message={draft.error.message} onRetry={() => void draft.refetch()} />
-          : <OrderFormDialog open onClose={() => setEditOpen(false)} order={salesDraft ? draft.data ?? order : order}
+      {editOpen && <OrderFormDialog open onClose={() => setEditOpen(false)} order={order}
               canRecordCosts={me.data?.roles.includes("management")}
               canEditUnitPrice={me.data?.roles.includes("sales")}
-              quoteRole={me.data?.roles.includes("management") ? "management" : salesDraft ? "sales" : undefined} />)}
+              quoteRole={me.data?.roles.includes("management") ? "management" : undefined} />}
       </>}
     </div>
   );

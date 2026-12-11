@@ -202,14 +202,14 @@ describe("مجوزها در UI (CD-05)", () => {
     mockList([ORDER], 1, ME(["orders.view", "money.view"]));
     renderList();
     await screen.findByText("شرکت نمونه");
-    expect(screen.queryByRole("button", { name: /پیش‌فاکتور جدید/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /پیش‌فاکتور جدید/ })).not.toBeInTheDocument();
   });
 
   it("با orders.create → دکمه «پیش‌فاکتور جدید» دیده می‌شود", async () => {
     mockList([ORDER]);
     renderList();
     await screen.findByText("شرکت نمونه");
-    expect(screen.getByRole("button", { name: /پیش‌فاکتور جدید/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /پیش‌فاکتور جدید/ })).toHaveAttribute("href", "/orders/new");
   });
 });
 

@@ -1,3 +1,5 @@
+**۲۰ آذر ۱۴۰۵ (۲۰۲۶-۱۲-۱۱).** اصلاحات تصاویر کارفرما برای گزارش مالی، جست‌وجوی چک‌ها، منو، فرم فروش و بررسی پرداخت در گزارش این نوبت ثبت شده‌اند. وضعیت تطبیق سایر مقصدها در گزارش جامع نگه داشته شده است. [گزارش بازخورد کارفرما](EMPLOYER_FEEDBACK_2026-12-11_REPORT.md)
+
 **Latest resume point, 2026-12-08 (latest).** Finance sidebar, catalog, customers, staff and expenses were aligned with the demo and all six gates pass; petty cash, other expenses and the customer and staff dialogs still need a side-by-side Chrome check. [Full report](FULL_PARITY_COMPLETION_REPORT.md)
 
 **Earlier resume point, 2026-12-08 (later).** Finance panel is now fully matched and all six gates pass. Next: the Not matched rows for other panels in the full report. [Full report](FULL_PARITY_COMPLETION_REPORT.md)

@@ -5,7 +5,6 @@ import { useLayoutEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
 import { useUrlHash } from "@core/utils/useUrlHash";
-import { ROLE_LABELS } from "@core/permissions";
 import { featureForRoute } from "@core/permissions/features";
 import { Icon } from "@components/ui/Icon";
 import { PANEL_NAVIGATION, panelHome, visibleEntries, type NavGroup } from "./panelNavigation";
@@ -197,16 +196,7 @@ export function Sidebar({ open, onClose, inline = false }: SidebarProps) {
                 />
               ))
           : null}
-        {(inline || role === "management" || role === "finance") && <Link className="side-link home-link" href="/" onClick={onClose}>
-          <Icon name="back" /><span>بازگشت به منوی اصلی</span>
-        </Link>}
       </nav>
-
-      {role ? (
-        <div className="side-foot">
-          {me.data?.name} · {ROLE_LABELS[role]}
-        </div>
-      ) : null}
     </aside>
   );
 }

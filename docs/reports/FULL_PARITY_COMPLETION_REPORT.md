@@ -2,6 +2,8 @@
 
 ## 1. Executive summary
 
+**2026-12-11:** the employer feedback pass updated the financial report tabs and layout, cheque search controls, sidebar grouping, inline sales quotation entry, and the Finance desk payment review. The feedback report contains the browser evidence and quality gates for that scope. [Employer feedback report](EMPLOYER_FEEDBACK_2026-12-11_REPORT.md)
+
 **2026-12-08:** the Finance panel (desk, receivables, payables, both cheque views, expenses) was Chrome-checked against the demo and is signed off with minor gaps. All six gates pass. The remaining "Not matched" rows in other panels were not worked in this pass.
 
 This report records verified parity and outstanding differences as of 2026-12-07. The latest pass updated the Depot manual exit review, delivery and receipt dialogs and matched historical profit and chart output for one shared invoice and expense fixture. Earlier passes verified the Production Materials controls, the Management navigation, Sales lead dialogs and SalesManager review flow. The destination inventory records remaining layout, workflow and historical-data differences.

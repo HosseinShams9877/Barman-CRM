@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
 import { LoadingState } from "@components/feedback";
 import { useMeQuery } from "@modules/auth/hooks/useAuth";
@@ -11,6 +11,7 @@ import { invoiceAmount, invoiceDate, invoiceStageLabel } from "../lib/invoiceDis
 import type { OrderListParams, OrderListResult } from "../types/order.types";
 import { InvoiceDetail, InvoiceTable } from "./InvoiceDetail";
 import { NewOrderAction } from "./NewOrderAction";
+import { OrderFormDialog } from "./OrderFormDialog";
 
 type InvoiceState = NonNullable<OrderListParams["invoiceState"]>;
 const states = [["quote", "پیش‌فاکتورها"], ["confirmed", "قطعی‌شده‌ها"], ["delivered", "تحویل‌شده‌ها"]] as const;
@@ -31,6 +32,7 @@ function invoicesHref({ tab, q, stage, page }: Filters, id?: string) {
 }
 
 export function InvoicesPanel() {
+  const router = useRouter();
   const me = useMeQuery();
   const permissions = me.data?.permissions ?? [];
   const role = me.data?.roles[0];
@@ -50,24 +52,29 @@ export function InvoicesPanel() {
   if (me.isLoading) return <LoadingState label="بارگذاری نشست…" />;
   if (!canView) return <p className="error" role="alert">دسترسی به فاکتورها را ندارید.</p>;
 
+  const canCreate = permissions.includes("orders.create") && (me.data?.panelFeatures?.includes("quoteCreate") ?? true);
+  const quoteRole = role === "management" || role === "sales" || role === "salesManager" ? role : undefined;
+  if (params.get("new") === "1") {
+    return canCreate ? <OrderFormDialog open inline quoteRole={quoteRole} canRecordCosts={manager}
+      onClose={() => router.replace(invoicesHref(initial))} /> : <p className="error" role="alert">دسترسی به ثبت پیش‌فاکتور را ندارید.</p>;
+  }
+
   return <div className="invoice-page" data-invoice-role={role}>
     {id ? <InvoiceDetail id={id} backHref={invoicesHref(initial)} manager={manager} team={team} />
       : <InvoiceList
         initial={initial}
         manager={manager}
         team={team}
-        quoteRole={role === "management" || role === "sales" || role === "salesManager" ? role : undefined}
-        canCreate={permissions.includes("orders.create") && (me.data?.panelFeatures?.includes("quoteCreate") ?? true)}
+        canCreate={canCreate}
         showMoney={role === "sales" || permissions.includes("money.view")}
       />}
   </div>;
 }
 
-function InvoiceList({ initial, manager, team, quoteRole, canCreate, showMoney }: {
+function InvoiceList({ initial, manager, team, canCreate, showMoney }: {
   initial: Filters;
   manager: boolean;
   team: boolean;
-  quoteRole?: "management" | "sales" | "salesManager";
   canCreate: boolean;
   showMoney: boolean;
 }) {
@@ -106,9 +113,7 @@ function InvoiceList({ initial, manager, team, quoteRole, canCreate, showMoney }
   return <>
     <div className="page-head">
       <h1>{manager ? "فاکتورها" : "پیش‌فاکتورها"}</h1>
-      {canCreate && <NewOrderAction className="primary" canRecordCosts={manager} quoteRole={quoteRole}>
-        {quoteRole === "sales" || quoteRole === "salesManager" ? "\uFF0B ثبت فاکتور" : "ثبت فاکتور"}
-      </NewOrderAction>}
+      {canCreate && <NewOrderAction className="primary" href={currentHref + (currentHref.includes("?") ? "&" : "?") + "new=1"}>ثبت فاکتور</NewOrderAction>}
     </div>
     <section className="card invoice-list">
       <div className="invoice-tabs" role="group" aria-label="نوع پرونده">

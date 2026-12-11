@@ -66,8 +66,9 @@
 .accounting-page .pill.amber { background: var(--palette-catalog-empty-stock-bg); color: var(--palette-catalog-empty-stock-text); }
 .checks-page .account-tabs { padding-bottom: 5px; border-block-end: 1px solid var(--palette-account-check-line); }
 .checks-page .account-tabs .btn:not([aria-pressed="true"]) { background: var(--palette-card); border-color: var(--palette-account-check-tab); }
-.checks-page .account-tools { justify-content: space-between; flex-direction: row-reverse; }
-.checks-page .account-tools input[type="search"] { width: min(100%, 520px); }
+.accounting-page .check-search-tools { justify-content: flex-start; align-items: center; padding: 10px 12px; background: var(--palette-card); border: 1px solid var(--palette-panel-line); border-radius: 10px; }
+.accounting-page .check-search-tools input[type="search"] { flex: 0 1 410px; min-width: min(100%, 215px); min-height: 40px; }
+.accounting-page .check-search-tools + #account-results { border-block-start: 1px solid var(--palette-panel-line); padding-block-start: 10px; }
 .checks-page .account-table .btn { min-width: 96px; }
 .checks-page .account-table .btn.primary { background: var(--palette-panel-accent); border-color: var(--palette-panel-accent); color: var(--palette-card); }
 :is(.accounting-page, .account-dialog) .empty-state { color: var(--palette-panel-muted); padding: 26px 0 8px; }
@@ -176,7 +177,13 @@
 
 .profit-report { min-width: 0; font-size: 16px; line-height: normal; }
 .profit-report .profit-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px 22px; }
-.profit-report .profit-heading h1 { padding-inline-start: 12px; border-inline-start: 6px solid var(--palette-profit-ink); color: var(--palette-profit-ink); font-size: clamp(23.2px, 3vw, 32px); line-height: 1.2; }
+.profit-report .profit-heading h2 { color: var(--palette-profit-ink); font-size: 18px; margin: 0; line-height: 1.35; }
+.finance-report .finance-report-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-block-end: 8px; }
+.finance-report .finance-report-head h1 { font-size: clamp(18px, 2.2vw, 24px); margin: 0; }
+.finance-report .finance-report-date { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0; padding: 5px 10px; border-radius: 8px; background: var(--palette-panel-accent-soft); color: var(--palette-panel-ink); font-size: 13px; }
+.finance-report .finance-report-date span { font-weight: 700; }
+.finance-report .finance-report-tabs { margin-block: 8px 12px; }
+.finance-report .finance-report-tabs .btn { min-width: 0; min-height: 34px; padding: 5px 14px; }
 .profit-report .profit-range .account-tabs { gap: 8px; margin: 0; }
 .profit-report .profit-range .account-tabs .btn {
   min-width: 0;

@@ -10,7 +10,7 @@ import { JalaliDatePicker } from "@components/shared/JalaliDatePicker";
 import { apiFetch } from "@core/api";
 import { queryKeys } from "@core/query";
 import { formatToman, toFaDigits } from "@core/formatting";
-import { addDays, addMonths, diffDays, endOfMonth, formatJalaliIso, instantToJalali, parseJalali, startOfMonth, weekdayIndex } from "@core/calendar";
+import { addDays, addMonths, diffDays, endOfMonth, formatJalaliFa, formatJalaliIso, instantToJalali, parseJalali, startOfMonth, weekdayIndex } from "@core/calendar";
 import { LEAD_STAGES } from "@modules/leads/constants/STAGE";
 import { FinanceHistoryDialog, nextFinanceAction, resultLabel } from "@modules/finance/components/FinanceFollowupDialog";
 import { invoiceAmount, normalizeInvoiceSearch } from "@modules/orders/lib/invoiceDisplay";
@@ -56,18 +56,17 @@ export function LeadTeamPanelReport() {
 
 export function FinancePanelReport({ profit }: { profit: boolean }) {
   const upcoming = useSearchParams().get("tab") === "upcoming";
-  const [today] = useState(() => new Intl.DateTimeFormat("fa-IR", { dateStyle: "full", timeZone: "Asia/Tehran" }).format(Date.now()));
-  if (profit) return <ProfitView />;
+  const [today] = useState(() => instantToJalali(Date.now()));
   return <div className="accounting-page finance-report">
-    <div className="page-head"><div className="title-group">
+    <header className="page-head finance-report-head">
       <h1>گزارش مالی و سوددهی</h1>
-      <p className="date" id="today">{today}</p>
-    </div></div>
-    <div className="account-tabs">
-      <Link className="btn" href="#profit">سوددهی</Link>
-      <Link className="btn primary" href="#fin" aria-current="page">پیگیری مالی</Link>
-    </div>
-    <FollowupView key={upcoming ? "upcoming" : "late"} initialStatus={upcoming ? "upcoming" : "late"} inline />
+      <p className="date finance-report-date" id="today"><span>امروز</span> {formatJalaliFa(today)}</p>
+    </header>
+    <nav className="account-tabs finance-report-tabs" aria-label="نماهای گزارش مالی">
+      <Link className={profit ? "btn primary" : "btn"} href="#profit" scroll={false} aria-current={profit ? "page" : undefined}>سوددهی</Link>
+      <Link className={profit ? "btn" : "btn primary"} href="#fin" scroll={false} aria-current={profit ? undefined : "page"}>پیگیری مالی</Link>
+    </nav>
+    {profit ? <ProfitView /> : <FollowupView key={upcoming ? "upcoming" : "late"} initialStatus={upcoming ? "upcoming" : "late"} inline />}
   </div>;
 }
 
@@ -104,7 +103,7 @@ function ProfitView() {
   return <div className="profit-report">
     <section className="profit-range">
       <div className="profit-heading">
-        <h1>گزارش سوددهی</h1>
+        <h2>گزارش سوددهی</h2>
         <div className="account-tabs" role="group" aria-label="انتخاب نما">{ranges.map(([key, text]) =>
           <button type="button" className="btn" key={key} data-account-tab={key}
             aria-pressed={range === key} onClick={() => choose(key)}>{text}</button>)}</div>
@@ -153,7 +152,6 @@ function ProfitView() {
           <ProfitTrend {...active} entries={report.trend} />
         </section>
       </div>
-      <Link className="btn subtle" href="#fin">پیگیری مالی</Link>
     </> : null}
     </div>
   </div>;

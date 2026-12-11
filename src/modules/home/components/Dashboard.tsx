@@ -66,7 +66,7 @@ export function Dashboard() {
           {financeDate}
         </p></div>
         {permissions.includes("orders.create") && (me.data.panelFeatures?.includes("quoteCreate") ?? true)
-          ? <NewOrderAction className="primary">{"\uFF0B ثبت فاکتور"}</NewOrderAction> : null}
+          ? <NewOrderAction className="primary">ثبت فاکتور</NewOrderAction> : null}
       </div>
       {permissions.includes("finance.approve") && <PaymentReviewQueue />}
       {permissions.includes("reports.view") && permissions.includes("money.view") && <DashboardFollowup />}
@@ -91,7 +91,7 @@ export function Dashboard() {
         <h1>{management ? "میز کار مدیر" : "میز کار مدیر فروش"}</h1>
         <div className="actions">
           {permissions.has("orders.create") && (me.data.panelFeatures?.includes("quoteCreate") ?? true)
-            ? <NewOrderAction className="primary" canRecordCosts={management} quoteRole={role}>{management ? "ثبت فاکتور" : "ثبت پیش‌فاکتور"}</NewOrderAction> : null}
+            ? <NewOrderAction className="primary">{management ? "ثبت فاکتور" : "ثبت پیش‌فاکتور"}</NewOrderAction> : null}
           {management && permissions.has("purchasing.edit") ? <Link className="btn" href="/buys?new=1"><span aria-hidden="true">+</span> خرید مواد اولیه</Link> : null}
         </div>
       </div>
@@ -362,7 +362,7 @@ function SalesHome({ canCreate, canViewOrders }: { canCreate: boolean; canViewOr
   return <div className="sales-home">
     <div className="page-head">
       <div className="title-group"><h1>داشبورد فروش</h1><p className="date" id="today">{today}</p></div>
-      {canCreate && <NewOrderAction className="primary" quoteRole="sales">{"\uFF0B ثبت فاکتور"}</NewOrderAction>}
+      {canCreate && <NewOrderAction className="primary">ثبت فاکتور</NewOrderAction>}
     </div>
     {canViewOrders && <><OrderTracking /><SalesFinanceFollowups /></>}
   </div>;

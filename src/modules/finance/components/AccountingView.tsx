@@ -209,7 +209,7 @@ export function AccountingView({ view, editable }: { view: AccountingHash; edita
       {accountingTabs[checks ? "checks" : "due"].map(([value, label]) =>
         <button type="button" className="btn" data-account-tab={value} key={value} aria-pressed={value === tab} onClick={() => setTab(value)}>{label}</button>)}
     </div>
-    <div className="account-tools">
+    <div className={checks ? "account-tools check-search-tools" : "account-tools"}>
       <input id="account-search" type="search" aria-label={searchLabel} placeholder={searchLabel} value={needle} onChange={(event) => setNeedle(event.target.value)} />
       <button className="btn subtle reset-toolbar" type="button" data-reset-toolbar="" onClick={() => setNeedle("")}>پاک کردن فیلترها</button>
     </div>
